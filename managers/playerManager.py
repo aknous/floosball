@@ -85,6 +85,79 @@ def wasPromotedThisOffseason(player, season) -> bool:
         return False
 
 
+# The fan sentiment the GM brain read this offseason ({playerId: -1..+1}, quorum-gated),
+# published by `seasonManager._foBrainForOffseason` so every cut path sees the same
+# verdicts through `isCutProtected`.
+_fanSentiment: dict = {}
+
+
+def setFanSentiment(sentimentMap) -> None:
+    global _fanSentiment
+    _fanSentiment = dict(sentimentMap or {})
+
+
+def fanVerdict(player, sentimentMap=None):
+    """'keep', 'walk' or None: what this player's own team's fans have clearly said.
+
+    ⚠️ NO RATINGS IS NO VERDICT (owner, 2026-10-03: "if a player has no ratings, that
+    cant be interpreted as a 0 rating"). The map holds only players whose fans met their
+    team's rater quorum; anyone absent gets None and the normal logic decides."""
+    from constants import FAN_VERDICT_KEEP_SENTIMENT, FAN_VERDICT_WALK_SENTIMENT
+    pid = getattr(player, 'id', None)
+    source = _fanSentiment if sentimentMap is None else sentimentMap
+    if pid is None or pid not in source:
+        return None
+    sentiment = float(source[pid] or 0.0)
+    if sentiment >= FAN_VERDICT_KEEP_SENTIMENT:
+        return 'keep'
+    if sentiment <= FAN_VERDICT_WALK_SENTIMENT:
+        return 'walk'
+    return None
+
+
+def signedThisOffseason(player) -> bool:
+    """Was this player signed or re-signed in the CURRENT offseason? His contract has not
+    started counting down (`termRemaining == term`; the decrement runs at the top of the
+    offseason, before any signing). OFFSEASON ONLY: in-season every contract signed last
+    offseason reads the same way.
+
+    ⚠️ No signing then cutting in the same offseason (owner, 2026-10-03: "I generally dont
+    want teams signing players and then cutting them in the offseason"). It was enforced
+    only on the prospect cut, so the FA draft's upgrade cut re-signed a player at step 3
+    and released him in the draft: measured on a prod copy, Boston re-signed Rusty Mateo
+    and cut him a few picks later to sign Winslow Jormp."""
+    term = getattr(player, 'term', None) or 0
+    remaining = getattr(player, 'termRemaining', None) or 0
+    return bool(term) and remaining >= term
+
+
+def isCutProtected(player, season, ignoreProspectContract: bool = False) -> bool:
+    """May this rostered player NOT be cut? The one predicate every cut path reads.
+
+    `ignoreProspectContract` is for ONE caller, the team choosing between two of its own
+    prospects (`seasonManager._prospectContractYields`, owner 2026-10-17): the promotion
+    contract yields there, the other two rules still hold.
+
+    Three rules:
+      - his own fans clearly want him (`fanVerdict` 'keep', average 4+);
+      - promoted in this same offseason (`wasPromotedThisOffseason`);
+      - ⚠️ STILL ON HIS PROMOTION CONTRACT (`onProspectContract`, owner 2026-09-27): a
+        promoted prospect can only stay rostered or be traded, never cut, until that
+        contract expires. The contract runs at least his seasons left in the pipeline
+        (`promotionTerm`), so this is the same control the club had over him as a
+        prospect, where he could only be promoted or traded. Cutting him to make room
+        for a trade or an upgrade would hand another club the development it waited for.
+    """
+    if player is None:
+        return False
+    if getattr(player, 'onProspectContract', False) and not ignoreProspectContract:
+        return True
+    # A player his own fans clearly want (average 4+) cannot be cut (owner, 2026-10-03).
+    if fanVerdict(player) == 'keep':
+        return True
+    return wasPromotedThisOffseason(player, season)
+
+
 class PlayerManager:
     """Manages player lifecycle, lists, and organization"""
     
@@ -495,6 +568,7 @@ class PlayerManager:
             player.lateBloomPending = int(getattr(db_player, 'late_bloom_pending', 0) or 0)
             player.is_undrafted = bool(getattr(db_player, 'is_undrafted', False))
             player.prospect_seasons = int(getattr(db_player, 'prospect_seasons', 0) or 0)
+            player.onProspectContract = bool(getattr(db_player, 'on_prospect_contract', False))
             player.drafting_team_id = getattr(db_player, 'drafting_team_id', None)
             player.is_upcoming_rookie = bool(getattr(db_player, 'is_upcoming_rookie', False))
             player.willRetire = bool(getattr(db_player, 'will_retire', False))
@@ -568,6 +642,14 @@ class PlayerManager:
                 player.attributes.trueSkillArmStrength = getattr(attrs, 'true_skill_arm_strength', 0) or player.attributes.armStrength
                 player.attributes.trueSkillAccuracy = getattr(attrs, 'true_skill_accuracy', 0) or player.attributes.accuracy
                 player.attributes.trueSkillLegStrength = getattr(attrs, 'true_skill_leg_strength', 0) or player.attributes.legStrength
+                player.attributes.peakSpeed = getattr(attrs, 'peak_speed', 0) or 0
+                player.attributes.peakHands = getattr(attrs, 'peak_hands', 0) or 0
+                player.attributes.peakReach = getattr(attrs, 'peak_reach', 0) or 0
+                player.attributes.peakAgility = getattr(attrs, 'peak_agility', 0) or 0
+                player.attributes.peakPower = getattr(attrs, 'peak_power', 0) or 0
+                player.attributes.peakArmStrength = getattr(attrs, 'peak_arm_strength', 0) or 0
+                player.attributes.peakAccuracy = getattr(attrs, 'peak_accuracy', 0) or 0
+                player.attributes.peakLegStrength = getattr(attrs, 'peak_leg_strength', 0) or 0
                 player.attributes.routeRunning = attrs.route_running
                 player.attributes.vision = attrs.vision
                 player.attributes.blocking = attrs.blocking
@@ -767,6 +849,16 @@ class PlayerManager:
 
             if not team:
                 logger.warning(f"Player {player.name} has team_id {team_id} but team not found")
+                continue
+
+            # ⚠️ ALREADY PLACED: `teamManager._rebuildTeamRosters` fills the rosters first at
+            # boot (via `generateTeams`) and this runs over them again. For a single-slot
+            # position that is harmless, but a team with ONE receiver had him in `wr1`, so
+            # this saw `wr1` taken and put him in `wr2` as well. Found on prod in the season-8
+            # offseason: ten teams with the same WR in both slots, which also hides the hole
+            # from the FA draft (it only fills empty slots).
+            if any(slotPlayer is player for slotPlayer in team.rosterDict.values()):
+                player.team = team
                 continue
 
             # Determine which roster position to fill based on player's position
@@ -1124,6 +1216,26 @@ class PlayerManager:
         longevity = getattr(getattr(player, 'attributes', None), 'longevity', 6) or 6
         remaining = max(1, longevity - seasonsPlayed + 1)
         return float(max(floor, min(base, remaining)))
+
+    def promotionTerm(self, player) -> int:
+        """Contract term for a prospect being PROMOTED onto a roster.
+
+        ⚠️ AT LEAST THE SEASONS HE HAD LEFT IN THE PIPELINE. The first-contract branch of
+        `_getPlayerTerm` keys on today's tier, so a 2-star prospect promoted early signed
+        for ONE season — and the club could then decline to re-sign him and watch the
+        development it had waited for happen somewhere else (owner report: a 2-star
+        promoted on a 1-year deal). Left in the pipeline he was the club's for the rest of
+        his window; promoting him must not hand that control back early. So the deal runs
+        at least `PROSPECT_DEVELOPMENT_WINDOW - prospect_seasons`, the same seasons-left
+        figure his team page shows.
+
+        Read while he is still a prospect: `prospect_seasons` is kept through promotion as
+        his pipeline seasons served, so read after promotion it still gives the same figure.
+        """
+        from constants import PROSPECT_DEVELOPMENT_WINDOW
+        base = self._getPlayerTerm(player)
+        left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(getattr(player, 'prospect_seasons', 0) or 0)
+        return max(1, int(base), left)
 
     def _getPlayerTerm(self, player) -> int:
         """Decide contract term for a signing / promotion / re-sign.
@@ -1532,9 +1644,12 @@ class PlayerManager:
                     break
 
         peak = PlayerDevelopment.peakSeason(player)
-        if seasons < peak - DEV_PRIME_WINDOW and hasUpside:
+        # The arc is measured on the development clock (pro + pipeline seasons), the same
+        # one `careerContext` develops him on; the retirement bound above stays on pro seasons.
+        arcSeasons = PlayerDevelopment.careerSeasons(player)
+        if arcSeasons < peak - DEV_PRIME_WINDOW and hasUpside:
             return 'developing'
-        if seasons <= peak + DEV_PRIME_WINDOW:
+        if arcSeasons <= peak + DEV_PRIME_WINDOW:
             return 'prime'
         return 'aging'
 
@@ -1722,6 +1837,86 @@ class PlayerManager:
         except Exception as e:
             logger.error(f"Failed to restore player season stats: {e}")
 
+    def restorePreviousTeams(self, seasonNumber: int) -> None:
+        """Re-stamp `previousTeam` on this offseason's departures after a restart.
+
+        ⚠️ `previousTeam` IS NOT PERSISTED, and it is what `_leftThisTeamThisOffseason`
+        reads to stop a team signing a player it just cut or let walk straight back in the
+        FA draft. Every offseason restart therefore lifted the block for everyone who had
+        left (prod season 8: several deploys between the front-office step and the draft).
+        The recap log has each departure, so it is read back from there. Only free agents
+        with `freeAgentYears == 0` qualify, the same condition the block checks.
+        """
+        if not (DATABASE_AVAILABLE and USE_DATABASE and self.db_session):
+            return
+        try:
+            from database.models import SeasonRecapEvent
+            rows = (self.db_session.query(SeasonRecapEvent)
+                    .filter(SeasonRecapEvent.season == seasonNumber,
+                            SeasonRecapEvent.event_type.in_(('walked', 'cut')))
+                    .order_by(SeasonRecapEvent.id).all())
+            leftFrom = {r.player_id: r.team_name for r in rows if r.player_id and r.team_name}
+            restored = 0
+            for player in self.freeAgents:
+                team = leftFrom.get(getattr(player, 'id', None))
+                if team and (getattr(player, 'freeAgentYears', 1) or 0) == 0 \
+                        and not getattr(player, 'previousTeam', None):
+                    player.previousTeam = team
+                    restored += 1
+            logger.info(f"Restored previous team for {restored} free agents who left this offseason")
+        except Exception as e:
+            logger.error(f"Failed to restore previous teams: {e}")
+
+    def restoreArchivedSeasonStats(self, seasonNumber: int) -> None:
+        """Rebuild this season's `seasonStatsArchive` entry from `PlayerSeasonStats` after an
+        offseason restart. Add-only: a player already holding an entry for the season is
+        left alone, and `seasonStatsDict` (blank since the season-end reset) is untouched.
+
+        ⚠️ The season-end step archives each player's season and resets the live dict, and
+        that archive lived in memory only. A restart in the offseason emptied it, so every
+        surface reading a finished season through `api.main._seasonStatsFor` (the stats
+        leaders, the player list) fell back to the blank dict and showed zeros (prod,
+        season 8). The rows are saved immediately before the reset, so they are complete.
+        """
+        if not (DATABASE_AVAILABLE and USE_DATABASE and self.db_session):
+            return
+        try:
+            from database.models import PlayerSeasonStats
+            from floosball_player import mergeStatDefaults
+            rows = {r.player_id: r for r in self.db_session.query(PlayerSeasonStats)
+                    .filter_by(season=seasonNumber).all()}
+            restored = 0
+            for player in self.activePlayers:
+                row = rows.get(player.id)
+                if row is None:
+                    continue
+                archive = getattr(player, 'seasonStatsArchive', None)
+                if archive is None:
+                    archive = player.seasonStatsArchive = []
+                if any(isinstance(a, dict) and a.get('season') == seasonNumber for a in archive):
+                    continue
+                entry = {
+                    'gamesPlayed': row.games_played or 0,
+                    'fantasyPoints': row.fantasy_points or 0,
+                    'passing': row.passing_stats or {},
+                    'rushing': row.rushing_stats or {},
+                    'receiving': row.receiving_stats or {},
+                    'kicking': row.kicking_stats or {},
+                    'defense': row.defense_stats or {},
+                    'returning': row.returning_stats or {},
+                }
+                mergeStatDefaults(entry)
+                team = getattr(player, 'team', None)
+                entry['season'] = seasonNumber
+                entry['gp'] = row.games_played or 0
+                entry['team'] = team.name if hasattr(team, 'name') else (team if isinstance(team, str) else 'FA')
+                entry['color'] = getattr(team, 'color', '#94a3b8') if hasattr(team, 'name') else '#94a3b8'
+                archive.append(entry)
+                restored += 1
+            logger.info(f"Restored season {seasonNumber} archived stats for {restored} players")
+        except Exception as e:
+            logger.error(f"Failed to restore archived season stats: {e}")
+
     def savePlayerData(self) -> None:
         """Save player data to database or JSON files"""
         # Use database if enabled
@@ -1813,6 +2008,7 @@ class PlayerManager:
                         is_prospect=bool(getattr(player, 'is_prospect', False)),
                         is_undrafted=bool(getattr(player, 'is_undrafted', False)),
                         prospect_seasons=int(getattr(player, 'prospect_seasons', 0) or 0),
+                        on_prospect_contract=bool(getattr(player, 'onProspectContract', False)),
                         drafting_team_id=getattr(player, 'drafting_team_id', None),
                         is_upcoming_rookie=bool(getattr(player, 'is_upcoming_rookie', False)),
                         will_retire=bool(getattr(player, 'willRetire', False)),
@@ -1846,6 +2042,7 @@ class PlayerManager:
                     db_player.late_bloom_pending = int(getattr(player, 'lateBloomPending', 0) or 0)
                     db_player.is_undrafted = bool(getattr(player, 'is_undrafted', False))
                     db_player.prospect_seasons = int(getattr(player, 'prospect_seasons', 0) or 0)
+                    db_player.on_prospect_contract = bool(getattr(player, 'onProspectContract', False))
                     db_player.drafting_team_id = getattr(player, 'drafting_team_id', None)
                     db_player.is_upcoming_rookie = bool(getattr(player, 'is_upcoming_rookie', False))
                     db_player.will_retire = bool(getattr(player, 'willRetire', False))
@@ -1896,6 +2093,14 @@ class PlayerManager:
                             true_skill_accuracy=getattr(attrs, 'trueSkillAccuracy', 0),
                             true_skill_leg_strength=getattr(attrs, 'trueSkillLegStrength', 0),
                             bases=_BAsave.stateOf(player),
+                            peak_speed=getattr(attrs, 'peakSpeed', 0),
+                            peak_hands=getattr(attrs, 'peakHands', 0),
+                            peak_reach=getattr(attrs, 'peakReach', 0),
+                            peak_agility=getattr(attrs, 'peakAgility', 0),
+                            peak_power=getattr(attrs, 'peakPower', 0),
+                            peak_arm_strength=getattr(attrs, 'peakArmStrength', 0),
+                            peak_accuracy=getattr(attrs, 'peakAccuracy', 0),
+                            peak_leg_strength=getattr(attrs, 'peakLegStrength', 0),
                             route_running=attrs.routeRunning,
                             vision=attrs.vision,
                             blocking=attrs.blocking,
@@ -1956,6 +2161,14 @@ class PlayerManager:
                         db_attrs.true_skill_accuracy = getattr(attrs, 'trueSkillAccuracy', 0)
                         db_attrs.true_skill_leg_strength = getattr(attrs, 'trueSkillLegStrength', 0)
                         db_attrs.bases = _BAsave.stateOf(player)
+                        db_attrs.peak_speed = getattr(attrs, 'peakSpeed', 0)
+                        db_attrs.peak_hands = getattr(attrs, 'peakHands', 0)
+                        db_attrs.peak_reach = getattr(attrs, 'peakReach', 0)
+                        db_attrs.peak_agility = getattr(attrs, 'peakAgility', 0)
+                        db_attrs.peak_power = getattr(attrs, 'peakPower', 0)
+                        db_attrs.peak_arm_strength = getattr(attrs, 'peakArmStrength', 0)
+                        db_attrs.peak_accuracy = getattr(attrs, 'peakAccuracy', 0)
+                        db_attrs.peak_leg_strength = getattr(attrs, 'peakLegStrength', 0)
                         db_attrs.route_running = attrs.routeRunning
                         db_attrs.vision = attrs.vision
                         db_attrs.blocking = attrs.blocking
@@ -2565,246 +2778,34 @@ class PlayerManager:
         
         logger.info(f"Calculating performance ratings for week {currentWeek}")
         
-        baseAdjustmentFactor = 0.2
-        gameFactor = min(1, currentWeek / 4)
-        effectiveAdjustment = baseAdjustmentFactor * gameFactor
-        
-        # QB Performance Rating System
-        activeQbsWithStats = [qb for qb in self.activeQbs if qb.seasonStatsDict.get('passing', {}).get('yards', 0) > 0]
-        if activeQbsWithStats:
-            def _pass(qb, key):
-                return qb.seasonStatsDict.get('passing', {}).get(key, 0)
+        # Offensive ratings: one rate-based formula per position, shared with the
+        # single-game rating (performance_rating.py, which says why it is rates).
+        from performance_rating import PerfInput, ratePosition, receiverShares
 
-            qbStats = {
-                "passComp":  [_pass(qb, 'compPerc') for qb in activeQbsWithStats],
-                "passYards": [_pass(qb, 'yards')    for qb in activeQbsWithStats],
-                "tds":       [_pass(qb, 'tds')      for qb in activeQbsWithStats],
-                "ints":      [_pass(qb, 'ints')     for qb in activeQbsWithStats],
-            }
+        def _perfInput(p):
+            games = int(getattr(p, 'gamesPlayed', 0) or 0) or int(
+                (p.seasonStatsDict or {}).get('gp', 0) or 0)
+            team = getattr(p, 'team', None)
+            teamKey = getattr(team, 'id', None) if hasattr(team, 'id') else None
+            return PerfInput(p.id, p.seasonStatsDict or {}, games, teamKey)
 
-            for qb in activeQbsWithStats:
-                compPerc  = _pass(qb, 'compPerc')
-                passYards = _pass(qb, 'yards')
-                tds       = _pass(qb, 'tds')
-                ints      = _pass(qb, 'ints')
-                
-                passCompPercRating = stats.percentileofscore(qbStats["passComp"], compPerc, 'rank')
-                passYardsRating = stats.percentileofscore(qbStats["passYards"], passYards, 'rank')
-                tdsRating = stats.percentileofscore(qbStats["tds"], tds, 'rank')
-                intsRating = 100 - stats.percentileofscore(qbStats["ints"], ints, 'rank')
-                
-                # QB Weighted Scoring: Completion % (1.2), Passing Yards (1.0), TDs (1.0), INTs (0.8)
-                weightedScore = round(((passCompPercRating * 1.2) + (passYardsRating * 1.0) + (tdsRating * 1.0) + (intsRating * 0.8)) / 4)
-                
-                qb.seasonPerformanceRating = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-            
-            # QB Base Skill vs Performance Comparison
-            qbBaseSkills = [p.attributes.skillRating for p in activeQbsWithStats]
-            qbPerformances = [p.seasonPerformanceRating for p in activeQbsWithStats]
-            
-            if qbBaseSkills and qbPerformances:
-                qbBaseSkillPercentiles = [stats.percentileofscore(qbBaseSkills, x) for x in qbBaseSkills]
-                qbPerformancePercentiles = [stats.percentileofscore(qbPerformances, x) for x in qbPerformances]
-                
-                for i, player in enumerate(activeQbsWithStats):
-                    percentileDifference = qbPerformancePercentiles[i] - qbBaseSkillPercentiles[i]
-                    adjustment = effectiveAdjustment * percentileDifference
-                    # seasonPerformanceRating stored for MVP/analysis only;
-                    # playerRating stays fixed for the season
-        
-        # RB Performance Rating System
-        activeRbsWithStats = [rb for rb in self.activeRbs if rb.seasonStatsDict.get('rushing', {}).get('yards', 0) > 0]
-        
-        if activeRbsWithStats:
-            def _rush(rb, key):
-                return rb.seasonStatsDict.get('rushing', {}).get(key, 0)
-
-            rbStats = {
-                "ypc":       [_rush(rb, 'ypc')         for rb in activeRbsWithStats],
-                "rushYards": [_rush(rb, 'yards')        for rb in activeRbsWithStats],
-                "tds":       [_rush(rb, 'tds')          for rb in activeRbsWithStats],
-                "fumbles":   [_rush(rb, 'fumblesLost')  for rb in activeRbsWithStats],
-            }
-
-            for rb in activeRbsWithStats:
-                ypc       = _rush(rb, 'ypc')
-                rushYards = _rush(rb, 'yards')
-                tds       = _rush(rb, 'tds')
-                fumbles   = _rush(rb, 'fumblesLost')
-                
-                ypcRating = stats.percentileofscore(rbStats["ypc"], ypc, 'rank')
-                rushYardsRating = stats.percentileofscore(rbStats["rushYards"], rushYards, 'rank')
-                tdsRating = stats.percentileofscore(rbStats["tds"], tds, 'rank')
-                fumblesRating = 100 - stats.percentileofscore(rbStats["fumbles"], fumbles, 'rank')
-                
-                # RB Weighted Scoring: YPC (1.2), Rushing Yards (1.2), TDs (1.0), Fumbles (0.6)
-                weightedScore = ((ypcRating * 1.2) + (rushYardsRating * 1.2) + (tdsRating * 1.0) + (fumblesRating * 0.6)) / 4
-                
-                rb.seasonPerformanceRating = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-            
-            # RB Base Skill vs Performance Comparison
-            rbBaseSkills = [p.attributes.skillRating for p in activeRbsWithStats]
-            rbPerformances = [p.seasonPerformanceRating for p in activeRbsWithStats]
-            
-            if rbBaseSkills and rbPerformances:
-                rbBaseSkillPercentiles = [stats.percentileofscore(rbBaseSkills, x) for x in rbBaseSkills]
-                rbPerformancePercentiles = [stats.percentileofscore(rbPerformances, x) for x in rbPerformances]
-                
-                for i, player in enumerate(activeRbsWithStats):
-                    percentileDifference = rbPerformancePercentiles[i] - rbBaseSkillPercentiles[i]
-                    adjustment = effectiveAdjustment * percentileDifference
-                    # seasonPerformanceRating stored for MVP/analysis only;
-                    # playerRating stays fixed for the season
-        
-        # WR Performance Rating System
-        activeWrsWithStats = [wr for wr in self.activeWrs if wr.seasonStatsDict.get('receiving', {}).get('yards', 0) > 0]
-        
-        if activeWrsWithStats:
-            def _rcv(wr, key):
-                return wr.seasonStatsDict.get('receiving', {}).get(key, 0)
-
-            wrStats = {
-                "receptions": [_rcv(wr, 'receptions') for wr in activeWrsWithStats],
-                "drops":      [_rcv(wr, 'drops')      for wr in activeWrsWithStats],
-                "rcvPerc":    [_rcv(wr, 'rcvPerc')    for wr in activeWrsWithStats],
-                "rcvYards":   [_rcv(wr, 'yards')      for wr in activeWrsWithStats],
-                "ypr":        [_rcv(wr, 'ypr')        for wr in activeWrsWithStats],
-                "yac":        [_rcv(wr, 'yac')        for wr in activeWrsWithStats],
-                "tds":        [_rcv(wr, 'tds')        for wr in activeWrsWithStats],
-            }
-
-            for wr in activeWrsWithStats:
-                receptions = _rcv(wr, 'receptions')
-                drops      = _rcv(wr, 'drops')
-                rcvPerc    = _rcv(wr, 'rcvPerc')
-                rcvYards   = _rcv(wr, 'yards')
-                ypr        = _rcv(wr, 'ypr')
-                yac        = _rcv(wr, 'yac')
-                tds        = _rcv(wr, 'tds')
-                
-                recRating = stats.percentileofscore(wrStats["receptions"], receptions, 'rank')
-                dropsRating = 100 - stats.percentileofscore(wrStats["drops"], drops, 'rank')
-                rcvPercRating = stats.percentileofscore(wrStats["rcvPerc"], rcvPerc, 'rank')
-                rcvYardsRating = stats.percentileofscore(wrStats["rcvYards"], rcvYards, 'rank')
-                yprRating = stats.percentileofscore(wrStats["ypr"], ypr, 'rank')
-                yacRating = stats.percentileofscore(wrStats["yac"], yac, 'rank')
-                tdsRating = stats.percentileofscore(wrStats["tds"], tds, 'rank')
-                
-                # WR 7-Factor Weighted Scoring
-                weightedScore = ((recRating * 0.8) + (dropsRating * 1.2) + (rcvPercRating * 1.4) + 
-                               (rcvYardsRating * 1.0) + (yprRating * 1.0) + (yacRating * 1.0) + (tdsRating * 0.6)) / 7
-                
-                wr.seasonPerformanceRating = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-            
-            # WR Base Skill vs Performance Comparison
-            wrBaseSkills = [p.attributes.skillRating for p in activeWrsWithStats]
-            wrPerformances = [p.seasonPerformanceRating for p in activeWrsWithStats]
-            
-            if wrBaseSkills and wrPerformances:
-                wrBaseSkillPercentiles = [stats.percentileofscore(wrBaseSkills, x) for x in wrBaseSkills]
-                wrPerformancePercentiles = [stats.percentileofscore(wrPerformances, x) for x in wrPerformances]
-                
-                for i, player in enumerate(activeWrsWithStats):
-                    percentileDifference = wrPerformancePercentiles[i] - wrBaseSkillPercentiles[i]
-                    adjustment = effectiveAdjustment * percentileDifference
-                    # seasonPerformanceRating stored for MVP/analysis only;
-                    # playerRating stays fixed for the season
-        
-        # TE Performance Rating System (Same as WR but separate calculations)
-        activeTesWithStats = [te for te in self.activeTes if te.seasonStatsDict.get('receiving', {}).get('yards', 0) > 0]
-        
-        if activeTesWithStats:
-            def _te(te, key):
-                return te.seasonStatsDict.get('receiving', {}).get(key, 0)
-
-            teStats = {
-                "receptions": [_te(te, 'receptions') for te in activeTesWithStats],
-                "drops":      [_te(te, 'drops')      for te in activeTesWithStats],
-                "rcvPerc":    [_te(te, 'rcvPerc')    for te in activeTesWithStats],
-                "rcvYards":   [_te(te, 'yards')      for te in activeTesWithStats],
-                "ypr":        [_te(te, 'ypr')        for te in activeTesWithStats],
-                "yac":        [_te(te, 'yac')        for te in activeTesWithStats],
-                "tds":        [_te(te, 'tds')        for te in activeTesWithStats],
-            }
-
-            for te in activeTesWithStats:
-                receptions = _te(te, 'receptions')
-                drops      = _te(te, 'drops')
-                rcvPerc    = _te(te, 'rcvPerc')
-                rcvYards   = _te(te, 'yards')
-                ypr        = _te(te, 'ypr')
-                yac        = _te(te, 'yac')
-                tds        = _te(te, 'tds')
-                
-                recRating = stats.percentileofscore(teStats["receptions"], receptions, 'rank')
-                dropsRating = 100 - stats.percentileofscore(teStats["drops"], drops, 'rank')
-                rcvPercRating = stats.percentileofscore(teStats["rcvPerc"], rcvPerc, 'rank')
-                rcvYardsRating = stats.percentileofscore(teStats["rcvYards"], rcvYards, 'rank')
-                yprRating = stats.percentileofscore(teStats["ypr"], ypr, 'rank')
-                yacRating = stats.percentileofscore(teStats["yac"], yac, 'rank')
-                tdsRating = stats.percentileofscore(teStats["tds"], tds, 'rank')
-                
-                # TE 7-Factor Weighted Scoring: Same as WR
-                weightedScore = ((recRating * 0.8) + (dropsRating * 1.2) + (rcvPercRating * 1.4) + 
-                               (rcvYardsRating * 1.0) + (yprRating * 1.0) + (yacRating * 1.0) + (tdsRating * 0.6)) / 7
-                
-                te.seasonPerformanceRating = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-            
-            # TE Base Skill vs Performance Comparison
-            teBaseSkills = [p.attributes.skillRating for p in activeTesWithStats]
-            tePerformances = [p.seasonPerformanceRating for p in activeTesWithStats]
-            
-            if teBaseSkills and tePerformances:
-                teBaseSkillPercentiles = [stats.percentileofscore(teBaseSkills, x) for x in teBaseSkills]
-                tePerformancePercentiles = [stats.percentileofscore(tePerformances, x) for x in tePerformances]
-                
-                for i, player in enumerate(activeTesWithStats):
-                    percentileDifference = tePerformancePercentiles[i] - teBaseSkillPercentiles[i]
-                    adjustment = effectiveAdjustment * percentileDifference
-                    # seasonPerformanceRating stored for MVP/analysis only;
-                    # playerRating stays fixed for the season
-        
-        # K (Kicker) Performance Rating System
-        activeKsWithStats = [k for k in self.activeKs if k.seasonStatsDict.get('kicking', {}).get('fgs', 0) > 0]
-        
-        if activeKsWithStats:
-            def _kick(k, key):
-                return k.seasonStatsDict.get('kicking', {}).get(key, 0)
-
-            kStats = {
-                "fgPerc": [_kick(k, 'fgPerc') for k in activeKsWithStats if _kick(k, 'fgPerc') > 0],
-                "fgs":    [_kick(k, 'fgs')    for k in activeKsWithStats],
-                "fgAvg":  [_kick(k, 'fgAvg') for k in activeKsWithStats if _kick(k, 'fgAvg') > 0],
-            }
-
-            for k in activeKsWithStats:
-                fgPerc = _kick(k, 'fgPerc')
-                fgs    = _kick(k, 'fgs')
-                fgAvg  = _kick(k, 'fgAvg')
-                
-                if fgPerc > 0 and fgAvg > 0:
-                    fgPercRating = stats.percentileofscore(kStats["fgPerc"], fgPerc, 'rank')
-                    fgsRating = stats.percentileofscore(kStats["fgs"], fgs, 'rank')
-                    fgAvgRating = stats.percentileofscore(kStats["fgAvg"], fgAvg, 'rank')
-                    
-                    # K Weighted Scoring: FG% (1.3), FGs Made (0.7), FG Average (1.0)
-                    weightedScore = ((fgPercRating * 1.3) + (fgsRating * 0.7) + (fgAvgRating * 1.0)) / 3
-                    
-                    k.seasonPerformanceRating = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-            
-            # K Base Skill vs Performance Comparison
-            kBaseSkills = [p.attributes.skillRating for p in activeKsWithStats]
-            kPerformances = [p.seasonPerformanceRating for p in activeKsWithStats]
-            
-            if kBaseSkills and kPerformances:
-                kBaseSkillPercentiles = [stats.percentileofscore(kBaseSkills, x) for x in kBaseSkills]
-                kPerformancePercentiles = [stats.percentileofscore(kPerformances, x) for x in kPerformances]
-                
-                for i, player in enumerate(activeKsWithStats):
-                    percentileDifference = kPerformancePercentiles[i] - kBaseSkillPercentiles[i]
-                    adjustment = effectiveAdjustment * percentileDifference
-                    # seasonPerformanceRating stored for MVP/analysis only;
-                    # playerRating stays fixed for the season
+        byPosition = {'QB': self.activeQbs, 'RB': self.activeRbs, 'WR': self.activeWrs,
+                      'TE': self.activeTes, 'K': self.activeKs}
+        inputs = {}
+        for position, players in byPosition.items():
+            seen = set()
+            inputs[position] = []
+            for p in players:
+                if p.id in seen:
+                    continue
+                seen.add(p.id)
+                inputs[position].append(_perfInput(p))
+        shares = receiverShares(inputs['RB'] + inputs['WR'] + inputs['TE'])
+        for position, players in byPosition.items():
+            ratings = ratePosition(position, inputs[position], shares=shares)
+            for p in players:
+                if p.id in ratings:
+                    p.seasonPerformanceRating = ratings[p.id]
 
         # ── Defensive + overall (two-way) performance ratings ──
         # Parallel to the offensive ratings above: a player's defensive production
@@ -2863,166 +2864,29 @@ class PlayerManager:
         Returns:
             Dict mapping playerId → gamePerformanceRating (0–100 scale)
         """
-        import numpy as np
-        from scipy import stats as scipyStats
-        import floosball_methods as FloosMethods
+        from performance_rating import PerfInput, ratePosition, receiverShares
 
-        # Build position lookup from active players
         positionMap = {}
         for p in self.activePlayers:
             pos = getattr(p, 'position', None)
-            positionMap[p.id] = pos.value if pos else 0
+            positionMap[p.id] = pos.name if pos else None
 
-        # Group per-game stats by position
-        qbRows = []
-        rbRows = []
-        wrRows = []
-        teRows = []
-        kRows = []
-
+        byPosition: Dict[str, list] = {'QB': [], 'RB': [], 'WR': [], 'TE': [], 'K': []}
         for gps in gamePlayerStatsList:
-            posId = positionMap.get(gps.player_id, 0)
-            if posId == 1:
-                qbRows.append(gps)
-            elif posId == 2:
-                rbRows.append(gps)
-            elif posId == 3:
-                wrRows.append(gps)
-            elif posId == 4:
-                teRows.append(gps)
-            elif posId == 5:
-                kRows.append(gps)
+            position = positionMap.get(gps.player_id)
+            if position not in byPosition:
+                continue
+            byPosition[position].append(PerfInput(gps.player_id, {
+                'passing': gps.passing_stats or {},
+                'rushing': gps.rushing_stats or {},
+                'receiving': gps.receiving_stats or {},
+                'kicking': gps.kicking_stats or {},
+            }, games=1, teamKey=gps.team_id))
 
+        shares = receiverShares(byPosition['RB'] + byPosition['WR'] + byPosition['TE'])
         ratings = {}
-
-        # QB game ratings
-        qbWithStats = [r for r in qbRows if (r.passing_stats or {}).get('yards', 0) > 0]
-        if qbWithStats:
-            compPercs = [(r.passing_stats or {}).get('compPerc', 0) for r in qbWithStats]
-            passYards = [(r.passing_stats or {}).get('yards', 0) for r in qbWithStats]
-            tds = [(r.passing_stats or {}).get('tds', 0) for r in qbWithStats]
-            ints = [(r.passing_stats or {}).get('ints', 0) for r in qbWithStats]
-
-            for r in qbWithStats:
-                cp = (r.passing_stats or {}).get('compPerc', 0)
-                py = (r.passing_stats or {}).get('yards', 0)
-                td = (r.passing_stats or {}).get('tds', 0)
-                intVal = (r.passing_stats or {}).get('ints', 0)
-
-                cpR = scipyStats.percentileofscore(compPercs, cp, 'rank')
-                pyR = scipyStats.percentileofscore(passYards, py, 'rank')
-                tdR = scipyStats.percentileofscore(tds, td, 'rank')
-                intR = 100 - scipyStats.percentileofscore(ints, intVal, 'rank')
-
-                weightedScore = round(((cpR * 1.2) + (pyR * 1.0) + (tdR * 1.0) + (intR * 0.8)) / 4)
-                ratings[r.player_id] = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-
-        # RB game ratings
-        rbWithStats = [r for r in rbRows if (r.rushing_stats or {}).get('yards', 0) > 0]
-        if rbWithStats:
-            ypcs = [(r.rushing_stats or {}).get('ypc', 0) for r in rbWithStats]
-            rushYards = [(r.rushing_stats or {}).get('yards', 0) for r in rbWithStats]
-            tds = [(r.rushing_stats or {}).get('tds', 0) for r in rbWithStats]
-            fumbles = [(r.rushing_stats or {}).get('fumblesLost', 0) for r in rbWithStats]
-
-            for r in rbWithStats:
-                ypc = (r.rushing_stats or {}).get('ypc', 0)
-                ry = (r.rushing_stats or {}).get('yards', 0)
-                td = (r.rushing_stats or {}).get('tds', 0)
-                fum = (r.rushing_stats or {}).get('fumblesLost', 0)
-
-                ypcR = scipyStats.percentileofscore(ypcs, ypc, 'rank')
-                ryR = scipyStats.percentileofscore(rushYards, ry, 'rank')
-                tdR = scipyStats.percentileofscore(tds, td, 'rank')
-                fumR = 100 - scipyStats.percentileofscore(fumbles, fum, 'rank')
-
-                weightedScore = ((ypcR * 1.2) + (ryR * 1.2) + (tdR * 1.0) + (fumR * 0.6)) / 4
-                ratings[r.player_id] = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-
-        # WR game ratings
-        wrWithStats = [r for r in wrRows if (r.receiving_stats or {}).get('yards', 0) > 0]
-        if wrWithStats:
-            recs = [(r.receiving_stats or {}).get('receptions', 0) for r in wrWithStats]
-            drops = [(r.receiving_stats or {}).get('drops', 0) for r in wrWithStats]
-            rcvPercs = [(r.receiving_stats or {}).get('rcvPerc', 0) for r in wrWithStats]
-            rcvYards = [(r.receiving_stats or {}).get('yards', 0) for r in wrWithStats]
-            yprs = [(r.receiving_stats or {}).get('ypr', 0) for r in wrWithStats]
-            yacs = [(r.receiving_stats or {}).get('yac', 0) for r in wrWithStats]
-            tds = [(r.receiving_stats or {}).get('tds', 0) for r in wrWithStats]
-
-            for r in wrWithStats:
-                rec = (r.receiving_stats or {}).get('receptions', 0)
-                drp = (r.receiving_stats or {}).get('drops', 0)
-                rcp = (r.receiving_stats or {}).get('rcvPerc', 0)
-                ry = (r.receiving_stats or {}).get('yards', 0)
-                ypr = (r.receiving_stats or {}).get('ypr', 0)
-                yac = (r.receiving_stats or {}).get('yac', 0)
-                td = (r.receiving_stats or {}).get('tds', 0)
-
-                recR = scipyStats.percentileofscore(recs, rec, 'rank')
-                drpR = 100 - scipyStats.percentileofscore(drops, drp, 'rank')
-                rcpR = scipyStats.percentileofscore(rcvPercs, rcp, 'rank')
-                ryR = scipyStats.percentileofscore(rcvYards, ry, 'rank')
-                yprR = scipyStats.percentileofscore(yprs, ypr, 'rank')
-                yacR = scipyStats.percentileofscore(yacs, yac, 'rank')
-                tdR = scipyStats.percentileofscore(tds, td, 'rank')
-
-                weightedScore = ((recR * 0.8) + (drpR * 1.2) + (rcpR * 1.4) +
-                                 (ryR * 1.0) + (yprR * 1.0) + (yacR * 1.0) + (tdR * 0.6)) / 7
-                ratings[r.player_id] = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-
-        # TE game ratings (same formula as WR)
-        teWithStats = [r for r in teRows if (r.receiving_stats or {}).get('yards', 0) > 0]
-        if teWithStats:
-            recs = [(r.receiving_stats or {}).get('receptions', 0) for r in teWithStats]
-            drops = [(r.receiving_stats or {}).get('drops', 0) for r in teWithStats]
-            rcvPercs = [(r.receiving_stats or {}).get('rcvPerc', 0) for r in teWithStats]
-            rcvYards = [(r.receiving_stats or {}).get('yards', 0) for r in teWithStats]
-            yprs = [(r.receiving_stats or {}).get('ypr', 0) for r in teWithStats]
-            yacs = [(r.receiving_stats or {}).get('yac', 0) for r in teWithStats]
-            tds = [(r.receiving_stats or {}).get('tds', 0) for r in teWithStats]
-
-            for r in teWithStats:
-                rec = (r.receiving_stats or {}).get('receptions', 0)
-                drp = (r.receiving_stats or {}).get('drops', 0)
-                rcp = (r.receiving_stats or {}).get('rcvPerc', 0)
-                ry = (r.receiving_stats or {}).get('yards', 0)
-                ypr = (r.receiving_stats or {}).get('ypr', 0)
-                yac = (r.receiving_stats or {}).get('yac', 0)
-                td = (r.receiving_stats or {}).get('tds', 0)
-
-                recR = scipyStats.percentileofscore(recs, rec, 'rank')
-                drpR = 100 - scipyStats.percentileofscore(drops, drp, 'rank')
-                rcpR = scipyStats.percentileofscore(rcvPercs, rcp, 'rank')
-                ryR = scipyStats.percentileofscore(rcvYards, ry, 'rank')
-                yprR = scipyStats.percentileofscore(yprs, ypr, 'rank')
-                yacR = scipyStats.percentileofscore(yacs, yac, 'rank')
-                tdR = scipyStats.percentileofscore(tds, td, 'rank')
-
-                weightedScore = ((recR * 0.8) + (drpR * 1.2) + (rcpR * 1.4) +
-                                 (ryR * 1.0) + (yprR * 1.0) + (yacR * 1.0) + (tdR * 0.6)) / 7
-                ratings[r.player_id] = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-
-        # K game ratings
-        kWithStats = [r for r in kRows if (r.kicking_stats or {}).get('fgs', 0) > 0]
-        if kWithStats:
-            fgPercs = [(r.kicking_stats or {}).get('fgPerc', 0) for r in kWithStats if (r.kicking_stats or {}).get('fgPerc', 0) > 0]
-            fgCounts = [(r.kicking_stats or {}).get('fgs', 0) for r in kWithStats]
-            fgAvgs = [(r.kicking_stats or {}).get('fgAvg', 0) for r in kWithStats if (r.kicking_stats or {}).get('fgAvg', 0) > 0]
-
-            for r in kWithStats:
-                fgPerc = (r.kicking_stats or {}).get('fgPerc', 0)
-                fgs = (r.kicking_stats or {}).get('fgs', 0)
-                fgAvg = (r.kicking_stats or {}).get('fgAvg', 0)
-
-                if fgPerc > 0 and fgAvg > 0 and fgPercs and fgAvgs:
-                    fgPercR = scipyStats.percentileofscore(fgPercs, fgPerc, 'rank')
-                    fgsR = scipyStats.percentileofscore(fgCounts, fgs, 'rank')
-                    fgAvgR = scipyStats.percentileofscore(fgAvgs, fgAvg, 'rank')
-
-                    weightedScore = ((fgPercR * 1.3) + (fgsR * 0.7) + (fgAvgR * 1.0)) / 3
-                    ratings[r.player_id] = round(FloosMethods.scaleValue(weightedScore, 60, 100, 0, 100))
-
+        for position, players in byPosition.items():
+            ratings.update(ratePosition(position, players, shares=shares))
         return ratings
 
     def _computeMvpCandidates(self) -> List[Dict[str, Any]]:
@@ -3394,10 +3258,7 @@ class PlayerManager:
         # Snapshot full pre-signing pool so REST endpoint can serve it during broadcast replay
         self._freeAgentSnapshot = sorted(
             [{"name": p.name, "position": p.position.name,
-              "rating": round(p.playerRating, 1), "tier": p.playerTier.name,
-              # Never played a pro game — the supply trickle that replaced the
-              # rookie draft, so fans can tell fresh blood from a journeyman.
-              "isNewcomer": (getattr(p, 'seasonsPlayed', 0) or 0) == 0}
+              "rating": round(p.playerRating, 1), "tier": p.playerTier.name}
              for p in self.freeAgents],
             key=lambda p: -p["rating"]
         )
@@ -3715,8 +3576,11 @@ class PlayerManager:
                     # at every open position. Generate a replacement FA into the
                     # working lists and retry so the draft can never leave a hole.
                     # (rosterComplete=False alone is the normal mid-draft state —
-                    # only an empty pickEvents means nothing was signable.)
-                    if not rosterComplete and not pickEvents:
+                    # only a turn that signed nobody means nothing was signable.
+                    # Promotions don't count: they no longer use the pick, so a
+                    # turn can promote a prospect and still find no free agent.)
+                    signedAny = any(not ev.get('isPromotion') for ev in pickEvents)
+                    if not rosterComplete and not signedAny:
                         slotToPos = {'qb': 1, 'rb': 2, 'wr1': 3, 'wr2': 3, 'te': 4, 'k': 5}
                         posToList = {1: freeAgentQbList, 2: freeAgentRbList, 3: freeAgentWrList,
                                      4: freeAgentTeList, 5: freeAgentKList}
@@ -4031,7 +3895,8 @@ class PlayerManager:
         )
         return newPlayer
 
-    def ensurePositionSupply(self, numTeams: int, buffer: int = None) -> dict:
+    def ensurePositionSupply(self, numTeams: int, buffer: int = None,
+                             countProspects: bool = False) -> dict:
         """Guarantee enough living players AT EACH POSITION to fill every roster
         slot, generating only the per-position deficit into the free-agent pool.
 
@@ -4071,11 +3936,18 @@ class PlayerManager:
         #    generate enough genuine free agents (over-generating slightly when
         #    prospects do get promoted, which is harmless — the extra FAs just
         #    sit in the pool).
+        # ⚠️ `countProspects` IS FOR THE CHECK AFTER THE ROOKIE DRAFT (owner, 2026-10-02):
+        # generation only covers what the drafted class still leaves short. A prospect
+        # fills only his own club's hole, so a hole elsewhere at that position can still
+        # come up empty; the FA draft's last-resort generation covers exactly that case,
+        # which keeps generation to a genuine shortage either way.
         supply = {pos: 0 for pos in slotsPerPosition}
         for p in self.activePlayers:
             if getattr(p, 'willRetire', False):
                 continue
-            if getattr(p, 'is_prospect', False):
+            if getattr(p, 'is_upcoming_rookie', False):
+                continue
+            if getattr(p, 'is_prospect', False) and not countProspects:
                 continue
             pos = getattr(p, 'position', None)
             if pos in supply:
@@ -4532,6 +4404,155 @@ class PlayerManager:
         logger.info(f"Parity re-map: deflated {total} players onto the true-skill curve (rising debut below & grow in, peak/declining frozen)")
         return total
 
+    def rookieCeiling(self, brain, team, rookie) -> float:
+        """This club's read of a rookie's ceiling (its scouted belief), falling back to
+        his current rating."""
+        try:
+            return float(brain._ceilingRating(rookie, team))
+        except Exception:
+            return float(getattr(rookie, 'playerRating', 0) or 0)
+
+    def rookieBoardValue(self, brain, team, rookie) -> float:
+        """What a rookie is worth to THIS club on draft day: `trading.prospectValue` on its
+        own read of his ceiling, a rookie-length contract and his position's weight.
+
+        ⚠️ THE CEILING ABOVE REPLACEMENT, NOT TODAY'S RATING. The board used to be
+        `decisionValue` — today's rating plus at most 45% of the gap to the ceiling,
+        times position value — so current rating dominated and the QB multiplier did the
+        rest: on production a 72-rated QB with a 75 ceiling went #2 and a 70-ceiling one #3
+        while a 99-ceiling QB lasted to #4 and the class's only 100 (a TE) to #24. A
+        prospect is worth what he becomes, and one barely above replacement is worth
+        almost nothing however good he looks today. Also what `findPickBuyer` prices a
+        slot with, so the market and the board agree.
+        """
+        import trading
+        from managers.frontOfficeBrain import positionValue
+        ceiling = self.rookieCeiling(brain, team, rookie)
+        try:
+            posW = positionValue(rookie)
+        except Exception:
+            posW = trading.averagePositionWeight()
+        return trading.prospectValue(ceiling, 0, rookieTerm=trading.rookieTermForSkill(ceiling),
+                                     positionWeight=posW)
+
+    def rookieNeedValue(self, brain, team, rookie) -> float:
+        """What a rookie is worth to THIS club for what it is MISSING: the same
+        `prospectValue` as the board, but measured above what the club already has at
+        his position instead of above replacement.
+
+        "What it already has" is the higher of its weaker starter there (WR has two
+        slots) and the best ceiling already in its pipeline there. A starter on a walk
+        year or set to retire counts as nobody, because that slot is about to open. Same
+        shape as a trade bid, which prices the upgrade over the man displaced.
+        """
+        import trading
+        from constants import REPLACEMENT_RATING
+        from managers.frontOfficeBrain import positionValue
+        ceiling = self.rookieCeiling(brain, team, rookie)
+        upgrade = max(0.0, ceiling - self._rookieNeedBar(brain, team, rookie))
+        try:
+            posW = positionValue(rookie)
+        except Exception:
+            posW = trading.averagePositionWeight()
+        return trading.prospectValue(float(REPLACEMENT_RATING) + upgrade, 0,
+                                     rookieTerm=trading.rookieTermForSkill(ceiling),
+                                     positionWeight=posW)
+
+    def _rookieNeedBar(self, brain, team, rookie) -> float:
+        """What a rookie must beat to fill a need at his position: the higher of the
+        team's weaker starter there (a walk-year or retiring starter counts as nobody)
+        and the best ceiling already in its pipeline there, never below replacement."""
+        from constants import REPLACEMENT_RATING
+        posValue = getattr(getattr(rookie, 'position', None), 'value', None)
+        slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}.get(posValue, [])
+        starters = []
+        for slot in slots:
+            p = (getattr(team, 'rosterDict', None) or {}).get(slot)
+            leaving = p is None or getattr(p, 'willRetire', False) or \
+                (getattr(p, 'termRemaining', 99) or 99) <= 1
+            starters.append(float(REPLACEMENT_RATING) if leaving
+                            else float(getattr(p, 'playerRating', 0) or 0))
+        bar = min(starters) if starters else float(REPLACEMENT_RATING)
+        for prospect in getattr(team, 'prospects', None) or []:
+            if getattr(getattr(prospect, 'position', None), 'value', None) == posValue:
+                bar = max(bar, self.rookieCeiling(brain, team, prospect))
+        return max(bar, float(REPLACEMENT_RATING))
+
+    def rookieNeedMargin(self, brain, team, rookie) -> float:
+        """How close the rookie's ceiling (this team's read) comes to what he must beat
+        at his position; negative when he is blocked. The draft's tie-break once no rookie
+        left fills a need (owner, 2026-10-17): take the one with the best chance of
+        earning a spot. It used to fall to the highest ceiling at ANY position, so with
+        pure need weighting a team still took a QB behind its 90 QB (prod-snapshot sim:
+        17% of picks 9-32 landed behind a 4-star+ starter)."""
+        return self.rookieCeiling(brain, team, rookie) - self._rookieNeedBar(brain, team, rookie)
+
+    def bpaChoice(self, brain, team, eligible):
+        """The pick at a top `ROOKIE_DRAFT_BPA_SLOTS` slot: the highest ceiling on this
+        club's own board, whatever the position or need (owner, 2026-10-01), kickers
+        excluded unless a kicker is all it can take. Ties go to the better player today,
+        then a position the club is thin at. ONE definition, shared by the draft and by
+        `expectedDraftees`, so the prediction cannot drift from the pick."""
+        pool = [r for r in eligible if r.position != FloosPlayer.Position.K] or eligible
+        if not pool:
+            return None
+        return max(pool, key=lambda r: (
+            self.rookieCeiling(brain, team, r), float(getattr(r, 'playerRating', 0) or 0),
+            -self.countTeamProspectsAtPosition(team, r.position)))
+
+    def expectedDraftees(self, brain, team, slotOwners) -> list:
+        """The rookies this club will take with its top picks in the upcoming draft.
+
+        `slotOwners` is the draft order as owning teams (slot 1 first). The top
+        `ROOKIE_DRAFT_BPA_SLOTS` slots are SIMULATED: each owner in turn takes `bpaChoice`
+        off its own board, exactly as the draft will, so this club sees who the clubs
+        ahead take rather than assuming they take its own favorites. Their reads are
+        deterministic (`prospect_scouting`), so the prediction matches the draft unless a
+        trade moves a pick in between. Used by re-sign decisions, which run before the
+        draft.
+
+        ⚠️ TOP SLOTS ONLY (owner, 2026-10-02: "when you have a top 3-5 pick, you should
+        have a good idea of which players will be available to you"). Later slots shade
+        toward need and depend on every club ahead, so a team there does not plan its
+        roster around a rookie it may not get. A first version read slot k as the k-th
+        best on the club's own board and was wrong at #3: the clubs ahead pick off their
+        own boards, so the Bees let a 74 QB walk for a QB who was already gone.
+        """
+        from constants import ROOKIE_DRAFT_BPA_SLOTS
+        available = [r for r in self.activePlayers if getattr(r, 'is_upcoming_rookie', False)]
+        teamId = getattr(team, 'id', None)
+        out = []
+        try:
+            for owner in list(slotOwners or [])[:int(ROOKIE_DRAFT_BPA_SLOTS)]:
+                if not available:
+                    break
+                eligible = [r for r in available if self.hasOpenProspectSlot(owner, r.position)]
+                pick = self.bpaChoice(brain, owner, eligible)
+                if pick is None:
+                    continue
+                available.remove(pick)
+                if getattr(owner, 'id', None) == teamId:
+                    out.append(pick)
+        except Exception:
+            return []
+        return out
+
+    @staticmethod
+    def rookieNeedWeight(slot: int, draftLength: int) -> float:
+        """How much a pick weighs NEED against asset value (owner, 2026-10-01: early
+        picks take the best player available, and "the further back the draft goes, the
+        more teams draft by need"). 0 through `ROOKIE_DRAFT_BPA_SLOTS`, rising evenly to
+        1 at `ROOKIE_DRAFT_NEED_FULL_SLOT` (owner, 2026-10-17: need "outside of the top
+        couple picks"), or at the last pick in a draft shorter than that."""
+        from constants import ROOKIE_DRAFT_BPA_SLOTS, ROOKIE_DRAFT_NEED_FULL_SLOT
+        start = int(ROOKIE_DRAFT_BPA_SLOTS)
+        if slot <= start or draftLength <= start:
+            return 0.0
+        full = min(int(ROOKIE_DRAFT_NEED_FULL_SLOT), int(draftLength))
+        if full <= start:
+            return 1.0
+        return min(1.0, (slot - start) / float(full - start))
+
     def countTeamProspectsAtPosition(self, team, position) -> int:
         """How many prospects this team already holds at a given Position enum."""
         return sum(1 for p in getattr(team, 'prospects', []) if p.position == position)
@@ -4630,26 +4651,13 @@ class PlayerManager:
         slotByTeamId = slotByTeamId or {}
 
         def bestFor(team, eligible):
-            coach = getattr(team, 'coach', None)
-            try:
-                return max(eligible,
-                           key=lambda r: brain.decisionValue(r, coach=coach, team=team))
-            except Exception:
-                return max(eligible, key=lambda r: float(getattr(r, 'playerRating', 0) or 0))
+            # The same board the draft itself picks from.
+            return max(eligible, key=lambda r: self.rookieBoardValue(brain, team, r))
 
         def worthIt(team, eligible):
             """(does this beat their own next-season pick, by how much)."""
             best = bestFor(team, eligible)
-            try:
-                skill = float(brain._ceilingRating(best, team))
-            except Exception:
-                skill = float(getattr(best, 'playerRating', 0) or 0)
-            try:
-                posW = positionValue(best)
-            except Exception:
-                posW = trading.averagePositionWeight()
-            gain = trading.prospectValue(
-                skill, 0, rookieTerm=trading.rookieTermForSkill(skill), positionWeight=posW)
+            gain = self.rookieBoardValue(brain, team, best)
             # What they give up: their own pick a year out, which regresses toward the
             # middle of the draft because nobody knows where they finish.
             cost = trading.pickValue(
@@ -4834,7 +4842,8 @@ class PlayerManager:
         for i, t in enumerate(draftOrder):
             slotByTeamId.setdefault(getattr(t, 'id', None), i + 1)
 
-        for onTheClock in draftOrder:
+        from constants import ROOKIE_DRAFT_BPA_SLOTS
+        for slotNumber, onTheClock in enumerate(draftOrder, start=1):
             if not available:
                 break
             team = onTheClock
@@ -4852,7 +4861,10 @@ class PlayerManager:
                 # positions it had room for, which is knowable only on the clock. See
                 # `findPickBuyer`.
                 buyer, buyerEligible = (None, None)
-                if season is not None:
+                # With trading off the slot is not sold for a future pick: it is skipped
+                # and the team is compensated (below).
+                from constants import tradingEnabled
+                if season is not None and tradingEnabled():
                     try:
                         buyer, buyerEligible = self.findPickBuyer(
                             team, available, leagueTeams or draftOrder, season,
@@ -4896,18 +4908,22 @@ class PlayerManager:
 
             yield {'type': 'on_clock', 'team': team.name, 'teamAbbr': teamAbbr}
 
-            coach = getattr(team, 'coach', None)
-
-            def boardValue(rookie):
-                try:
-                    return brain.decisionValue(rookie, coach=coach, team=team)
-                except Exception:
-                    return float(getattr(rookie, 'playerRating', 0) or 0)
-
-            # Tie-break toward a position this club is thin at, so a pipeline does not
-            # stack three quarterbacks because they happened to score alike.
-            pick = max(eligible, key=lambda r: (
-                boardValue(r), -self.countTeamProspectsAtPosition(team, r.position)))
+            if slotNumber <= int(ROOKIE_DRAFT_BPA_SLOTS):
+                pick = self.bpaChoice(brain, team, eligible)
+            else:
+                # ⚠️ ASSET VALUE SHADING INTO NEED as the draft goes on: the same two
+                # `prospectValue` readings, one above replacement and one above what this
+                # club already has, so they blend on one scale. Tie-break (a pure-need
+                # pick where nobody left fills a need scores 0 for everyone) toward the
+                # rookie least blocked at his position, then the higher ceiling, then a
+                # position this club is thin at.
+                needW = self.rookieNeedWeight(slotNumber, len(draftOrder))
+                pick = max(eligible, key=lambda r: (
+                    (1.0 - needW) * self.rookieBoardValue(brain, team, r)
+                    + needW * self.rookieNeedValue(brain, team, r),
+                    self.rookieNeedMargin(brain, team, r) if needW > 0 else 0.0,
+                    self.rookieCeiling(brain, team, r),
+                    -self.countTeamProspectsAtPosition(team, r.position)))
             available.remove(pick)
 
             pick.is_prospect = True
@@ -5402,6 +5418,9 @@ class PlayerManager:
           2. Pick the highest-rated overall (by playerRating).
           3. If it's an FA, sign them. If it's a prospect, promote them.
 
+        Prospects who win their slot are promoted BEFORE the pick and do not use
+        it (owner, 2026-10-24), so one turn can promote and still sign.
+
         This makes prospect auto-promotion conditional on actually being the
         top player on the board rather than firing eagerly above a fixed
         rating floor — the user's "best player available" intent.
@@ -5499,37 +5518,103 @@ class PlayerManager:
                 # cut, and it is the same rule as the comment above, not a new one.
                 held = [(sl, team.rosterDict.get(sl)) for sl in slots
                         if sl not in filledThisDraft and team.rosterDict.get(sl) is not None
-                        and not wasPromotedThisOffseason(team.rosterDict.get(sl),
-                                                         seasonNumber)]
+                        and not isCutProtected(team.rosterDict.get(sl), seasonNumber)
+                        and not signedThisOffseason(team.rosterDict.get(sl))]
                 held = [(sl, p, board.get(getattr(p, 'id', None))) for sl, p in held]
                 held = [h for h in held if h[2] is not None]
                 if not held:
                     continue
                 sl, incumbent, incVal = min(held, key=lambda h: h[2])
-                if bestVal - incVal >= FO_DRAFT_CUT_UPGRADE_MARGIN:
+                # The incumbent's board value carries his standing (`buildDraftBoard`
+                # incumbents); the bar is this GM's, moved by its aggressiveness.
+                cutBar = (getattr(self, '_faCutBars', None) or {}).get(
+                    getattr(team, 'id', None), FO_DRAFT_CUT_UPGRADE_MARGIN)
+                if bestVal - incVal >= cutBar:
                     out.append((sl, best, 'upgrade'))
             return out
 
+        # ⚠️ PROSPECT OR FREE AGENT, ONE DECISION PER OPEN SLOT (owner, 2026-10-17). The
+        # prospect takes the slot unless a free agent this team can sign is better today
+        # AND this season (`brain.prospectTakesSlot`); when the free agent wins he signs
+        # for the seasons left on the prospect's window (`windowTerms`), so his contract
+        # ends in the offseason the prospect gets his last look and the team chooses then.
+        # Both used to go in as candidates and the higher BOARD value won, which credits a
+        # prospect's ceiling: a 64 rookie WR took a slot an 83 had just left.
+        from constants import PROSPECT_DEVELOPMENT_WINDOW
+        faBrain = getattr(self, '_faBrain', None)
+        coach = getattr(team, 'coach', None)
+        windowTerms = {}
+
+        def _seasonRating(p):
+            if faBrain is not None:
+                try:
+                    return faBrain.seasonRating(p, coach, team)
+                except Exception:
+                    pass
+            return float(getattr(p, 'playerRating', 0) or 0)
+
+        def _prospectTakes(prospect, fa):
+            if faBrain is not None:
+                try:
+                    return faBrain.prospectTakesSlot(prospect, fa, coach, team)
+                except Exception:
+                    pass
+            return (fa is None or float(getattr(prospect, 'playerRating', 0) or 0)
+                    >= float(getattr(fa, 'playerRating', 0) or 0))
+
         def _gather(applyReleaseBlock, applyBoard=True):
             cands = []  # (slot, player, kind) where kind ∈ {'fa', 'prospect', 'upgrade'}
+            windowTerms.clear()
             for posVal, slot in firstOpenSlotByPos.items():
                 faList = POS_TO_FALIST.get(posVal, [])
                 bestFa = _bestFaFor(faList, applyReleaseBlock, applyBoard)
-                if bestFa is not None:
-                    cands.append((slot, bestFa, 'fa'))
                 posProspects = [p for p in prospects if p.position.value == posVal]
-                if posProspects:
-                    # Prospects are priced onto the same board (see
-                    # buildDraftBoard's alsoValue), so ranking them by the
-                    # board keeps one currency across the whole comparison.
-                    if board:
-                        best = max(posProspects,
-                                   key=lambda p: board.get(getattr(p, 'id', None),
-                                                           getattr(p, 'playerRating', 0)))
-                    else:
-                        best = max(posProspects, key=lambda p: getattr(p, 'playerRating', 0))
+                if not posProspects:
+                    if bestFa is not None:
+                        cands.append((slot, bestFa, 'fa'))
+                    continue
+                # The better player this season among the team's own prospects.
+                best = max(posProspects, key=_seasonRating)
+                if _prospectTakes(best, bestFa):
                     cands.append((slot, best, 'prospect'))
+                else:
+                    cands.append((slot, bestFa, 'fa'))
+                    left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(
+                        getattr(best, 'prospect_seasons', 0) or 0)
+                    windowTerms[(slot, getattr(bestFa, 'id', None))] = (max(1, left), best)
             return cands
+
+        # ⚠️ A PROMOTION DOES NOT COST THE PICK (owner, 2026-10-24: "it does feel a bit
+        # counterintuitive that a team will just promote a prospect instead of signing a FA
+        # on their turn"). The prospect is already the team's and nobody else can take him,
+        # so the turn is not what decides it. Each open slot where the team has a prospect
+        # is settled first, against the best free agent on its board right now (the same
+        # comparison `_gather` makes), and the team then makes its ordinary pick from what
+        # is left. Before, the promotion WAS the pick: a second open slot waited a round
+        # while the free agents it wanted went to other teams.
+        while True:
+            promotedAny = False
+            for posVal, slot in list(firstOpenSlotByPos.items()):
+                posProspects = [p for p in prospects if p.position.value == posVal]
+                if not posProspects:
+                    continue
+                best = max(posProspects, key=_seasonRating)
+                bestFa = _bestFaFor(POS_TO_FALIST.get(posVal, []), True, True)
+                if not _prospectTakes(best, bestFa):
+                    continue
+                self._promoteProspectIntoSlot(team, best, slot, freeAgencyDict,
+                                              leagueHighlights, eventLog)
+                promotedAny = True
+            if not promotedAny:
+                break
+            # WR has two slots: the next open one may take a second prospect. Updated in
+            # place because `_gather` and `_upgradeCandidates` close over this dict.
+            firstOpenSlotByPos.clear()
+            for posVal, slots in POS_TO_SLOTS.items():
+                for s in slots:
+                    if team.rosterDict.get(s) is None:
+                        firstOpenSlotByPos[posVal] = s
+                        break
 
         # Widen the search one rule at a time rather than leaving a slot empty:
         # this team's board, then the board without the release block, then the
@@ -5566,6 +5651,8 @@ class PlayerManager:
         # the binding-vote system — `_gmFaPositionPriority` was only ever assigned an
         # empty dict, so the override never fired.
         slot, candidate, kind = max(candidates, key=_rating)
+        windowTerm = windowTerms.get((slot, getattr(candidate, 'id', None))) \
+            if kind == 'fa' else None
 
         teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
 
@@ -5686,7 +5773,16 @@ class PlayerManager:
                 team._draftFilledSlots = set()
             team._draftFilledSlots.add(slot)
             team.assignPlayerNumber(selectedPlayer)
-            selectedPlayer.term = self._getPlayerTerm(selectedPlayer)
+            if windowTerm:
+                # Signed over the team's own prospect: the deal covers the seasons left on
+                # his window and no more, so the prospect is not blocked behind it.
+                selectedPlayer.term = windowTerm[0]
+                logger.info(f"FA draft: {team.name} signs {selectedPlayer.name} "
+                            f"({selectedPlayer.playerRating}) over prospect "
+                            f"{windowTerm[1].name} ({windowTerm[1].playerRating}) for "
+                            f"{windowTerm[0]} season(s), his window")
+            else:
+                selectedPlayer.term = self._getPlayerTerm(selectedPlayer)
             selectedPlayer.termRemaining = selectedPlayer.term
 
             transactionId = f"{team.name}_{selectedPlayer.name}"
@@ -5719,54 +5815,61 @@ class PlayerManager:
 
             logger.debug(f"{team.name} filled {slot} with FA {selectedPlayer.name}")
         else:
-            # kind == 'prospect' — promote the chosen prospect into the slot.
-            promoted = candidate
-            promoted.is_prospect = False
-            promoted.prospect_seasons = 0
-            promoted.drafting_team_id = None
-            promoted.seasonsPlayed = 0
-            promoted.serviceTime = FloosPlayer.PlayerServiceTime.Rookie
-            promoted.team = team
-            team.rosterDict[slot] = promoted
-            if promoted in team.prospects:
-                team.prospects.remove(promoted)
-            try:
-                promoted.term = self._getPlayerTerm(promoted)
-                promoted.termRemaining = promoted.term
-            except Exception:
-                promoted.termRemaining = 1
-            # ⚠️ Promoting is a commitment for the season, so he cannot be cut again
-            # later in this same offseason — including two rounds further into this very
-            # draft, which `_draftFilledSlots` does not prevent because that set is
-            # stamped by FA SIGNINGS only.
-            stampPromotion(promoted, self._currentSeasonNumber())
-
-            freeAgencyDict.setdefault(team.name, []).append({
-                'action': 'promote', 'player': promoted.name,
-                'position': promoted.position.name, 'slot': slot,
-            })
-            leagueHighlights.insert(0, {
-                'event': {'text': f"{team.name} promoted prospect {promoted.name} ({promoted.position.name}) to starter"}
-            })
-
-            if eventLog is not None:
-                eventLog.append({
-                    'type': 'pick',
-                    'team': team.name,
-                    'teamAbbr': teamAbbr,
-                    'playerId': getattr(promoted, 'id', None),
-                    'player': promoted.name,
-                    'position': promoted.position.name,
-                    'rating': round(promoted.playerRating, 1),
-                    'tier': promoted.playerTier.name,
-                    'isPromotion': True,
-                    'slot': slot,
-                })
-
-            logger.debug(f"{team.name} filled {slot} with promoted prospect {promoted.name}")
+            # kind == 'prospect'. The pass above promotes every prospect who wins his
+            # slot before the pick is made, so this is only a fallback.
+            self._promoteProspectIntoSlot(team, candidate, slot, freeAgencyDict,
+                                          leagueHighlights, eventLog)
         # Check if roster is now complete
         remaining = [k for k in ('qb', 'rb', 'wr1', 'wr2', 'te', 'k') if team.rosterDict.get(k) is None]
         return len(remaining) == 0
+
+    def _promoteProspectIntoSlot(self, team, promoted, slot, freeAgencyDict,
+                                 leagueHighlights, eventLog=None) -> None:
+        """Promote one of this team's prospects into an open slot during the FA draft."""
+        teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
+        promotedTerm = self.promotionTerm(promoted)
+        promoted.is_prospect = False
+        promoted.onProspectContract = True
+        # prospect_seasons is KEPT: it is his pipeline seasons served, which the
+        # development clock counts (`PlayerDevelopment.careerSeasons`).
+        promoted.drafting_team_id = None
+        promoted.seasonsPlayed = 0
+        promoted.serviceTime = FloosPlayer.PlayerServiceTime.Rookie
+        promoted.team = team
+        team.rosterDict[slot] = promoted
+        if promoted in team.prospects:
+            team.prospects.remove(promoted)
+        promoted.term = promotedTerm
+        promoted.termRemaining = promotedTerm
+        # ⚠️ Promoting is a commitment for the season, so he cannot be cut again
+        # later in this same offseason — including two rounds further into this very
+        # draft, which `_draftFilledSlots` does not prevent because that set is
+        # stamped by FA SIGNINGS only.
+        stampPromotion(promoted, self._currentSeasonNumber())
+
+        freeAgencyDict.setdefault(team.name, []).append({
+            'action': 'promote', 'player': promoted.name,
+            'position': promoted.position.name, 'slot': slot,
+        })
+        leagueHighlights.insert(0, {
+            'event': {'text': f"{team.name} promoted prospect {promoted.name} ({promoted.position.name}) to starter"}
+        })
+
+        if eventLog is not None:
+            eventLog.append({
+                'type': 'pick',
+                'team': team.name,
+                'teamAbbr': teamAbbr,
+                'playerId': getattr(promoted, 'id', None),
+                'player': promoted.name,
+                'position': promoted.position.name,
+                'rating': round(promoted.playerRating, 1),
+                'tier': promoted.playerTier.name,
+                'isPromotion': True,
+                'slot': slot,
+            })
+
+        logger.debug(f"{team.name} filled {slot} with promoted prospect {promoted.name}")
 
     def _currentSeasonNumber(self) -> int:
         """The season the sim is on, or 0 if it cannot be read.

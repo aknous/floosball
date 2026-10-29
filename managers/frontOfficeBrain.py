@@ -60,8 +60,7 @@ from constants import (
     VENUE_POSITION_WEIGHT,
     FO_SCOUT_VISION_FLOOR, FO_SCOUT_VISION_CEILING, FO_SCOUT_NOISE_MAX, FO_SCOUT_NOISE_FLOOR,
     FO_CEILING_CREDIT, FO_DEVELOPING_HEADROOM,
-    FO_DECLINE_PER_YEAR_PAST, FO_DECLINE_MAX,
-    FO_RESIGN_SURPLUS_MARGIN, FO_FA_CONTENTION,
+    FO_RESIGN_SURPLUS_MARGIN, FO_RESIGN_MIN_RATING, FO_FA_CONTENTION,
     FO_CUT_ENABLED, FO_CUT_UPGRADE_MARGIN, FO_CUT_MAX_PER_TEAM,
     FO_CUT_MIN_CONFIDENCE,
     SENTIMENT_MAX_VALUE_SWING,
@@ -76,6 +75,9 @@ from constants import (
     FO_ATTITUDE_ENABLED, FO_ATTITUDE_NEUTRAL, FO_ATTITUDE_PENALTY_PER_POINT,
     FO_ATTITUDE_ROOM_SENSITIVITY, FO_ATTITUDE_ROOM_MIN, FO_ATTITUDE_ROOM_MAX,
     SENTIMENT_BAR_MAX_RAISE, SENTIMENT_BAR_MIN_SCALE,
+    FO_STANDING_ENABLED, FO_STANDING_HORIZON_SEASONS, FO_RESULTS_WEIGHT,
+    FO_RESULTS_PERF_SCALE, FO_RESULTS_TEAM_SCALE, FO_RESULTS_TEAM_SHARE,
+    FO_MOVE_ON_SHIFT, FO_PROSPECT_LAST_WINDOW_BAR, FO_PROSPECT_LAST_WINDOW_TODAY_GAP,
 )
 
 logger = logging.getLogger(__name__)
@@ -203,6 +205,11 @@ def venueBiasFor(team) -> float:
         return 0.0
 
 
+# Re-sign priority for a player his fans clearly want: above any value-based priority,
+# so the re-sign cap reaches him first.
+FAN_KEEP_PRIORITY = 1.0e6
+
+
 class FrontOfficeBrain:
     """Per-league GM brain. Stateless between calls except for the injected
     playerManager, so it can be constructed cheaply wherever it's needed."""
@@ -322,16 +329,22 @@ class FrontOfficeBrain:
         scouting error is applied. This is ground truth — `perceivedValue` is
         what a given GM manages to see of it."""
         current = float(getattr(player, 'playerRating', 0) or 0)
+
+        # ⚠️ PAST HIS PEAK, THE SIM'S OWN DEVELOPMENT ANSWERS (2026-10-09). This used to
+        # be a separate guess: hold until longevity, then shed 6% a season past it, the
+        # whole accumulated amount taken in ONE season and capped at 40%. Measured against
+        # the sim over 9,099 career offseasons it was wrong both ways. Decline starts the
+        # season after a player's peak (~60% of longevity), so for 3-4 seasons the GM
+        # forecast growth (+1 to +1.5) for a player losing 1-1.5 a season. And past
+        # longevity the sim never takes more than ~2 rating points a season (only the
+        # trained physical attributes age, floored at 80% of peak), while the guess took
+        # 4 to 28. Now it is the offseason's rules at their average, so the two cannot
+        # drift apart.
+        nextSeason = self._nextSeasonRatingPastPeak(player, coach)
+        if nextSeason is not None:
+            return float(nextSeason)
+
         arc = self.classifyArc(player)
-
-        if arc == ARC_REGRESSING:
-            yearsPast = self._yearsPastLongevity(player)
-            # +1 because a player who just hit longevity (yearsPast 0) is
-            # already declining into next season, not holding steady.
-            decline = _clamp(FO_DECLINE_PER_YEAR_PAST * (yearsPast + 1),
-                             0.0, FO_DECLINE_MAX)
-            return current * (1.0 - decline)
-
         if arc == ARC_DEVELOPING:
             ceiling = float(self._ceilingRating(player, team))
             # How much of the remaining ceiling gap this GM expects to realise.
@@ -342,6 +355,34 @@ class FrontOfficeBrain:
             return current + (ceiling - current) * FO_CEILING_CREDIT * devLean
 
         return current
+
+    def _nextSeasonRatingPastPeak(self, player, coach=None):
+        """The sim's expected rating next season for a player at or past his peak
+        season; None for one still rising (or anything that cannot be projected), which
+        the caller values on its developing/prime reading instead."""
+        compute = getattr(player, 'projectedRatingPastPeak', None)
+        if not callable(compute):
+            return None
+        # The same devBias the offseason applies for this coach (it only moves the
+        # overshoot chance at the peak season; decline ignores it).
+        devRating = getattr(coach, 'playerDevelopment', None) or 80
+        devBias = round((devRating - 60) / 10)
+        # Cached for the brain's life (one offseason): every team values every player,
+        # several passes over, and a projection costs ~50us against the old formula's
+        # near-nothing. Keyed on what it reads, so a player whose rating or clock moved
+        # is projected afresh.
+        key = (getattr(player, 'id', None) or id(player), devBias,
+               getattr(player, 'playerRating', None), getattr(player, 'seasonsPlayed', None),
+               getattr(player, 'prospect_seasons', None))
+        cache = self.__dict__.setdefault('_nextSeasonCache', {})
+        if key in cache:
+            return cache[key]
+        try:
+            result = compute(devBias)
+        except Exception:
+            result = None
+        cache[key] = result
+        return result
 
     def _attrLean(self, coach, attr: str, bonus: float = 0.0) -> float:
         """Normalize a 60-100 coach attribute to 0.0-1.0. A missing coach reads
@@ -363,9 +404,11 @@ class FrontOfficeBrain:
         """How much of a player's forward arc this front office actually sees.
 
         The GM's own `scouting` plus whatever their Scouting Department buys
-        them. The facility is worth up to +7 attribute points at level 5, which
-        on the 40-point vision span is about +17% of the arc — enough to matter
-        on a close call, never enough to turn a bad evaluator into a good one.
+        them: up to +20 attribute points at level 5, half the 40-point vision span,
+        so a poor evaluator with a full department sees like a good one (owner,
+        2026-10-03: scouting "is supposed to help the GM evaluate their players and
+        make better decisions on who to draft or sign"). It was +7, which moved a
+        GM's draft picks by nothing measurable.
         """
         bonus = 0.0
         if FO_SCOUT_FACILITY_ENABLED and team is not None:
@@ -689,6 +732,252 @@ class FrontOfficeBrain:
 
     # ---------------------------------------------------------- re-sign
 
+    # ------------------------------------------------------- starter standing
+
+    def starterStanding(self, starter, team=None, coach=None) -> float:
+        """Value points to add to a STARTER's side when the question is whether to keep
+        him or replace him (with a prospect, or by letting him walk at re-sign).
+        Positive = harder to replace. (owner, 2026-10-10)
+
+        Two terms, each weighed by this GM's own attributes:
+          - aging (`_agingDrag`, playerDevelopment): a past-peak starter's decline over
+            the rest of the commitment, which his one-season value does not see.
+          - results (`_resultsCredit`, adaptability): whether he played past or below
+            his rating last season, amplified when the team's record agrees.
+        Fans already enter through `decisionValue` (the tilt, scaled by fanTrust) and the
+        verdict rules, and aggressiveness moves the BAR (`moveOnBar`), not the value.
+        In the same units as `decisionValue` (position-weighted), so it adds to it.
+        """
+        if not FO_STANDING_ENABLED or starter is None:
+            return 0.0
+        points = self._agingDrag(starter, coach, team) + self._resultsCredit(starter, team, coach)
+        if not points:
+            return 0.0
+        return points * positionValue(starter, venueBiasFor(team))
+
+    def _agingDrag(self, starter, coach=None, team=None) -> float:
+        """Rating points (<= 0) for a past-peak starter's decline beyond next season.
+
+        His value already prices next season (`_nextSeasonRatingPastPeak`, the sim's own
+        aging rules at their average); the decline is extended over the remaining
+        FO_STANDING_HORIZON_SEASONS - 1 seasons at that same rate, which understates it
+        (decline steepens) rather than inventing a curve.
+        ⚠️ SEEN BY EVERY GM, SHARPER BY A GOOD SCOUT: age is public, so the floor is half
+        the decline; scouting vision supplies the other half. A poor scout is not blind
+        to a veteran getting old, only to how fast.
+        Weighed by playerDevelopment (2 x lean, so a neutral GM is 1.0): a development
+        GM believes in the curve, in both directions.
+        """
+        try:
+            nextSeason = self._nextSeasonRatingPastPeak(starter, coach)
+        except Exception:
+            nextSeason = None
+        if nextSeason is None:
+            return 0.0
+        current = float(getattr(starter, 'playerRating', 0) or 0)
+        decline = max(0.0, current - float(nextSeason))
+        if decline <= 0:
+            return 0.0
+        extraSeasons = max(0, int(FO_STANDING_HORIZON_SEASONS) - 1)
+        seen = 0.5 + 0.5 * self.scoutingVision(coach, team)
+        weight = 2.0 * self._attrLean(coach, 'playerDevelopment')
+        return -decline * extraSeasons * seen * weight
+
+    def _resultsCredit(self, starter, team=None, coach=None) -> float:
+        """Rating points for how last season went: did he play to his rating, and did the
+        team win with him.
+
+        `c` is his performance minus the rating he carried that season, over
+        FO_RESULTS_PERF_SCALE (clamped to +-1); `t` is the team's win% over .500, over
+        FO_RESULTS_TEAM_SCALE (clamped). The team term only AMPLIFIES what he did, in the
+        direction he did it: won and he played well -> more credit; lost and he played
+        badly -> more blame; a good player on a losing team keeps less of his credit and a
+        poor one on a winner takes less of the blame (he was carried).
+        Read only from the season just played, since a stale season is not "how it went".
+        Weighed by adaptability (2 x lean): a GM who reacts to evidence.
+        """
+        pid = getattr(starter, 'id', None)
+        perfMap = getattr(self, 'performanceMap', None) or {}
+        history = (perfMap.get(pid) or []) if pid is not None else []
+        if not history:
+            return 0.0
+        seasonNum, rating, perf = history[-1]
+        season = getattr(self, 'season', 0)
+        if season and int(seasonNum) != int(season):
+            return 0.0
+        if not rating or not perf:
+            return 0.0
+        c = _clamp((float(perf) - float(rating)) / FO_RESULTS_PERF_SCALE, -1.0, 1.0)
+        winPct = self._teamWinPct(team)
+        t = 0.0 if winPct is None else _clamp((winPct - 0.5) / FO_RESULTS_TEAM_SCALE, -1.0, 1.0)
+        weight = 2.0 * self._attrLean(coach, 'adaptability')
+        return FO_RESULTS_WEIGHT * (c + FO_RESULTS_TEAM_SHARE * t * abs(c)) * weight
+
+    @staticmethod
+    def _teamWinPct(team):
+        """The team's win% in the season just played, or None with no games.
+        ⚠️ The record lives in `seasonTeamStats`; a Team has no `wins` attribute."""
+        if team is None:
+            return None
+        stats = getattr(team, 'seasonTeamStats', None) or {}
+        try:
+            wins = float(stats.get('wins', 0) or 0)
+            losses = float(stats.get('losses', 0) or 0)
+            ties = float(stats.get('ties', 0) or 0)
+        except Exception:
+            return None
+        played = wins + losses + ties
+        return (wins + 0.5 * ties) / played if played else None
+
+    def moveOnBar(self, coach, base: float, floor: float = None) -> float:
+        """The value a replacement must beat the starter by: `base`, moved by this GM's
+        aggressiveness (FO_MOVE_ON_SHIFT each way, 0 at a neutral 80). Aggressive lowers
+        it, conservative raises it. `floor` keeps a bar from going below a point that
+        would mean replacing a man with someone worse where that is never wanted."""
+        agg = self._attrLean(coach, 'aggressiveness')
+        bar = float(base) + (1.0 - 2.0 * agg) * FO_MOVE_ON_SHIFT
+        return max(bar, floor) if floor is not None else bar
+
+    def prospectEdgeOver(self, prospect, starter, team=None, coach=None) -> float:
+        """How far this GM rates the prospect above the starter, standing included. The
+        caller compares it to `moveOnBar`. One definition for the promotion pass and the
+        re-sign check, so the two cannot disagree about the same pair of players.
+
+        ⚠️ BOTH SIDES OVER THE SAME HORIZON (owner, 2026-10-17). The starter's standing
+        extends a past-peak decline over FO_STANDING_HORIZON_SEASONS, while each value
+        prices next season only, so a prospect's growth counted for one season against
+        three of the starter's decline. `_growthBeyondNextSeason` adds the rest of the
+        horizon to whichever side is still developing."""
+        return (self.decisionValue(prospect, coach, team=team)
+                + self._growthBeyondNextSeason(prospect, team, coach)
+                - self.decisionValue(starter, coach, team=team)
+                - self._growthBeyondNextSeason(starter, team, coach)
+                - self.starterStanding(starter, team, coach))
+
+    def _growthBeyondNextSeason(self, player, team=None, coach=None) -> float:
+        """Value points (>= 0) for a DEVELOPING player's growth after next season, over
+        the rest of FO_STANDING_HORIZON_SEASONS: the mirror of `_agingDrag`.
+
+        Next season's value (`trueForwardRating`) credits a share f of the gap to this
+        team's read of his ceiling, f = FO_CEILING_CREDIT x the GM's playerDevelopment
+        lean. Each later season realises the same share of what is left, so the extra
+        over the horizon H is gap x ((1-f) - (1-f)^H), which never passes the ceiling.
+        Seen through scouting vision like the next-season projection in
+        `perceivedValue`, and position-weighted like the value it adds to.
+        A player at or past his peak gets nothing here (his decline is `_agingDrag`)."""
+        if not FO_STANDING_ENABLED or player is None:
+            return 0.0
+        if self._nextSeasonRatingPastPeak(player, coach) is not None:
+            return 0.0
+        try:
+            if self.classifyArc(player) != ARC_DEVELOPING:
+                return 0.0
+            current = float(getattr(player, 'playerRating', 0) or 0)
+            gap = max(0.0, float(self._ceilingRating(player, team)) - current)
+        except Exception:
+            return 0.0
+        if gap <= 0:
+            return 0.0
+        horizon = max(1, int(FO_STANDING_HORIZON_SEASONS))
+        f = _clamp(FO_CEILING_CREDIT * self._attrLean(coach, 'playerDevelopment'), 0.0, 1.0)
+        extra = gap * ((1.0 - f) - (1.0 - f) ** horizon)
+        if extra <= 0:
+            return 0.0
+        return extra * self.scoutingVision(coach, team) * positionValue(player, venueBiasFor(team))
+
+    def seasonRating(self, player, coach=None, team=None) -> float:
+        """The rating this GM expects from the player in the coming season: today's
+        rating moved toward next season's projection (`trueForwardRating`: growth toward
+        his ceiling, or the sim's aging past his peak) by its scouting vision, without the
+        scouting noise. Used where the question is simply who will be the better player
+        this season (owner, 2026-10-17), e.g. two prospects for one slot."""
+        current = float(getattr(player, 'playerRating', 0) or 0)
+        try:
+            forward = float(self.trueForwardRating(player, coach, team))
+        except Exception:
+            return current
+        return current + (forward - current) * self.scoutingVision(coach, team)
+
+    def expectedFreeAgent(self, position, team=None, coach=None, pickDepth=0, pool=None):
+        """The free agent this team can realistically sign at `position`: the
+        `pickDepth`-th on its own board (decisionValue order) among players who would
+        sign here, are not retiring, and did not just leave this team. None if the
+        position will be picked clean first. The player, not his value, so a caller can
+        ask how good he is (`prospectTakesSlot`)."""
+        if pool is None:
+            pool = getattr(self.playerManager, 'freeAgents', None) or []
+        teamName = getattr(team, 'name', None)
+        cands = []
+        for fa in pool:
+            if fa is None or getattr(fa, 'position', None) != position:
+                continue
+            if getattr(fa, 'willRetire', False):
+                continue
+            if team is not None and not self.willSignWith(fa, team):
+                continue
+            if (teamName is not None and getattr(fa, 'previousTeam', None) == teamName
+                    and getattr(fa, 'freeAgentYears', 1) == 0):
+                continue
+            cands.append(fa)
+        cands.sort(key=lambda fa: -self.decisionValue(fa, coach, team=team))
+        depth = max(0, int(pickDepth or 0))
+        return cands[depth] if depth < len(cands) else None
+
+    def prospectTakesSlot(self, prospect, freeAgent, coach=None, team=None) -> bool:
+        """Should this team fill an open slot with its prospect rather than this free
+        agent? (owner, 2026-10-17.) Yes unless the free agent is better today AND better
+        this season: a prospect who is already as good, or who projects to be as good
+        once this offseason's development lands (`seasonRating`), takes the slot.
+        Otherwise the free agent signs, for the seasons left on the prospect's window
+        (the FA draft's job), and the choice comes back when that contract ends."""
+        if freeAgent is None:
+            return True
+        if (float(getattr(prospect, 'playerRating', 0) or 0)
+                >= float(getattr(freeAgent, 'playerRating', 0) or 0)):
+            return True
+        return (self.seasonRating(prospect, coach, team)
+                >= self.seasonRating(freeAgent, coach, team))
+
+    def gateRatingOf(self, starter, coach=None) -> float:
+        """The starter's rating for the today-gates a prospect must pass: today's rating,
+        or next season's projection if he is past his peak and declining (owner,
+        2026-10-17). A rising or prime starter is still measured as he is today, so a
+        clearly better player in his prime is never cut for a projection."""
+        today = float(getattr(starter, 'playerRating', 0) or 0)
+        nextSeason = self._nextSeasonRatingPastPeak(starter, coach)
+        if nextSeason is not None and float(nextSeason) < today:
+            return float(nextSeason)
+        return today
+
+    def roughlyMatches(self, prospect, starter, coach=None) -> bool:
+        """Is the prospect within FO_PROSPECT_LAST_WINDOW_TODAY_GAP of the starter
+        (`gateRatingOf`)? The last-window floor under the value comparison."""
+        return (float(getattr(prospect, 'playerRating', 0) or 0)
+                >= self.gateRatingOf(starter, coach) - FO_PROSPECT_LAST_WINDOW_TODAY_GAP)
+
+    def ratedAtLeast(self, prospect, starter, coach=None, strictly=False) -> bool:
+        """Is the prospect rated at least (or strictly above, `strictly`) the starter
+        (`gateRatingOf`)? The earlier-window and re-sign floor."""
+        mine = float(getattr(prospect, 'playerRating', 0) or 0)
+        theirs = self.gateRatingOf(starter, coach)
+        return mine > theirs if strictly else mine >= theirs
+
+    def prospectReplacesStarter(self, prospect, starter, team=None, coach=None,
+                                finalWindow: bool = False) -> bool:
+        """Would this GM put the prospect in the starter's place?
+
+        On the prospect's LAST window he only has to roughly match the starter: on value
+        (FO_PROSPECT_LAST_WINDOW_BAR) and within half a tier (`roughlyMatches`: today,
+        or next season for a declining starter), because the alternative is losing him
+        for nothing.
+        Otherwise he must clear the ordinary cut margin. Either bar moves with the GM's
+        aggressiveness. The rated-higher-today rule for an earlier window, and every
+        protection on the starter, are the caller's."""
+        if finalWindow and not self.roughlyMatches(prospect, starter, coach):
+            return False
+        base = FO_PROSPECT_LAST_WINDOW_BAR if finalWindow else FO_CUT_UPGRADE_MARGIN
+        return self.prospectEdgeOver(prospect, starter, team, coach) >= self.moveOnBar(coach, base)
+
     def bestReplacementValue(self, player, coach=None, pool=None, rng=None,
                              pickDepth=0, team=None) -> float:
         """Value of the replacement this team can REALISTICALLY sign at the
@@ -808,7 +1097,17 @@ class FrontOfficeBrain:
         shared with the Front Office readout."""
         try:
             from managers.facilitiesManager import computeAppeal
-            return float(computeAppeal(getattr(team, 'facilities', None) or {}))
+            facilities = dict(getattr(team, 'facilities', None) or {})
+            # Calibration switch, the same one `Team.facilityEffect` reads: forced
+            # facilities count at level 5 on even-id teams and 0 on odd-id ones.
+            forced = _os.environ.get('FLOOS_FACILITY_FORCE')
+            if forced:
+                from constants import FACILITY_CATALOG, FACILITY_MAX_LEVEL
+                even = (getattr(team, 'id', 0) or 0) % 2 == 0
+                for key in FACILITY_CATALOG:
+                    if forced == 'all' or key in forced.split(','):
+                        facilities[key] = FACILITY_MAX_LEVEL if even else 0
+            return float(computeAppeal(facilities))
         except Exception:
             return 0.0
 
@@ -827,7 +1126,8 @@ class FrontOfficeBrain:
             return True
         return self.teamAppeal(team) >= self.appealDemand(player)
 
-    def buildDraftBoard(self, team, pool, coach=None, rng=None, alsoValue=None):
+    def buildDraftBoard(self, team, pool, coach=None, rng=None, alsoValue=None,
+                        incumbents=None):
         """This team's own ranking of the free agents who would sign here.
 
         Two teams see two different boards: the order is `decisionValue`, which
@@ -842,6 +1142,11 @@ class FrontOfficeBrain:
         position-weighted and a raw playerRating is not, so scoring prospects
         the old way would have made every cross-position comparison at pick time
         a unit mismatch.
+
+        `incumbents` (the team's rostered starters) are priced the same way PLUS their
+        `starterStanding`, because the only thing their board value is read for is the
+        draft's cut-for-upgrade, which is a keep-or-replace decision like any other
+        (owner, 2026-10-10).
 
         Returns {playerId: value}. Free agents who won't sign here are absent,
         which is what keeps them out of both the ranking and the
@@ -882,6 +1187,12 @@ class FrontOfficeBrain:
             if p is None or pid is None:
                 continue
             board[pid] = self.decisionValue(p, coach, rng=rng, team=team)
+        for p in incumbents or []:
+            pid = getattr(p, 'id', None)
+            if p is None or pid is None:
+                continue
+            board[pid] = (self.decisionValue(p, coach, rng=rng, team=team)
+                          + self.starterStanding(p, team, coach))
         # Hung on the brain rather than returned, so no caller signature changes and a caller
         # that does not care is unaffected.
         self.preferenceNotes[getattr(team, 'id', None)] = {'refused': refused,
@@ -889,7 +1200,8 @@ class FrontOfficeBrain:
         return board
 
     def upgradeConfidence(self, player, coach=None, pool=None, rng=None,
-                          teamsAhead=0, team=None, margin=None) -> float:
+                          teamsAhead=0, team=None, margin=None,
+                          incumbentBonus: float = 0.0) -> float:
         """P(this club ends up with someone BETTER at this slot) — not P(it gets
         the particular man it wants).
 
@@ -919,13 +1231,17 @@ class FrontOfficeBrain:
 
         Returns 0.0 when nothing in the pool is an upgrade, which correctly reads
         as "there is no move to make here".
+
+        `incumbentBonus` is added to the incumbent's side (the re-sign path passes his
+        `starterStanding`), so a starter who won games playing past his rating takes a
+        bigger upgrade to replace, and a fading one a smaller.
         """
         if margin is None:
             margin = FO_CUT_UPGRADE_MARGIN
         if pool is None:
             pool = getattr(self.playerManager, 'freeAgents', None) or []
         pos = getattr(player, 'position', None)
-        incumbent = self.decisionValue(player, coach, rng=rng, team=team)
+        incumbent = self.decisionValue(player, coach, rng=rng, team=team) + incumbentBonus
 
         upgrades = 0
         for fa in pool:
@@ -975,7 +1291,8 @@ class FrontOfficeBrain:
         return int(index * FO_FA_CONTENTION)
 
     def rankResignCandidates(self, expiring, coach=None, pool=None, rng=None,
-                             pickDepth=0, team=None, teamsAhead=0):
+                             pickDepth=0, team=None, teamsAhead=0, internal=None,
+                             lastChance=None):
         """Rank walk-year incumbents by how much they beat the best replacement
         at their own position ("surplus").
 
@@ -988,9 +1305,69 @@ class FrontOfficeBrain:
         Returns [(player, surplus)] sorted best-first, already filtered to
         those clearing FO_RESIGN_SURPLUS_MARGIN.
         """
+        # ⚠️ THE CLUB'S OWN REPLACEMENTS COME FIRST (owner, 2026-10-02). `internal` is its
+        # prospects plus the rookies it expects to draft before free agency. One that beats
+        # a walk-year player by the margin makes him certainly replaceable: the club does
+        # not need the market, it already has the man. Reported: the Strangers held the
+        # #1 pick with two top QBs in the class (89 and 93 today) and re-signed a 74 QB
+        # for three seasons, which then left the rookie no slot to be promoted into. Each
+        # alternative covers ONE incumbent at his position, the weakest first.
+        coveredIds = set()
+        byPos = {}
+        for alt in internal or []:
+            posV = getattr(getattr(alt, 'position', None), 'value', None)
+            byPos.setdefault(posV, []).append(
+                (self.decisionValue(alt, coach, rng=rng, team=team), alt))
+        for posV, altValues in byPos.items():
+            altValues.sort(key=lambda va: -va[0])
+            incumbents = sorted(
+                [pl for pl in expiring
+                 if getattr(getattr(pl, 'position', None), 'value', None) == posV],
+                key=lambda pl: self.decisionValue(pl, coach, rng=rng, team=team)
+                + self.starterStanding(pl, team, coach))
+            for pl, (altValue, alt) in zip(incumbents, altValues):
+                # ⚠️ THE SAME WEIGHING AS THE PROMOTION PASS (`prospectEdgeOver`): the
+                # starter's standing (aging, results) on his side, the bar moved by this
+                # GM's aggressiveness, so the re-sign and the promotion cannot disagree
+                # about the same two players.
+                # ⚠️ AND AT LEAST AS GOOD TODAY. Walking a starter cannot be undone, and a
+                # prospect's edge here is a projection, a belief. Without this the Sodas
+                # let a 76 QB walk for a 66 prospect they projected higher.
+                # ⚠️ EXCEPT A PROSPECT ON HIS LAST CHANCE (`lastChance`, ids of prospects
+                # whose final promotion is this offseason's FA kickoff): weighed as that
+                # promotion will weigh him, roughly matching on value and today's rating.
+                # Re-signing the starter over him otherwise decides the promotion before it
+                # happens, and the prospect is lost for nothing (Midnights, season 8-9).
+                if id(alt) in (lastChance or ()):
+                    covers = self.prospectReplacesStarter(alt, pl, team, coach,
+                                                          finalWindow=True)
+                else:
+                    covers = (self.prospectEdgeOver(alt, pl, team, coach)
+                              >= self.moveOnBar(coach, FO_RESIGN_SURPLUS_MARGIN)
+                              and self.ratedAtLeast(alt, pl, coach))
+                if covers:
+                    coveredIds.add(id(pl))
+
+        from managers.playerManager import fanVerdict
         ranked = []
         for player in expiring:
-            incumbent = self.decisionValue(player, coach, rng=rng, team=team)
+            if id(player) in coveredIds:
+                continue
+            # Clear fan ratings decide (`FAN_VERDICT_*`): wanted, he is kept ahead of
+            # everyone (stars and replaceability aside); not wanted, he walks.
+            verdict = fanVerdict(player, getattr(self, 'sentimentMap', None) or {})
+            if verdict == 'walk':
+                continue
+            if verdict == 'keep':
+                ranked.append((player, FAN_KEEP_PRIORITY
+                               + self.decisionValue(player, coach, rng=rng, team=team)))
+                continue
+            if not self.worthResigningOnStars(player, coach, team):
+                continue
+            # Who he is beyond his rating (owner, 2026-10-10): a fading veteran is worth
+            # less over a new contract, one who won games playing past his rating more.
+            standing = self.starterStanding(player, team, coach)
+            incumbent = self.decisionValue(player, coach, rng=rng, team=team) + standing
             # ⚠️ WHAT WOULD I ACTUALLY LOSE, not "does one named free agent beat him".
             # This used to price `bestReplacementValue` — the pickDepth-th best on the
             # board — and let the incumbent walk whenever that one player won. It is the
@@ -1000,9 +1377,13 @@ class FrontOfficeBrain:
             # letting their best walk-year player go and re-signing two lesser ones;
             # measured, a walked player out-rated a kept one in 65% of team-seasons and
             # a quarter of those were not explicable by position weighting.
+            # An aggressive GM counts a smaller upgrade as worth moving on for, but
+            # never a worse player (floor 0).
             replaceable = self.upgradeConfidence(
                 player, coach=coach, pool=pool, rng=rng,
-                teamsAhead=teamsAhead, team=team, margin=FO_RESIGN_SURPLUS_MARGIN)
+                teamsAhead=teamsAhead, team=team,
+                margin=self.moveOnBar(coach, FO_RESIGN_SURPLUS_MARGIN, floor=0.0),
+                incumbentBonus=standing)
             # Expected loss from letting him go: what he is worth, times how likely it
             # is that nobody better is actually there when this club picks.
             # ⚠️ This is what stops a star walking on paper depth. A great player is
@@ -1017,8 +1398,30 @@ class FrontOfficeBrain:
         ranked.sort(key=lambda pair: -pair[1])
         return ranked
 
+    def worthResigningOnStars(self, player, coach=None, team=None) -> bool:
+        """The simple floor under every re-sign (`FO_RESIGN_MIN_RATING`): a player under 3
+        stars walks, unless he is DEVELOPING and this team projects him to 3 stars or
+        better. The projection is his mature skill (`computeExpectedRating`) plus the
+        credited share of the gap to this team's read of his ceiling, the same read the
+        trade market prices a rising player on."""
+        rating = float(getattr(player, 'playerRating', 0) or 0)
+        if rating >= FO_RESIGN_MIN_RATING:
+            return True
+        try:
+            if self.classifyArc(player) != ARC_DEVELOPING:
+                return False
+            expected = float(player.computeExpectedRating())
+            ceiling = float(self._ceilingRating(player, team))
+            devLean = float(self._attrLean(coach, 'playerDevelopment'))
+            projected = max(rating, expected + max(0.0, ceiling - expected)
+                            * FO_CEILING_CREDIT * devLean)
+        except Exception:
+            return False
+        return projected >= FO_RESIGN_MIN_RATING
+
     def chooseResigns(self, expiring, limit, coach=None, pool=None, rng=None,
-                      pickDepth=0, team=None, teamsAhead=0):
+                      pickDepth=0, team=None, teamsAhead=0, internal=None,
+                      lastChance=None):
         """The re-sign decision: at most `limit` keepers, best surplus first.
 
         `limit` is the caller's — RESIGN_LIMIT_PER_OFFSEASON is a parity
@@ -1033,7 +1436,8 @@ class FrontOfficeBrain:
             return []
         return [p for p, _priority in self.rankResignCandidates(
             expiring, coach=coach, pool=pool, rng=rng,
-            pickDepth=pickDepth, team=team, teamsAhead=teamsAhead)[:limit]]
+            pickDepth=pickDepth, team=team, teamsAhead=teamsAhead,
+            internal=internal, lastChance=lastChance)[:limit]]
 
     # -------------------------------------------------------------- cuts
 
@@ -1073,9 +1477,15 @@ class FrontOfficeBrain:
             # otherwise only asks about players, and every partial mock of that manager
             # in the tests would need a new method. The default of 0 matches no stamp,
             # so an unstamped brain simply leaves the player cuttable.
-            from managers.playerManager import wasPromotedThisOffseason
-            if wasPromotedThisOffseason(player, self.season):
+            from managers.playerManager import isCutProtected, fanVerdict, signedThisOffseason
+            if isCutProtected(player, self.season):
                 continue
+            if signedThisOffseason(player):
+                continue                      # signed or re-signed this offseason
+            verdict = fanVerdict(player, getattr(self, 'sentimentMap', None) or {})
+            if verdict == 'keep':
+                continue                      # his fans want him: never cut
+            disliked = verdict == 'walk'
             # ⚠️ SENTIMENT IS ON THE BAR HERE, NOT IN THE VALUE. A cut is a DEPARTURE,
             # and on a departure the club's own valuation is the side that does not
             # bind — so a beloved player raises the upgrade the club must be confident
@@ -1083,13 +1493,21 @@ class FrontOfficeBrain:
             # he is. `includeSentiment=False` is what stops one fan opinion being
             # counted twice. (Re-signs and draft boards keep the value-side tilt: there
             # the club is choosing AMONG players and the order is the decision.)
+            # Who he is beyond his rating (owner, 2026-10-10): the same standing and
+            # aggressiveness-moved bar the re-sign and promotion decisions use, so a
+            # starter one path keeps is not one another path cuts.
+            standing = self.starterStanding(player, team, coach)
             incumbent = self.decisionValue(player, coach, rng=rng, team=team,
-                                           includeSentiment=False)
+                                           includeSentiment=False) + standing
             replacement = self.bestReplacementValue(player, coach, pool=pool,
                                                     rng=rng, pickDepth=pickDepth,
                                                     team=team)
             upgrade = replacement - incumbent
-            if upgrade < FO_CUT_UPGRADE_MARGIN * self.sentimentBarScale(player, coach):
+            # A player his fans clearly do not want clears the lowest bar there is.
+            barScale = (SENTIMENT_BAR_MIN_SCALE if disliked
+                        else self.sentimentBarScale(player, coach))
+            margin = self.moveOnBar(coach, FO_CUT_UPGRADE_MARGIN, floor=0.0)
+            if upgrade < margin * barScale:
                 continue
             # ⚠️ AND the club must be CONFIDENT it can actually come away better
             # off. The size of the gap says the move is worth making; this says
@@ -1097,12 +1515,14 @@ class FrontOfficeBrain:
             # already taken the top of the board 92% of the time.
             confidence = self.upgradeConfidence(
                 player, coach=coach, pool=pool, rng=rng,
-                teamsAhead=teamsAhead, team=team)
+                teamsAhead=teamsAhead, team=team, margin=margin,
+                incumbentBonus=standing)
             if confidence < FO_CUT_MIN_CONFIDENCE:
                 continue
-            ranked.append((player, slot, upgrade))
-        ranked.sort(key=lambda r: -r[2])
-        return ranked
+            ranked.append((player, slot, upgrade, disliked))
+        # Disliked players first, then the biggest upgrade.
+        ranked.sort(key=lambda r: (not r[3], -r[2]))
+        return [(p, sl, up) for p, sl, up, _d in ranked]
 
     def chooseCuts(self, team, coach=None, pool=None, rng=None, pickDepth=0,
                    teamsAhead=0):

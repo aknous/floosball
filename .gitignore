@@ -113,3 +113,5 @@ exports/
 # and the NFL Film. Rebuild with tools/viewer/build.py --drills and tools/viewer/nfl_film.py; never commit or publish.
 tools/viewer/drill_room.html
 tools/viewer/nfl_film.html
+# External reference datasets (NFL Big Data Bowl, ~10GB) — local analysis only.
+data/datasets/

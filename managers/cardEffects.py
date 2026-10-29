@@ -109,7 +109,7 @@ EFFECT_CATEGORY = {
     "quiet_storm": "streak",    # streak grows when no roster player ≥15 FP
     "drought": "streak",        # streak grows when roster total <50 FP
     # Prognostication-driven
-    "nose_picker": "streak",     # streak grows when user manually submits picks (no auto-pick)
+    "nose_picker": "streak",     # streak grows when the user hand-picks 75%+ of the week
     "medium": "conditional",     # weekly accuracy bonus (counts auto-picks)
     "parlay": "multiplier",    # FPx — log-taper on weekly pick-em point total
     # Roster-construction-driven (next-season additions)
@@ -139,7 +139,7 @@ EFFECT_CATEGORY = {
     # Diamond stat amplifiers — no own output, pre-pass mutates ctx stats
     "doubler": "cross",          # roster TDs counted 2x for other card effects
     "surveyor": "cross",         # roster yards counted 1.5x for other card effects
-    "sharpshooter": "cross",     # roster FGs counted 2x for other card effects
+    "sharpshooter": "cross",     # roster accuracy stats counted 2x for other card effects
 }
 
 POSITION_LABELS = {1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K"}
@@ -256,11 +256,17 @@ def tierScaledStrength(effectName: str, primary: dict, tierMult: float) -> dict:
         return {"yardMult": round(1 + (p["yardMult"] - 1) * tierMult, 2)}
     if effectName == "sharpshooter" and "fgMult" in p:
         return {"fgMult": round(1 + (p["fgMult"] - 1) * tierMult, 2)}
+    # ⚠️ Lemons scales its DELTA like every other multiplier. The calc already did
+    # (step 1b scales multBonus as 1 + (m - 1) * tierMult), but the card text scaled the
+    # WHOLE value and the lineup pill did not scale at all, so one tier II card read
+    # x2.5 on the pill, x2.9 in its description and x2.72 in the breakdown.
+    if effectName == "double_down" and "rewardValue" in p:
+        return {"rewardValue": round(1 + (p["rewardValue"] - 1) * tierMult, 2)}
     if effectName == "catalyst":
         out = {}
-        for _k in ("fpPer1PctSolo", "fpPer1Pct"):   # Solo is current; the other is legacy
-            if _k in p:
-                out[_k] = max(1, int(round(p[_k] / tierMult)))
+        if "perFpPct" in p:
+            out["perFpPct"] = round(p["perFpPct"] * tierMult, 4)
+            out["perFpPctDisplay"] = round(out["perFpPct"] * 100, 1)
         if "maxBoost" in p:
             out["maxBoost"] = round(p["maxBoost"] * tierMult, 2)
             out["maxBoostDisplay"] = int(round(out["maxBoost"] * 100))
@@ -821,7 +827,7 @@ EFFECT_TAGLINES = {
     "traverse": "Take the long way",
     # ── Chance Synergy Effects ──
     "advantage": "Double or nothing (minus the nothing)",
-    "catalyst": "Points in, luck out",
+    "catalyst": "Points in, payouts up",
     # ── New cards (FP/FPx rebalance) ──
     "anthem": "All together now",
     "conductor": "Wave the baton",
@@ -848,7 +854,7 @@ EFFECT_TAGLINES = {
     # ── Diamond stat amplifiers ──
     "doubler": "Twice the score",
     "surveyor": "Every yard counts more",
-    "sharpshooter": "Boots that pay double",
+    "sharpshooter": "Pinpoint everything",
 }
 
 EFFECT_TOOLTIPS = {
@@ -897,7 +903,7 @@ EFFECT_TOOLTIPS = {
     "entourage": "Seeing stars. Bonus FP for each high-rated player on your roster.",
     "touchdown_pinata": "Every house call fills the piñata. Bonus FP per roster TD.",
     "scrappy": "Somebody has to believe in them. Guaranteed FP floor plus a chance at enhanced FP. The trigger bar fills from this player's own FP and from each low-rated player on your roster.",
-    "honor_roll": "Make the grade. FPx that grows with every point past the bar, reaching full at double it. A bare pass is worth almost nothing.",
+    "honor_roll": "Make the grade. FPx that grows with every point past the bar, reaching full on a big game for their position. A bare pass is worth almost nothing.",
     "three_pointer": "Three points for them, bonus for you. FP for every kicker FG.",
     "garbage_time": "Hey, they showed up. Bonus FP for each roster player who doesn't score a TD.",
     "loyalty_bonus": "Bandwagoning encouraged. Bonus FP based on your favorite team's win streak.",
@@ -931,7 +937,7 @@ EFFECT_TOOLTIPS = {
     "consolation_prize": "Here's a little something for your troubles. Guaranteed Floobits floor plus a chance at enhanced Floobits. The trigger bar fills from this player's own FP and from each roster player who has a bad week.",
     "rock_bottom": "Rock bottom has a cash reward. Guaranteed Floobits floor plus a chance at enhanced Floobits. Odds increase the longer your favorite team's losing streak.",
     "buy_low": "Buy low, sell... whenever. Floobits for every underperforming roster player.",
-    "trust_fund": "The lazy investor strategy. Floobits that grow each week your roster stays unchanged.",
+    "trust_fund": "The lazy investor strategy. Floobits that grow each week your roster stays unchanged, for up to 4 weeks.",
     "feeding_frenzy": "Dinner is served. Floobits per roster TD, plus a jackpot bonus when your roster hits the TD threshold.",
     "highlight_reel": "Highlight reel material. Floobits for every big play your favorite team pulls off.",
     # Conditional (TE)
@@ -946,7 +952,7 @@ EFFECT_TOOLTIPS = {
     "fairweather_fan": "Fair-weather fandom has its perks. Floobits growing each week your favorite team wins. Stacking streak cards accelerates growth.",
     "bandwagon_express": "Next stop: more points. FP growing each week your favorite team wins. Stacking streak cards accelerates growth.",
     "touchdown_jackpot": "Fresh lottery every week. Floobits stacking per roster TD, resets weekly.",
-    "odometer": "Hit the milestones. Escalating FP at each yardage gate this player hits. Resets weekly.",
+    "odometer": "Hit the milestones. FP at each yardage gate this player reaches this week, set by position and each adding to the last.",
     "leg_day": "Never skip it. FP growing each week this player nails a 35+ yard FG. Stacking streak cards accelerates growth.",
     "automatic": "Perfection pays. FP growing each consecutive week this player goes perfect on FGs. Stacking streak cards accelerates growth.",
     "momentum": "Can't stop won't stop. FPx grows each week your roster breaks 100 FP. Stacking streak cards accelerates growth.",
@@ -987,7 +993,7 @@ EFFECT_TOOLTIPS = {
     "stacked_deck": "Multiply the multipliers. FPx for every other FPx card in your hand.",
     "copycat": "Copies the best. FP equal to the highest flat FP bonus from your other cards.",
     "chain_reaction": "Cards feeding cards. FPx that scales with how many of your other cards produced a non-zero bonus.",
-    "bonus_round": "Everyone chipped in. FP if 4 or more of your other cards triggered a non-zero bonus this week.",
+    "bonus_round": "Everyone chipped in. FP if 4 or more of your other cards triggered this week. A card that only boosts others, like Captain or Lemons, counts when it boosted something.",
     "winners_circle": "Back the winners. Floobits whenever this player's real team wins their game this week.",
     "no_passengers": "Depth pays. FPx that scales with your lowest-scoring roster player, so a lineup with no weak link earns more.",
     "franchise": "Build around your guy. FPx when this player is your single highest scorer this week.",
@@ -1001,8 +1007,8 @@ EFFECT_TOOLTIPS = {
     "eminence": "Top of the heap. FPx per roster player ranked top-10 at their position by season FP/game.",
     "traverse": "High stakes yardage gamble. FP floor plus a jackpot chance based on yardage by this player.",
     # ── Chance Synergy Effects ──
-    "advantage": "Loaded dice. Every chance card in your hand rolls twice, keeping the better result.",
-    "catalyst": "Compound interest. This player's FP boosts the odds on all your chance cards. Also pays Floobits.",
+    "advantage": "Loaded dice. Every chance card in your hand rolls several times, keeping the best result, and pays its bonus twice when two rolls hit.",
+    "catalyst": "Compound interest. This player's FP makes every chance card's jackpot bigger when it hits. Also pays Floobits.",
     # ── Strategy-Warping Effects ──
     "alchemy": "Transmutation complete. Every field goal your kicker makes counts as a TD for fantasy scoring and other card effects.",
     "home_alone": "Embrace the void. FPx that grows with each empty roster slot.",
@@ -1025,7 +1031,7 @@ EFFECT_TOOLTIPS = {
     "quiet_storm": "Spread the love. Streak grows each week no roster player scores 15 or more FP. Requires a full 6-player roster.",
     "drought": "Cold rosters get hot rewards. Streak grows each week your roster scores under 35 FP total. Requires a full 6-player roster.",
     # ── Prognostication cards ──
-    "nose_picker": "Streak grows each week you submit picks yourself instead of letting auto-pick fill them in.",
+    "nose_picker": "Streak grows each week you make at least three quarters of your picks yourself instead of letting auto-pick fill them in.",
     "medium": "Bonus FP when your weekly Prognostication accuracy is high.",
     "parlay": "FPx that grows with your weekly Prognostication points.",
     # ── Roster-construction-driven ──
@@ -1036,9 +1042,9 @@ EFFECT_TOOLTIPS = {
     "charmed": "Pays out every time luck breaks your way. FP per chance card that triggered this week.",
     "cornerstone": "Roster the position leaders. FPx per roster player ranked #1 at their position by season FP.",
     # ── Diamond stat amplifiers ──
-    "doubler": "Doubles down on the scoreboard. Roster TDs count 2x for every other card. Produces nothing on its own.",
+    "doubler": "Doubles down on the scoreboard. Roster TDs count extra for every other card. Produces nothing on its own.",
     "surveyor": "Measures every yard twice. Roster yards count 1.5x for every other card. Produces nothing on its own.",
-    "sharpshooter": "Kicks land harder. Roster FGs count 2x for every other card. Produces nothing on its own.",
+    "sharpshooter": "Precision pays. Your roster's completions, well-placed throws, contested catches and field goals count extra for every other card. Produces nothing on its own.",
 }
 
 EFFECT_DETAIL_TEMPLATES = {
@@ -1087,7 +1093,7 @@ EFFECT_DETAIL_TEMPLATES = {
     "entourage": "+{perPlayerFP} FP for every roster player with {minStars}★+",
     "touchdown_pinata": "+{perTdFP} FP for every TD your roster scores",
     "scrappy": "+{baseFP} FP guaranteed, chance at {enhancedFP} FP. Trigger odds fill from this player's FP plus each {maxStars}★-or-lower roster player.",
-    "honor_roll": "+{baseDelta} FPx once this player reaches {fpThreshold} FP, and grows if they score more, up to +{maxDelta} FPx.",
+    "honor_roll": "+{baseDelta} FPx once this player reaches {fpThreshold} FP, and grows if they score more, up to +{maxDelta} FPx at {fpCeiling} FP.",
     "three_pointer": "+{perFgFP} FP for every FG this player makes",
     "garbage_time": "+{perPlayerFP} FP for every roster player with 0 TDs",
     "loyalty_bonus": "+{perStreakFP} FP per win in your favorite team's win streak",
@@ -1121,7 +1127,7 @@ EFFECT_DETAIL_TEMPLATES = {
     "consolation_prize": "+{baseFloobits}F guaranteed, chance at {enhancedFloobits}F. Trigger odds fill from this player's FP plus each roster player under {fpThreshold} FP.",
     "rock_bottom": "+{baseFloobits}F guaranteed, chance at {enhancedFloobits}F. 20% at 1-game losing streak, up to 65%",
     "buy_low": "{perPlayerFloobits} Floobits per underperforming roster player",
-    "trust_fund": "{baseFloobits} Floobits base, +{growthPerWeek} per week your roster stays unchanged",
+    "trust_fund": "{baseFloobits} Floobits base, +{growthPerWeek} per week your roster stays unchanged (up to 4 weeks)",
     "feeding_frenzy": "{perTdFloobits}F per roster TD, +{bonusFloobits}F jackpot at {tdThreshold}+ roster TDs",
     "highlight_reel": "{rewardValue} Floobits per your favorite team's big plays",
     # Conditional (TE)
@@ -1137,7 +1143,10 @@ EFFECT_DETAIL_TEMPLATES = {
     "fairweather_fan": "{baseReward} Floobits base, +{growthPerTick} per consecutive favorite-team win.",
     "bandwagon_express": "+{baseReward} FP base, +{growthPerTick} per consecutive favorite-team win.",
     "touchdown_jackpot": "{baseReward} Floobits on 1st roster TD, +{growthPerTick} for every subsequent roster TD. Resets weekly.",
-    "odometer": "Escalating FP as this player piles up yards this week (40 / 80 / 120 / 160+).",
+    # Amounts are constants.ODOMETER_GATE_FP_BY_POSITION ({gatePayText}, {gateMaxFP}); {gatesText}
+    # is this card's position's yard gates.
+    # Keep in step with _computeOdometer (test_odometer_text.py).
+    "odometer": "{gatePayText} FP as this player's passing, rushing and receiving yards this week reach {gatesText}. Each gate adds to the last, up to +{gateMaxFP} FP.",
     "leg_day": "+{baseReward} FP base, +{growthPerTick} per consecutive game with a 35+ yd FG by your K. A week with no FG attempts will not break the streak.",
     "automatic": "+{baseReward} FP base, +{growthPerTick} per consecutive week your K makes all FG attempts. A week with no FG attempts will not break the streak.",
     "momentum": "+{baseRewardDelta} FPx base, +{growthPerTick} per consecutive week your roster scores 100+ FP.",
@@ -1178,7 +1187,7 @@ EFFECT_DETAIL_TEMPLATES = {
     "stacked_deck": "+{perCardMult} FPx for each other FPx card in your hand",
     "copycat": "+FP equal to highest flat FP bonus from your other cards",
     "chain_reaction": "+{perCardXMult} FPx for every other card in your lineup that produced a non-zero bonus this week",
-    "bonus_round": "+{rewardValue} FP when 4 or more of your other cards produced a non-zero bonus this week",
+    "bonus_round": "+{rewardValue} FP when 4 or more of your other cards produced a bonus or boosted another card this week",
     "winners_circle": "{winFloobits} Floobits when this player's team wins this week",
     "no_passengers": "+{perFloorFP} FPx per FP scored by your lowest roster player (max +{maxDelta})",
     "franchise": "+{topScorerDelta} FPx when this player is your top scorer this week",
@@ -1192,8 +1201,8 @@ EFFECT_DETAIL_TEMPLATES = {
     "eminence": "+{perPlayerMult} FPx per roster player ranked top-10 at their position. Max +{maxDelta} FPx. Active from week 3.",
     "traverse": "+{baseFP} FP floor + {bonusFP} FP jackpot. Jackpot chance starts at {baseChance}%, +{chancePerStep}% per {yardStep} {yardType} yards",
     # ── Chance Synergy Effects ──
-    "advantage": "All chance cards roll {rollCount}x for their bonus, keeping the best result",
-    "catalyst": "+1% chance boost per {fpPer1PctSolo} of this player's FP above {baselineSolo}. Max +{maxBoostDisplay}%. Also pays {baseFloobits} Floobits",
+    "advantage": "All chance cards roll {rollCount}x for their bonus, keeping the best result. When two rolls hit, the bonus pays twice",
+    "catalyst": "Chance cards that hit pay +{perFpPctDisplay}% more jackpot per FP this player scores above {baselineSolo}. Max +{maxBoostDisplay}%. Also pays {baseFloobits} Floobits",
     # ── Strategy-Warping Effects ──
     "alchemy": "+{perFgBonusFP} bonus FP per FG by your kicker. Those FGs also count as TDs for other cards in your hand.",
     "home_alone": "+{perSlotMult} FPx per empty roster slot",
@@ -1216,7 +1225,7 @@ EFFECT_DETAIL_TEMPLATES = {
     "quiet_storm": "+{baseReward} FP, +{growthPerTick} per consecutive week no roster player scored 15 or more FP. Needs a full 6-player roster.",
     "drought": "+{baseReward} FP, +{growthPerTick} per consecutive week your roster scored under 35 FP. Needs a full 6-player roster.",
     # ── Prognostication cards ──
-    "nose_picker": "+{baseReward} FP base. Grows every week you submit manual picks. Growth starts at +{firstWeekGrowth} FP and tapers off as the streak continues.",
+    "nose_picker": "+{baseReward} FP base. Grows every week you make 75% or more of your picks yourself. Growth starts at +{firstWeekGrowth} FP and tapers off as the streak continues.",
     "medium": "+{lowFP} FP at 50%+ Prognostication accuracy, +{midFP} FP at 65%+, +{highFP} FP at 85%+. Counts auto-picks",
     "parlay": "FPx that grows with your weekly Prognostication points. Counts auto-picks",
     # ── Roster-construction-driven ──
@@ -1228,7 +1237,7 @@ EFFECT_DETAIL_TEMPLATES = {
     "cornerstone": "+{perPlayerMult} FPx per roster player ranked #1 at their position. Max +{maxDelta} FPx. Active from week 3.",
     "doubler": "Roster TDs count {tdMult}x for every other card's effect this week.",
     "surveyor": "Roster yards count {yardMult}x for every other card's effect this week.",
-    "sharpshooter": "Roster FGs count {fgMult}x for every other card's effect this week.",
+    "sharpshooter": "Roster completions, well-placed throws, contested catches and field goals count {fgMult}x for every other card's effect this week.",
 }
 
 # ─── Shared + Position-Exclusive Effect Pools ────────────────────────────────
@@ -1303,7 +1312,13 @@ SHARED_EFFECT_POOL = [
     # streak effects
     "snowball_fight",
     "fairweather_fan", "bandwagon_express", "touchdown_jackpot",
-    "odometer", "complacency", "momentum",
+    "odometer", "momentum",
+    # NOTE: "complacency" retired (owner call 2026-10-07). It grew "each week you don't
+    # touch your roster", and since the fantasy/cards fusion nothing tracks lineup changes:
+    # the week-end path sets rosterUnchangedWeeks = week for everyone, so it grew every
+    # week for every user and was the strongest streak card in the game (70 FP a
+    # season-week, 99 late). Dropped from the minting pool; compute/templates stay dormant
+    # so owned copies still score.
     # position-keyed (generic concept, adapts to card position)
     # NOTE: "spotlight_moment" is no longer here — it is WR-EXCLUSIVE (owner call
     # 2026-08-16). See POSITION_EXCLUSIVE_POOLS[3].
@@ -1417,7 +1432,7 @@ POSITION_EXCLUDED_EFFECTS = {
     # position-EXCLUSIVE effect here does nothing. "spotlight_moment" was dropped from
     # this set when it became WR-exclusive.
     5: {"squire", "cha_ching", "mismatch", "double_trouble",
-        "traverse", "closer"},  # K: no meaningful yardage or Q4 stats
+        "traverse", "closer", "odometer"},  # K: no meaningful yardage or Q4 stats
 }
 
 
@@ -1645,8 +1660,13 @@ def _buildCrossPositionParams(effectName, playerRating, editionScale, position=N
         # bonus in the hand and had been copying this one (max 228.7).
         return {"rewardType": "fp", "perTypeFP": round((17.0 + rn * 0.40) * editionScale * _BAL_FP_MULT, 1)}
     if effectName == "gold_rush":
-        # Floobits output — leave untouched
-        return {"rewardType": "floobits", "perCardFloobits": int(round((6 + rn * 0.3) * editionScale))}
+        # ⚠️ HALVED (2026-09-27). It pays for each OTHER Floobit card, so a hand of Gold Rush
+        # cards pays each one for all the rest and the hand total grows with the square of
+        # the count: that is what made an all-Floobit hand the best play. Season 7 on prod:
+        # 115 a card-week against 18-45 for the other Floobit cards. The comment that stood
+        # here, "Floobits output — leave untouched", is why the metallic scale retune never
+        # reached it.
+        return {"rewardType": "floobits", "perCardFloobits": int(round((3 + rn * 0.15) * editionScale))}
     if effectName == "stacked_deck":
         # Exponential by design ("multiply the multipliers"), but the old
         # perCardMult (~0.24 @ r75) gave +136% on a full 4-FPx hand, which made
@@ -1672,7 +1692,9 @@ def _buildCrossPositionParams(effectName, playerRating, editionScale, position=N
     if effectName == "surveyor":
         return {"isAmplifier": True, "yardMult": 1.5}
     if effectName == "sharpshooter":
-        return {"isAmplifier": True, "fgMult": 2.0}
+        # 3x since the precision redesign (2026-10-07): at 2x, built around, it measured
+        # ~36 FP against the ~70-75 diamond target.
+        return {"isAmplifier": True, "fgMult": 3.0}
     # ── Streak Synergy Effects (second pass) ──
     if effectName == "fortitude":
         return {"rewardType": "mult", "perCardMult": round((0.63 + rn * 0.021) * editionScale * _BAL_FPX_MULT, 2)}
@@ -1715,40 +1737,75 @@ def _buildCrossPositionParams(effectName, playerRating, editionScale, position=N
 # ─── Stat Ladder: measured per-game volumes ─────────────────────────────────
 # The denominator every ladder rate is sized against. Measured per position on a fresh
 # sim (see docs/CARD_STAT_LADDER.md). Position-keyed because the SAME mechanic on two
-# positions needs two rates — a TE catches 8.2 balls a game to a WR's 9.4, which is
-# exactly the drift that left Safety Blanket paying 5.3/reception and Possession 2.7.
+# positions needs two rates — a TE catches fewer balls than a WR, which is exactly the
+# drift that once left Safety Blanket paying 5.3/reception and Possession 2.7.
+#
+# ⚠️ RE-MEASURED 2026-10-07 on a fresh standard-format season (current engine, 896
+# player-games per position, 1,792 WR), because the engine had moved under the old table
+# and every ladder card minted off it was paying against a stale denominator. WR yards
+# after catch had gone 23 -> 37.7, so Slippery measured 2x its anchor (126 FP a week in a
+# contender lineup, ~4x the metallic median); WR bailouts 0.31 -> 1.44, QB 20+ throws
+# 1.75 -> 3.68, the TD rates ~1.4x, while QB well-placed throws FELL 13.4 -> 10.0. Do NOT
+# measure this on prod: formats are voted weekly (season 7 ran mostly Chess Clock,
+# season 8 mostly Innings at ~1.3x the fantasy points), so a prod season is a format mix.
+# `returnYards` is NOT re-measured: game rows saved no return stats until 2026-10-07.
+# Values are frozen at mint, so this reaches newly minted cards only.
 _LADDER_VOLUMES = {
-    "recYards":  {3: 83.5, 4: 59.0},
-    "puntsIn20": {5: 2.03},
-    "recTds":    {3: 0.40, 4: 0.26},
-    "receptions": {3: 9.35, 4: 8.22},
-    "fgMade":    {5: 1.98},
-    "goodThrows": {1: 13.4},   # GOOD_THROW_THRESHOLD 76 -> 35% of throws
-    "passYards": {1: 229.9},
-    "completions": {1: 27.7},
+    "recYards":  {3: 107.8, 4: 53.7},
+    "puntsIn20": {5: 1.58},
+    "recTds":    {3: 0.56, 4: 0.27},
+    "receptions": {3: 9.19, 4: 6.63},
+    "fgMade":    {5: 1.92},
+    "goodThrows": {1: 10.0},
+    "passYards": {1: 274.7},
+    "completions": {1: 26.0},
     "carries":   {2: 25.9},
-    "rushYards": {2: 110.5},
-    "rushTds":   {2: 0.69},
-    "yac":       {3: 23.0, 4: 17.6},
-    "yac2":      {2: 87.5},   # yards after contact (RB), distinct from receiving YAC
-    # QBs throw ~1 TD a game, so unlike receiving TDs this is not a rare event: 43% of
-    # QB games are scoreless but 29% are multi-TD. Measured over 736 QB games.
-    "passTds":   {1: 1.02},
-    # ⚠️ RE-MEASURED after the target-counting fix (12.3 WR / 11.0 TE over 24 games,
-    # was 9.9 / 8.7). A target used to be booked only on a catch or a drop, so an
-    # incompletion never reached the receiver's line and this table — which sizes
-    # Attention's rate — was reading about 24% light. Left alone, the card would have
-    # quietly paid a quarter more than its rung.
-    "targets":   {3: 12.3, 4: 11.0},
+    "rushYards": {2: 110.7},
+    "rushTds":   {2: 0.96},
+    "yac":       {3: 37.7, 4: 24.5},
+    "yac2":      {2: 87.7},   # yards after contact (RB), distinct from receiving YAC
+    # QBs throw more than a TD a game, so unlike receiving TDs this is not a rare event.
+    "passTds":   {1: 1.42},
+    # Targets are booked at release (not only on a catch or a drop), so incompletions
+    # count; the pre-fix table read ~24% light.
+    "targets":   {3: 14.7, 4: 10.1},
     # Return yards go to whichever skill player returns; ~2.5 returns a game at ~9 yards.
     "returnYards": {2: 23.0, 3: 23.0},
     # Rare one-off events, used as the BONUS half of a base+bonus card.
-    "bigRuns":   {2: 0.88},
-    "bigThrows": {1: 1.75},
-    "contested": {3: 1.02, 4: 0.98},
-    "bailouts":  {3: 0.31, 4: 0.25},
-    "brokenTackles": {2: 0.64},
+    "bigRuns":   {2: 0.87},
+    "bigThrows": {1: 3.68},
+    "contested": {3: 0.92, 4: 0.69},
+    "bailouts":  {3: 1.44, 4: 0.29},
+    "brokenTackles": {2: 0.63},
+    # Average depth of target (airYardsSum / throws). Altitude's bar sits a fixed distance
+    # below this mean; it was hardcoded at 6.79 and the deep-ball recalibration took it to
+    # 8.36, so the card paid ~2.2x its anchor.
+    "adot":      {1: 8.36},
 }
+# Catalyst (2026-10-07): every chance jackpot that hits grows by this share per FP the
+# card's player scores over the baseline, up to the cap. Both are for a ~14 FP median
+# position and scale with the card's own (_POSITION_MEDIAN_FP). Sized against the
+# built-hand target (simcheck_effect_marginal.py, PROBE_ARM=built).
+CATALYST_BASELINE_FP = 12
+CATALYST_PER_FP_PCT = 0.10
+CATALYST_MAX_BOOST = 2.0
+
+# Median fantasy points in a game by position (fresh standard-format season, 2026-10-07).
+# Snake Eyes scales its "bad game" cutoffs off these, against the ~14 FP median its tiers
+# were written for.
+_POSITION_MEDIAN_FP = {1: 15.0, 2: 14.0, 3: 12.0, 4: 5.0, 5: 8.0}
+_SNAKE_EYES_REF_MEDIAN = 14.0
+
+# Share of a week's Prognostications the user must make by hand for Nose Picker's streak
+# to hold (picksWereSubmittedManually).
+NOSE_PICKER_MANUAL_SHARE = 0.75
+
+# Altitude's bar sits this far under the mean aDOT (it was 5.5 against a 6.79 mean).
+_ALTITUDE_BAR_BELOW_MEAN = 1.29
+# Ace Up the Sleeve's bonus bar as a multiple of the position's mean receiving yards. It
+# was a flat 125 when a WR averaged 83.5 (1.5x); at 107.8 the flat bar fired in 35% of games.
+_ACE_BAR_OVER_MEAN = 1.5
+
 # A metallic flat card should mean this much FP in a typical week (Freebie measures 26.0).
 _LADDER_FP_ANCHOR = 26.0
 # An FPx card should deliver about this much on a typical week. Cannot go far below it:
@@ -1841,11 +1898,12 @@ def _buildFlatFPParams(effectName, playerRating, editionScale, position=None):
         return {"perYardFP": round(_ladderFpRate("returnYards", position, 23.0) * 0.85, 3),
                 "bonusFP": round(_LADDER_FP_ANCHOR * 2.2, 1), "isChanceEffect": True}
     if effectName == "altitude":
-        # League aDOT is ~6.8. A bar AT the mean pays nothing on a typical week and only
-        # ~12 FP at p90, so it sits below it and the rate carries the anchor: a typical
-        # passer clears it by ~1.3 yards, a deep thrower by ~2.7.
-        bar = 5.5
-        return {"perYardFP": round(_LADDER_FP_ANCHOR / (6.79 - bar), 1), "threshold": bar}
+        # A bar AT the mean aDOT pays nothing on a typical week and little at p90, so it
+        # sits _ALTITUDE_BAR_BELOW_MEAN under it and the rate carries the anchor. The mean
+        # is the measured `adot` volume (it was hardcoded at 6.79 and moved to 8.36).
+        bar = round(_ladderVolume("adot", position, 8.36) - _ALTITUDE_BAR_BELOW_MEAN, 2)
+        return {"perYardFP": round(_LADDER_FP_ANCHOR / _ALTITUDE_BAR_BELOW_MEAN, 1),
+                "threshold": bar}
     # ── base + bonus one-offs: a floor on the parent stat, the rare event as the kicker ──
     if effectName == "haymaker":
         return {"perYardFP": round(_LADDER_FP_ANCHOR * 0.60 / _ladderVolume("passYards", position, 229.9), 3),
@@ -1933,7 +1991,8 @@ def _buildFlatFPParams(effectName, playerRating, editionScale, position=None):
         # the detail template and _computeHedge.
         return {"floorSoloFP": round(11 + rn * 0.14, 1)}
     if effectName == "honor_roll":
-        # FPx when THIS player clears the bar, growing from there to double it.
+        # FPx when THIS player clears the bar, growing from there to a big game for the
+        # position (`fpCeiling`).
         #
         # ⚠️ `baseMult` IS THE PAYOUT AT THE BAR, and it exists because the ramp used to
         # start at zero: a card could read ACTIVE, with a full green bar, and pay
@@ -1944,10 +2003,14 @@ def _buildFlatFPParams(effectName, playerRating, editionScale, position=None):
         # player and _computeHonorRoll has not read it since. Cards minted before that
         # keep the dead key, which is harmless since no detail template referenced it.
         _maxDelta = (0.42 + rn * 0.014) * editionScale * _BAL_FPX_MULT
+        from constants import HONOR_ROLL_CEILING_FP_BY_POSITION
         return {"rewardType": "mult",
                 "baseMult": round(1 + _maxDelta * HONOR_ROLL_BASE_SHARE, 2),
                 "maxMult": round(1 + _maxDelta, 2),
-                "fpThreshold": 15}
+                "fpThreshold": 15,
+                # Where the ramp reaches maxMult: a big game for this position, not double
+                # the bar (see HONOR_ROLL_CEILING_FP_BY_POSITION).
+                "fpCeiling": HONOR_ROLL_CEILING_FP_BY_POSITION.get(position, 30)}
     if effectName == "three_pointer":
         # Measured 39.0 FP/week, second highest at metallic, off only 1.98 FGs a game.
         # Sized from the volume table like the rest of the flat rungs.
@@ -1968,7 +2031,8 @@ def _buildFlatFPParams(effectName, playerRating, editionScale, position=None):
         return {"rewardType": "fp",
                 "baseFP": round((21 + rn * 0.69) * editionScale * _BAL_FP_MULT, 1),
                 "rewardValue": round((42 + rn * 1.50) * editionScale * _BAL_FP_MULT, 1),
-                "stat": "recYards", "threshold": 125}
+                "stat": "recYards",
+                "threshold": int(round(_ladderVolume("recYards", position, 83.5) * _ACE_BAR_OVER_MEAN))}
     if effectName == "possession":
         # Sized from the volume table, same as safety_blanket. These two are the SAME
         # mechanic on two positions and drifted to 2.47 and 5.5 FP per reception against
@@ -2036,7 +2100,9 @@ def _buildFlatFPParams(effectName, playerRating, editionScale, position=None):
                 "isChanceEffect": True}
     # ── Meta: Advantage (no direct payout)
     if effectName == "advantage":
-        return {"isAdvantage": True, "rollCount": 2}
+        # 3 rolls at tier I since the double-jackpot redesign (2026-10-07); each tier adds
+        # one. At 2 it measured ~49 FP built against the ~70-75 diamond target.
+        return {"isAdvantage": True, "rollCount": 3}
     # ── Strategy-Warping: Opulence (FP per Floobits balance)
     if effectName == "fat_cat":
         floobitsPerFP = max(1, int(round((3 - rn * 0.02) / editionScale)))
@@ -2225,7 +2291,12 @@ def _buildMultiplierParams(effectName, playerRating, editionScale, position=None
         # Tiered FPx. Stored as full multipliers; only the delta (over 1.0)
         # is scaled by the Balatro dial.
         _se = lambda m: round(1 + (m - 1.0) * _BAL_FPX_MULT, 2)
-        return {"tiers": [(0, _se(2.50)), (4, _se(2.05)), (9, _se(1.70)), (14, _se(1.40)), (19, _se(1.15))],
+        # ⚠️ THE CUTOFFS SCALE WITH THE POSITION'S TYPICAL GAME (2026-10-07). They were set
+        # for a ~14 FP median (QB/RB/WR), so a TE (median 5) sat in the top tier most weeks:
+        # built around, Snake Eyes measured 122 FP a week on a TE against 38 on a QB.
+        _sc = _POSITION_MEDIAN_FP.get(position, _SNAKE_EYES_REF_MEDIAN) / _SNAKE_EYES_REF_MEDIAN
+        return {"tiers": [(int(round(t * _sc)), _se(m)) for t, m in
+                          ((0, 2.50), (4, 2.05), (9, 1.70), (14, 1.40), (19, 1.15))],
                 "minMult": 1.0}
     if effectName == "luminary":
         return {"fpShareScale": round((0.54 + rn * 0.024) * editionScale * _BAL_FPX_MULT, 2)}
@@ -2373,7 +2444,10 @@ def _buildFloobitsParams(effectName, playerRating, editionScale, position=None):
                 "bonusFloobits": int(round((8 + rn * 0.3) * editionScale)),
                 "tdThreshold": 3}
     if effectName == "highlight_reel":
-        return {"rewardType": "floobits", "rewardValue": int(round((6 + rn * 0.3) * editionScale)),
+        # ⚠️ HALVED (2026-09-27), the holographic-retune correction Industrious and
+        # Diversified already got (EDITION_POWER_SCALE 0.47 -> 1.70 multiplied it 3.6x).
+        # Season 7 on prod: 85 a card-week against 18-45 for the other Floobit cards.
+        return {"rewardType": "floobits", "rewardValue": int(round((3 + rn * 0.15) * editionScale)),
                 "wpaThreshold": 7.0}
     if effectName == "workhorse":
         return {"rewardType": "fp",
@@ -2390,20 +2464,20 @@ def _buildFloobitsParams(effectName, playerRating, editionScale, position=None):
         return {"flatBonus": flatBonus}
     # ── Catalyst: dynamic chance boost from roster FP + small floobits base
     if effectName == "catalyst":
-        # Diamond tier — big chance boost + meaningful Floobits output.
-        # SOLO keys: the compute and the detail template were both rebased onto the card's
-        # own player, but this builder still emitted the roster-era `fpPer1Pct`/`baseline`.
-        # The effect of that split: the detail rendered raw {fpPer1PctSolo} placeholders,
-        # _computeCatalyst silently fell through to its hardcoded defaults, and the
-        # calculator pre-scan (the path that actually feeds ctx.chanceBonus) measured
-        # ROSTER FP against a single-player baseline of 25 and sat near its cap every week.
-        fpPer1PctSolo = 5
-        baselineSolo = 12
-        maxBoostPct = 35
-        baseFloobits = int(round((10 + rn * 0.40) * editionScale))
-        return {"fpPer1PctSolo": fpPer1PctSolo, "baselineSolo": baselineSolo,
-                "maxBoost": maxBoostPct / 100, "maxBoostDisplay": maxBoostPct,
-                "baseFloobits": baseFloobits,
+        # Diamond. Every chance card that HITS pays a bigger jackpot: perFpPct of it per
+        # FP this player scores over the baseline, capped at maxBoost (owner, 2026-10-07;
+        # it used to raise odds, which Advantage and Providence already do). Fixed by
+        # design, not by rating; the Floobit dividend still scales with rating.
+        # The baseline and the per-FP rate are both read against THIS position's typical
+        # game, so a TE (median 5) is judged on a TE's scale; at a flat 12 FP it measured
+        # 28 FP built against 54-57 at the other positions.
+        _cs = _POSITION_MEDIAN_FP.get(position, _SNAKE_EYES_REF_MEDIAN) / _SNAKE_EYES_REF_MEDIAN
+        _perFp = round(CATALYST_PER_FP_PCT / _cs, 4)
+        return {"baselineSolo": round(CATALYST_BASELINE_FP * _cs, 1), "perFpPct": _perFp,
+                "perFpPctDisplay": round(_perFp * 100, 1),
+                "maxBoost": CATALYST_MAX_BOOST,
+                "maxBoostDisplay": int(round(CATALYST_MAX_BOOST * 100)),
+                "baseFloobits": int(round((10 + rn * 0.40) * editionScale)),
                 "isChanceAmplifier": True}
     return _buildCrossPositionParams(effectName, playerRating, editionScale) or {"floobits": int(round(5 * editionScale))}
 
@@ -2469,6 +2543,29 @@ def _buildConditionalParams(effectName, playerRating, editionScale, position=Non
     return _buildCrossPositionParams(effectName, playerRating, editionScale) or {"rewardType": "fp", "rewardValue": round(20.4 * editionScale * _BAL_FP_MULT, 1)}
 
 
+def odometerGatesText(position) -> str:
+    """The card-face wording for Odometer's gates at this position (1-5, or its label)."""
+    from constants import ODOMETER_GATES_BY_POSITION
+    if isinstance(position, str):
+        position = {v: k for k, v in POSITION_LABELS.items()}.get(position)
+    gates = ODOMETER_GATES_BY_POSITION.get(position)
+    if not gates:
+        return "its position's yardage gates (a kicker gains no yards, so this card pays nothing on one)"
+    return " / ".join(str(g) for g in gates) + " yards"
+
+
+def odometerPayText(position) -> dict:
+    """Odometer's per-position payouts for the card face: `gatePayText` ("+11 / +17 / ...")
+    and `gateMaxFP`, read off the same table scoring uses."""
+    from constants import ODOMETER_GATE_FP_BY_POSITION
+    if isinstance(position, str):
+        position = {v: k for k, v in POSITION_LABELS.items()}.get(position)
+    pays = ODOMETER_GATE_FP_BY_POSITION.get(position) or ()
+    if not pays:
+        return {"gatePayText": "+0", "gateMaxFP": 0}
+    return {"gatePayText": " / ".join(f"+{p}" for p in pays), "gateMaxFP": sum(pays)}
+
+
 def _buildStreakParams(effectName, playerRating, editionScale, position=None):
     """Streak card parameter builder.
 
@@ -2514,13 +2611,9 @@ def _buildStreakParams(effectName, playerRating, editionScale, position=None):
                 "baseReward": int(round((4 + rn * 0.2) * editionScale)),
                 "growthPerTick": int(round((2 + rn * 0.1) * editionScale))}
     if effectName == "odometer":
-        return {"rewardType": "fp",
-                "gates": [
-                    {"yards": 200, "fp": round((10.0 + rn * 0.16) * editionScale * _BAL_FP_MULT, 1)},
-                    {"yards": 400, "fp": round((20.0 + rn * 0.34) * editionScale * _BAL_FP_MULT, 1)},
-                    {"yards": 600, "fp": round((28.0 + rn * 0.44) * editionScale * _BAL_FP_MULT, 1)},
-                    {"yards": 800, "fp": round((38.0 + rn * 0.56) * editionScale * _BAL_FP_MULT, 1)},
-                ]}
+        # Display only: scoring reads constants.ODOMETER_GATES_BY_POSITION (see _computeOdometer).
+        return {"rewardType": "fp", "gatesText": odometerGatesText(position),
+                **odometerPayText(position)}
     if effectName == "leg_day":
         return {"rewardType": "fp",
                 "baseReward": round((20.4 + rn * 0.81) * editionScale * _BAL_FP_MULT, 1),
@@ -2623,6 +2716,15 @@ _EFFECT_BUILDER_OVERRIDES = {
     # flat_fp effect with handler in _buildFloobitsParams
     "workhorse": _buildFloobitsParams,
 }
+
+
+# Effects whose `rewardValue` is a FULL multiplier (1 + delta). Everything else that
+# stores a rewardValue stores a bare amount — including backfield_buddies, whose compute
+# does `1 + rewardValue`. ⚠️ One definition, shared by the mint-time text and
+# serializeCard's tier scaling: the tier code kept its own copy that wrongly included
+# backfield_buddies, so a +0.40 FPx card previewed tier II as "+0.31 FPx"
+# (1 + (0.40 - 1) x 1.15) — a LOWER number for an upgrade.
+REWARDVALUE_IS_MULT_EFFECTS = frozenset({'bandwagon', 'stack', 'full_roster'})
 
 
 # ─── Output Type Derivation ──────────────────────────────────────────────────
@@ -2906,6 +3008,193 @@ def effectPoolFor(edition: str, position: int) -> list:
     return [n for n in pool if EFFECT_EDITION_TIER.get(n) == edition]
 
 
+# ─── Band trim (2026-10-07, owner: "trim to the top of their band") ────────────
+# Cards measured well above their edition, cut to the edition's top quartile at the
+# position they mint on. Measured with simcheck_effect_marginal.py (contender arm: top-
+# quarter players, a deep collection) on a fresh standard-format season, after the ladder
+# re-measure. Band tops: holographic 43 FP, prismatic 32 FP. Each entry is
+# (factor or {position: factor}, payout keys); an FPx key (`...Mult`) scales its DELTA.
+# A card whose cause was a stale input (Altitude's aDOT, Ace Up the Sleeve's yard bar,
+# Slippery's YAC) was fixed at the input instead and is not listed. Factors only CUT: a
+# position already under its band (Mismatch on a TE) is left alone. Streak cards are sized
+# from a season replay instead (entries at the end).
+# Frozen at mint, like every builder value.
+_BAND_TRIM = {
+    # Per TD at one rate for every position: a QB scores 2+ TDs in 49% of games, a TE 3%.
+    "mismatch":      ({1: 0.33, 2: 0.52, 3: 0.71}, ("perTdFP", "bonusFP")),
+    # Pays per distinct team, so any lineup that does not stack is near its maximum.
+    "wanderer":      (0.62, ("perTeamFP",)),
+    "stampede":      ({2: 0.83}, ("baseMult", "enhancedMult")),
+    # Its 25-yard catch bonus fires in 60% of WR games since deep throws doubled.
+    "trebuchet":     ({3: 0.65}, ("baseFP", "rewardValue")),
+    # Its base alone always pays more than most prismatic cards' typical week.
+    "last_resort":   (0.48, ("baseFP", "enhancedFP")),
+    "houdini":       ({2: 0.57}, ("perYardFP", "bonusFP")),
+    "crescendo":     ({1: 0.65, 2: 0.79, 3: 0.82, 5: 0.43}, ("baseFP", "bonusFP")),
+    "promised_land": ({3: 0.78, 4: 0.63}, ("perTdFP", "bonusFP")),
+    # ── Streak cards, measured over a SEASON (simcheck_streak_season.py, which drives the
+    # real week-end streak code) since a per-week harness cannot price a carried streak.
+    # Season-average FP against ~25 for the prismatic cards already at the band top
+    # replayed the same way (Odometer 24, Houdini 27, Promised Land 21). Before: Bonsai 49,
+    # Metronome 42 (it never resets, so it keeps growing), Snowball Fight 61.
+    "bonsai":        (0.51, ("baseFP", "growthFP")),
+    "metronome":     (0.60, ("baseReward", "growthPerTick")),
+    "snowball_fight": (0.41, ("baseReward", "growthPerTick")),
+}
+
+
+# ─── Diamond sizing (2026-10-07, owner: a diamond built for its hand lands ~1.25x the
+# best synergy cards built the same way) ─────────────────────────────────────────────
+# Measured with simcheck_effect_marginal.py PROBE_ARM=built: each diamond in a contender
+# hand whose other slots are its empirically-found partners. Best non-diamond synergy
+# built: Eminence 63, Diversified 60, so the target is ~70-75 FP a normal week. Before:
+# Fortitude 110, High Roller 89, Doubler 87 (scale with the count of matching cards, so a
+# full hand of them ran away); Full House 29, Snake Eyes 31, Conductor 20. Captain is left
+# alone (38 FP in the FPx-heavy hand it is played in). Kinds: 'delta' scales the value,
+# 'mult' scales a full multiplier's delta, 'pct' an integer percent, 'tiers' each tier's
+# multiplier delta. Frozen at mint.
+_DIAMOND_SIZE = {
+    "fortitude":   (0.65, {"perCardMult": "delta"}),
+    "high_roller": (0.81, {"perCardMult": "delta"}),
+    "doubler":     (0.71, {"tdMult": "mult"}),
+    "full_roster": (3.0,  {"rewardValue": "mult"}),
+    "snake_eyes":  (3.5,  {"tiers": "tiers"}),
+    "conductor":   (3.6,  {"boostPct": "pct"}),
+}
+
+
+def _applySized(table, effectName, position, primary):
+    """Scale `effectName`'s payout keys by its entry in `table`: (factor or {position:
+    factor}, {key: kind}). Kinds: 'delta' scales the value, 'mult' a full multiplier's
+    delta, 'pct' an integer percent, 'tiers' each tier's multiplier delta."""
+    entry = table.get(effectName)
+    if not entry:
+        return
+    factor, keys = entry
+    if isinstance(factor, dict):
+        factor = factor.get(position, 1.0)
+    if factor == 1.0:
+        return
+    for key, kind in keys.items():
+        v = primary.get(key)
+        if kind == "tiers" and isinstance(v, list):
+            primary[key] = [(t, round(1 + (m - 1) * factor, 2)) for t, m in v]
+        elif not isinstance(v, (int, float)) or isinstance(v, bool):
+            continue
+        elif kind == "mult":
+            primary[key] = round(1 + (v - 1) * factor, 2)
+        elif kind == "pct":
+            primary[key] = int(round(v * factor))
+        else:
+            scaled = v * factor
+            primary[key] = round(scaled, 3 if abs(scaled) < 0.1 else 2 if abs(scaled) < 10 else 1)
+    if "perFPxShown" in primary and "perFPx" in primary:
+        primary["perFPxShown"] = round(primary["perFPx"], 2)
+    if "perFpPctDisplay" in primary and "perFpPct" in primary:
+        primary["perFpPctDisplay"] = round(primary["perFpPct"] * 100, 1)
+    if "maxBoostDisplay" in primary and "maxBoost" in primary:
+        primary["maxBoostDisplay"] = int(round(primary["maxBoost"] * 100))
+
+
+def _applyDiamondSize(effectName, primary):
+    _applySized(_DIAMOND_SIZE, effectName, None, primary)
+
+
+# ─── Band lift (2026-10-07, owner: lift the low end to the TOP of the band) ──────────
+# Cards measured well under their edition, raised to its top quartile. Non-streak cards:
+# simcheck_effect_marginal.py contender arm on a prod snapshot (season 7, so balances,
+# pick-em and veterans are real), band tops metallic 46, holographic 46, prismatic 38.
+# Streak cards: simcheck_streak_season.py, target 33 FP a season-week (the prismatic cards
+# at the band top replayed the same way). Per-position factors are CAPPED AT 4x: Franchise
+# on a TE (rarely the lineup's top scorer) wanted 21x, All In and Luminary on a K 5-6.5x,
+# and a factor that large makes the rare week a jackpot rather than lifting the card.
+# Left out, because the harness cannot see what they read: Homer (players from your
+# favorite team), Gone Streaking (the favorite team's longest streak), the same-team cards,
+# the favorite-team streak cards, Walk Off, Runback / House Call and Charmed. Also sizes a
+# trim the same way: Vanguard (1.6x the holo median once a league has veterans). One
+# correction pass was taken for misses over 25% (Sniper and
+# Bombardier overshot, Momentum and Dead Eye undershot); the harness is noisy to about
+# +-20%, so smaller misses were left rather than chased. Frozen at mint.
+_BAND_LIFT = {
+    "paydirt":           ({3: 2.8, 4: 4.0}, {"perTdMult": "delta", "maxMult": "delta"}),
+    "bandwagon":         ({1: 2.3, 2: 2.2, 3: 3.1, 4: 3.1, 5: 3.4}, {"rewardValue": "mult"}),
+    "sniper":            (1.6, {"perFgFP": "delta"}),
+    "big_deal":          ({1: 1.7, 2: 2.2, 3: 2.5, 4: 2.5, 5: 2.5}, {"xMultValue": "mult"}),
+    "bombardier":        (1.75, {"perTdMult": "delta", "maxMult": "delta"}),
+    "closer":            ({1: 3.7, 2: 2.1, 3: 3.3, 4: 3.7}, {"q4MultFactor": "delta"}),
+    "luminary":          ({1: 1.9, 2: 1.5, 3: 1.9, 4: 4.0, 5: 4.0}, {"fpShareScale": "delta"}),
+    "all_in":            ({1: 4.0, 2: 1.9, 3: 4.0, 4: 4.0, 5: 4.0},
+                          {"perFPx": "delta", "maxXBonus": "delta"}),
+    "cornerstone":       ({1: 4.0, 2: 2.2, 3: 4.0, 4: 2.3, 5: 3.0},
+                          {"perPlayerMult": "delta", "maxMult": "mult"}),
+    "franchise":         ({1: 2.4, 2: 1.5, 3: 3.8, 4: 4.0, 5: 2.1}, {"topScorerDelta": "delta"}),
+    "momentum":          (3.9, {"baseReward": "mult", "growthPerTick": "delta"}),
+    "dead_eye":          (2.85, {"per5Mult": "delta", "growthPerTick": "delta"}),
+    "on_fire":           (1.4, {"baseReward": "mult", "growthPerTick": "delta"}),
+    "clockwork":         (1.4, {"per25Mult": "delta", "growthPerTick": "delta"}),
+    "bandwagon_express": (1.8, {"baseReward": "delta", "growthPerTick": "delta"}),
+    # trims sized with the same instruments
+    "vanguard":          (0.79, {"perVetMult": "delta", "maxMult": "mult"}),
+}
+
+
+# ─── Synergy lift (next season, owner: give players other metas to chase) ────────────
+# Measured with simcheck_meta.py: every archetype's payoff cards are fixed in a contender
+# lineup and the other slots hill-climbed over every mintable effect. On season 9 every
+# optimized hand converged on the same universal cards (Snake Eyes, Group Project,
+# Conductor, Copycat), and locking in an archetype's payoffs cost points: the open meta
+# built to 646 a week while same-team built to 277, stat amplifiers 342, FPx stack 392.
+# Owner chose to raise the existing payoffs (not new cards, not nerfs) until a hand built
+# around each lands near the open meta. Applied after the other sizing tables, so a factor
+# here is relative to what those already produce. Frozen at mint.
+#
+# The bar is Bizarro (`snake_eyes`), the one card in every optimized hand: it measured 97
+# FP a week in a hand built for it and 62 in any contender hand, against a diamond median
+# of 5. A payoff is lifted until a hand built for it (simcheck_effect_marginal.py
+# PROBE_ARM=built; the same-team cards in a same-team lineup) gets more from it than that,
+# while it stays small in a hand NOT built for it (PROBE_ARM=contender), so the lift cannot
+# turn it into the next card every hand runs. Season 9, prod snapshot. Built before ->
+# contender before: Fortitude 49/5, High Roller 45/4, Catalyst 47/4, Doubler 61/7,
+# Sharpshooter 65/3, Surveyor 37/4, Charmed 14/1; same-team lineup: Stack 36/1, Synergy
+# 31/6, Homer 32/4, Backfield Buddies 33/8. NOT lifted, because the lift needed would
+# make them universal: Providence (28 in any hand), Stacked Deck (19, counts any FPx
+# card), Chain Reaction and Captain (17 and 11, would need 4.5-5.5x), Last Resort (37).
+_SYNERGY_LIFT = {
+    "fortitude":         (2.15, {"perCardMult": "delta"}),
+    "high_roller":       (2.35, {"perCardMult": "delta"}),
+    "catalyst":          (2.2,  {"perFpPct": "delta", "maxBoost": "delta"}),
+    "charmed":           (4.0,  {"perTriggerFP": "delta"}),
+    "doubler":           (1.75, {"tdMult": "mult"}),
+    "sharpshooter":      (1.6,  {"fgMult": "mult"}),
+    "surveyor":          (2.85, {"yardMult": "mult"}),
+    "stack":             (3.0,  {"rewardValue": "mult"}),
+    "synergy":           (3.4,  {"perPairMult": "delta", "maxMult": "mult"}),
+    "homer":             (3.2,  {"perPlayerMult": "delta", "maxMult": "mult"}),
+    "backfield_buddies": (3.2,  {"rewardValue": "delta"}),
+}
+
+
+def _applyBandTrim(effectName, position, primary):
+    entry = _BAND_TRIM.get(effectName)
+    if not entry:
+        return
+    factor, keys = entry
+    if isinstance(factor, dict):
+        factor = factor.get(position, 1.0)
+    if factor >= 1.0:
+        return
+    for key in keys:
+        v = primary.get(key)
+        if not isinstance(v, (int, float)):
+            continue
+        if key.endswith("Mult"):
+            primary[key] = round(1 + (v - 1) * factor, 2)
+        elif abs(v) < 1:
+            primary[key] = round(v * factor, 3)
+        else:
+            primary[key] = round(v * factor, 1)
+
+
 def buildEffectConfig(edition: str, playerRating: int, position: int, teamId=None,
                       forceEffect: str = None, forceCategory: str = None,
                       classification: str = None) -> dict:
@@ -2969,6 +3258,10 @@ def buildEffectConfig(edition: str, playerRating: int, position: int, teamId=Non
     if primary is None:
         primary = {"baseFP": round(2 * editionScale, 1)}
     primary["posLabel"] = POSITION_LABELS.get(position, "??")
+    _applyBandTrim(effectName, position, primary)
+    _applyDiamondSize(effectName, primary)
+    _applySized(_BAND_LIFT, effectName, position, primary)
+    _applySized(_SYNERGY_LIFT, effectName, position, primary)
 
     # Position-specific param overrides for effects with per-position tuning
     if effectName == "crescendo":
@@ -3050,10 +3343,7 @@ def buildEffectConfig(edition: str, playerRating: int, position: int, teamId=Non
     # rewardValue can be either a flat FP value OR a full-mult value
     # depending on the effect. For the handful of FPx-output effects that
     # store rewardValue as 1+delta, compute a rewardDelta variant too.
-    # NOTE: backfield_buddies stores rewardValue as a bare delta (compute does
-    # 1 + rewardValue), so it is NOT in this set — its template uses {rewardValue}.
-    _REWARDVALUE_IS_MULT_EFFECTS = {'bandwagon', 'stack', 'full_roster'}
-    if effectName in _REWARDVALUE_IS_MULT_EFFECTS and 'rewardValue' in primary:
+    if effectName in REWARDVALUE_IS_MULT_EFFECTS and 'rewardValue' in primary:
         rv = primary['rewardValue']
         if isinstance(rv, (int, float)) and rv >= 1.0:
             primary['rewardDelta'] = round(rv - 1, 2)
@@ -3349,7 +3639,7 @@ def _computeScrappy(primary, ctx, cardPlayerId, eqId):
 def _computeHonorRoll(primary, ctx, cardPlayerId, eqId):
     """FPx bonus when THIS player clears the FP threshold (re-based off the roster).
 
-    The mult RAMPS from zero at the threshold to maxMult at double it, so the payout
+    The mult RAMPS from baseMult at the threshold to maxMult at `fpCeiling`, so the payout
     scales with how big the game was rather than switching on flat. `fpThreshold` is the
     card's own power-bar threshold (synced in buildEffectConfig), so the ramp begins at
     exactly the point the bar fills — a card that reads ACTIVE is always earning.
@@ -3361,8 +3651,11 @@ def _computeHonorRoll(primary, ctx, cardPlayerId, eqId):
     playerFP = (ctx.weekPlayerStats or {}).get(cardPlayerId, {}).get("fantasyPoints", 0) or 0
     if playerFP < threshold:
         return EffectResult(equation=f"{round(playerFP, 1)} FP, needs {threshold}+ this week")
-    # Clearing the bar pays the base; beating it ramps to the max at double the bar.
-    over = min(1.0, (playerFP - threshold) / max(threshold, 1))
+    # Clearing the bar pays the base; beating it ramps to the max at `fpCeiling`, a big
+    # game for the card's position. Cards minted before the ceiling existed ramp to
+    # double their bar, which is what they were sold as.
+    ceiling = max(primary.get("fpCeiling") or 2 * threshold, threshold + 1)
+    over = min(1.0, (playerFP - threshold) / (ceiling - threshold))
     mult = round(baseMult + (maxMult - baseMult) * over, 2)
     delta = round(mult - 1.0, 2)
     eq = f"+{delta} FPx from {round(playerFP, 1)} FP (bar is {threshold})"
@@ -3742,9 +4035,11 @@ def _computeBuyLow(primary, ctx, cardPlayerId, eqId):
 
 
 def _computeTrustFund(primary, ctx, cardPlayerId, eqId):
+    from constants import TRUST_FUND_GROWTH_WEEKS_CAP
     baseFloobits = primary.get("baseFloobits", 0)
     growth = primary.get("growthPerWeek", 0)
-    weeks = max(0, ctx.rosterUnchangedWeeks)
+    # Capped (see TRUST_FUND_GROWTH_WEEKS_CAP): growth counts up to that many unchanged weeks.
+    weeks = min(max(0, ctx.rosterUnchangedWeeks), TRUST_FUND_GROWTH_WEEKS_CAP)
     eq = f"{baseFloobits}F base + ({growth}F × {weeks} wks unchanged)"
     return EffectResult(floobits=baseFloobits + growth * weeks, equation=eq)
 
@@ -4320,47 +4615,40 @@ def _countWeeklyTicks(effectName, primary, ctx):
 
 
 def _computeOdometer(primary, ctx, cardPlayerId, eqId):
-    """Yard gates with escalating payouts, re-based off the whole roster to THIS
-    player's own yards — so the gates are single-player scale (a good game clears a
-    few), not roster scale."""
+    """Yard gates set by the card player's POSITION, each paying and adding to the last.
+
+    ⚠️ THE GATES AND PAYOUTS COME FROM `constants` AT SCORING TIME, NOT FROM THE CARD. Minted
+    cards carry roster-scale `gates` (and newer ones `gatesText`, for display only); scoring
+    reads the per-position table so every card, old or new, pays the same rule.
+    """
+    from constants import ODOMETER_GATES_BY_POSITION, ODOMETER_GATE_FP_BY_POSITION
     stats = (ctx.weekPlayerStats or {}).get(cardPlayerId, {}) or {}
     totalYards = (
         (stats.get("passing_stats", {}) or {}).get("passYards", 0)
         + (stats.get("rushing_stats", {}) or {}).get("runYards", 0)
         + (stats.get("receiving_stats", {}) or {}).get("rcvYards", 0)
     )
-    # Single-player gates (roster gates were 200/400/600/800); re-tuned so a strong
-    # individual game clears the lower ones and a monster game clears them all.
-    gates = primary.get("gatesSolo") or []
-    if not gates:
-        baseReward = primary.get("baseReward", 5.0)
-        growth = primary.get("growthPerTick", 6.0)
-        gates = [
-            {"yards": 40, "fp": round(baseReward, 1)},
-            {"yards": 80, "fp": round(baseReward + growth, 1)},
-            {"yards": 120, "fp": round(baseReward + growth * 2, 1)},
-            {"yards": 160, "fp": round(baseReward + growth * 3, 1)},
-        ]
+    pos = (getattr(ctx, 'rosterPlayerPositions', None) or {}).get(cardPlayerId) \
+        or getattr(ctx, 'cardPosition', 0)
+    yardGates = ODOMETER_GATES_BY_POSITION.get(pos)
+    if not yardGates:
+        return EffectResult(equation="No yardage gates for this position")
     totalFP = 0
     gatesHit = 0
     gateDetails = []
-    for gate in gates:
-        yardThreshold = gate.get("yards", 100)
-        gateFP = gate.get("fp", 2.0)
+    for yardThreshold, gateFP in zip(yardGates, ODOMETER_GATE_FP_BY_POSITION.get(pos, ())):
         if totalYards >= yardThreshold:
             totalFP += gateFP
             gatesHit += 1
             gateDetails.append(f"{yardThreshold}yd=+{gateFP}")
     if gatesHit == 0:
-        nextGate = gates[0] if gates else {"yards": 50}
-        eq = f"{totalYards} yds — next gate at {nextGate['yards']}"
+        eq = f"{totalYards} yds — next gate at {yardGates[0]}"
         return EffectResult(equation=eq)
-    nextIdx = gatesHit
-    if nextIdx < len(gates):
-        nextLabel = f" — next gate at {gates[nextIdx]['yards']}yd"
+    if gatesHit < len(yardGates):
+        nextLabel = f" — next gate at {yardGates[gatesHit]}yd"
     else:
         nextLabel = " — all gates cleared!"
-    totalFP = round(totalFP, 1)
+    totalFP = round(float(totalFP), 1)
     eq = f"{totalYards} yds: {', '.join(gateDetails)} = +{totalFP} FP{nextLabel}"
     return EffectResult(fpBonus=totalFP, equation=eq)
 
@@ -4880,32 +5168,21 @@ def _computeAdvantage(primary, ctx, cardPlayerId, eqId):
     """
     chanceCount = ctx.chanceCardCount
     if chanceCount > 0:
-        eq = f"Active · {chanceCount} chance card{'s' if chanceCount != 1 else ''} rolling with advantage"
+        eq = f"Active, {chanceCount} chance card{'s' if chanceCount != 1 else ''} rolling with advantage"
     else:
-        eq = "No chance cards equipped — dormant"
+        eq = "Dormant: no chance cards equipped"
     return EffectResult(equation=eq)
 
 
 def _computeCatalyst(primary, ctx, cardPlayerId, eqId):
-    """Dynamic chance boost from THIS player's FP (re-based off the roster) + small floobits base.
-
-    Boost = (rosterFP - baseline) / fpPer1Pct / 100, capped at maxBoost.
-    Also pays a flat floobits dividend.
-    """
-    # Re-based off roster FP to THIS player's FP, so the scale (baseline / per-1%)
-    # drops from roster-wide to single-player.
-    fpPer1Pct = primary.get("fpPer1PctSolo", 3)
-    baseline = primary.get("baselineSolo", 12)
-    maxBoost = primary.get("maxBoost", 0.10)
+    """Jackpot amplifier: every chance card that hits pays a bigger jackpot, scaled by
+    THIS player's FP over the baseline (applied in the calculator, which knows each
+    card's jackpot). Also pays a flat Floobit dividend."""
+    from managers.cardEffectCalculator import catalystJackpotBoost
     baseFloobits = primary.get("baseFloobits", 3)
     playerFP = (ctx.weekPlayerStats or {}).get(cardPlayerId, {}).get("fantasyPoints", 0) or 0
-
-    if playerFP > baseline:
-        boost = min(maxBoost, (playerFP - baseline) / fpPer1Pct / 100)
-    else:
-        boost = 0.0
-
-    eq = f"{playerFP:.1f} FP · +{boost:.1%} chance boost · {baseFloobits}F"
+    boost = catalystJackpotBoost(primary, playerFP)
+    eq = f"{playerFP:.1f} FP, chance jackpots +{boost:.0%}, {baseFloobits}F"
     return EffectResult(floobits=baseFloobits, equation=eq)
 
 
@@ -5005,27 +5282,26 @@ def _computeFullRoster(primary, ctx, cardPlayerId, eqId):
 
     Under fusion the old "hand has all 5 positions" premise fired free (the position-locked
     base slots always span all 5). This re-bases it onto the power-bar gate: it fires only
-    when all of the lineup's gated (effect-bearing) cards are ON this week. Runs second-pass
-    (see _SECOND_PASS_EFFECTS) so every first-pass card's gate is already resolved; the
-    calculator snapshots that outcome into ctx._firstPassGatedCount / _firstPassGatedOn
-    before any second-pass card computes, so this reads a clean, order-independent tally of
-    the first-pass value cards only (no-effect floor cards carry no gate and second-pass
-    cross cards aren't counted). Full House's own gate (on its depicted player) is applied
-    centrally afterward, so its own player must show up too.
+    when every gated (effect-bearing) card in the lineup is ON this week, first-pass and
+    second-pass cards alike (owner, 2026-10-12). The calculator snapshots that outcome into
+    ctx._fullHouseGatedCount / _fullHouseGatedOn / _fullHouseGateProduct before any
+    second-pass card computes; a card's bar depends only on its own player's week, so the
+    second-pass cards' bars are known then. Cards with no bar (floor prints, chance cards,
+    floobit cards) aren't counted. Full House's own gate (on its depicted player) is
+    applied centrally afterward, so its own player must show up too.
 
-    Scales its reward by the PRODUCT of the first-pass gate ratios. Live those ratios are
-    1.0/0.0, so the product is exactly 1.0 (all cleared → full reward) or 0.0 (any cold →
-    nothing). In the expected projection the ratios are fractional clear probabilities, so
-    the product is the joint chance all of them clear and the reward becomes the true EV
-    (instead of the old all-or-nothing on the season averages)."""
+    Scales its reward by the PRODUCT of the gate ratios. Live those ratios are 1.0/0.0, so
+    the product is exactly 1.0 (all cleared → full reward) or 0.0 (any cold → nothing). In
+    the expected projection the ratios are fractional clear probabilities, so the product
+    is the joint chance all of them clear and the reward becomes the true EV."""
     rewardValue = primary.get("rewardValue", 2.5)
-    gatedCount = int(getattr(ctx, "_firstPassGatedCount", 0) or 0)
+    gatedCount = int(getattr(ctx, "_fullHouseGatedCount", 0) or 0)
     if gatedCount < _FULL_HOUSE_MIN_CARDS:
-        eq = f"Need {_FULL_HOUSE_MIN_CARDS}+ performing cards in the lineup ({gatedCount})"
+        eq = f"Need {_FULL_HOUSE_MIN_CARDS}+ cards with a power bar in the lineup ({gatedCount})"
         return EffectResult(equation=eq)
-    product = float(getattr(ctx, "_firstPassGateProduct", 0.0) or 0.0)
+    product = float(getattr(ctx, "_fullHouseGateProduct", 0.0) or 0.0)
     if product <= 0.0:
-        onCount = int(getattr(ctx, "_firstPassGatedOn", 0) or 0)
+        onCount = int(getattr(ctx, "_fullHouseGatedOn", 0) or 0)
         cold = gatedCount - onCount
         eq = f"{onCount}/{gatedCount} cards cleared their bar ({cold} cold) — no bonus"
         return EffectResult(equation=eq)
@@ -5129,8 +5405,13 @@ def _computeCopycat(primary, ctx, cardPlayerId, eqId):
     for b in breakdowns:
         if b.effectName == "copycat":
             continue
-        if b.totalFP > bestFP:
-            bestFP = b.totalFP
+        # ⚠️ COPY THE CARD'S OWN OUTPUT, BEFORE THE WEEKLY MODIFIER (`preMatchFP`).
+        # `totalFP` already carries Frenzy's doubling (and Longshot's, on a conditional
+        # card), and Copycat's own output is then doubled AGAIN by the same modifier, so a
+        # Frenzy week paid the copied card 4x. Measured on prod, season 8: a 100 FP
+        # Odometer (50 doubled) was copied at 100, tiered to 150 and doubled to 300.
+        if b.preMatchFP > bestFP:
+            bestFP = b.preMatchFP
     if bestFP > 0:
         eq = f"+{bestFP:.1f} FP (copied from best card)"
         return EffectResult(fpBonus=bestFP, equation=eq)
@@ -5138,12 +5419,23 @@ def _computeCopycat(primary, ctx, cardPlayerId, eqId):
     return EffectResult(equation=eq)
 
 
+def cardProducedOutput(b) -> bool:
+    """Whether a card's breakdown paid anything this week: FP, Floobits, or an FPx ABOVE 1.0.
+
+    ⚠️ THE FPx TEST IS > 1.0, NOT > 0. A card whose power bar misses has its FPx reset to
+    exactly 1.0 by `_applyGateRatio`, so `primaryMult > 0` read every gated-off FPx card as
+    having triggered. Group Project and Chain Reaction counted it, and Last Resort did not
+    count it as failed. Found replaying a real lineup (Asca, season 10 week 5): Full House's
+    own player missed his bar and it paid nothing, yet it was Group Project's 4th trigger.
+    The ONE definition for every trigger/failed count, so the two sides cannot drift."""
+    return (b.totalFP > 0 or b.floobitsEarned > 0 or (b.primaryMult or 0) > 1.0)
+
+
 def _computeChainReaction(primary, ctx, cardPlayerId, eqId):
     """FPx scaling with how many other cards produced a non-zero bonus."""
     perCard = primary.get("perCardXMult", 0.15)
     breakdowns = ctx._firstPassBreakdowns or []
-    triggeredCount = sum(1 for b in breakdowns
-                         if b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0)
+    triggeredCount = sum(1 for b in breakdowns if cardProducedOutput(b))
     preTriggers = getattr(ctx, '_secondPassPreTriggers', None) or {}
     triggeredCount += sum(1 for otherId, t in preTriggers.items() if otherId != eqId and t)
     if triggeredCount > 0:
@@ -5174,34 +5466,41 @@ def _computeChainReaction(primary, ctx, cardPlayerId, eqId):
 # the seat count. `test_effect_copy.py` asserts it stays reachable.
 _BONUS_ROUND_THRESHOLD = 4
 
-# ⚠️ 5 MADE THIS CARD UNPLAYABLE IN PRACTICE, not merely demanding. The lineup is 6 slots;
-# Full House takes one and is second-pass so it does not count itself, leaving exactly 5 —
-# meaning it fired ONLY on a perfect hand with no base prints AND no cross cards at all.
-# One Copycat, Lemons, Chain Reaction, Bonus Round, Last Resort, High Roller, Fortitude or
-# Charmed anywhere in the hand and it became mathematically impossible, silently. Reported
-# by a user whose lineup was touchdown_pinata / Full House / allowance / diversified /
-# copycat / alchemy: four gated cards, needed five, could not fire in any week.
+# ⚠️ 5 MADE THIS CARD UNPLAYABLE IN PRACTICE, not merely demanding, back when only FIRST-PASS
+# cards counted: a 6-slot lineup holding Full House and any cross card (Copycat, Lemons, Chain
+# Reaction, Group Project, ...) could not reach it. Reported by a user whose lineup was
+# touchdown_pinata / Full House / allowance / diversified / copycat / alchemy.
 #
-# 4 leaves room for exactly one cross card or one floor print while still demanding a
-# broadly performing lineup.
-#
-# ⚠️ DEFERRED (owner, agreed): second-pass cards should COUNT toward this, which is what the
-# card's own text already claims ("every card in your lineup"). That needs the calculator to
-# resolve their gates before Full House computes, so it is a bigger change than this
-# threshold; until then a cross card is a free pass rather than a disqualifier.
-_FULL_HOUSE_MIN_CARDS = 4   # first-pass gated (effect) cards that must be present AND all ON.
+# ⚠️ SECOND-PASS CARDS NOW COUNT (owner, 2026-10-12), which is what the card's text always
+# claimed ("every card in your lineup"). Before that, a cross card was a free pass rather than
+# a card that had to show up, and a lineup of Synergy / No Passengers / Big Deal / Lemons /
+# Group Project / Full House counted 3 and could never fire (reported by Asca, season 10).
+# The floor of 4 stays: it keeps a lineup of mostly floor prints from firing for free.
+_FULL_HOUSE_MIN_CARDS = 4   # gated (effect) cards, Full House excluded, that must be present AND all ON.
                             # See _computeFullRoster.
 
 
 def _computeBonusRound(primary, ctx, cardPlayerId, eqId):
-    """Large FP if 6+ other cards triggered a non-zero bonus."""
+    """Group Project: FP when 4+ OTHER cards triggered this week.
+
+    ⚠️ AN AMPLIFIER TRIGGERS WHEN IT AMPLIFIED SOMETHING (owner, 2026-09-28). Captain,
+    Conductor, Lemons and the stat amplifiers produce nothing of their own, so "produced
+    output" left them dead seats — except Lemons, which counted almost every week because
+    its marker multiplier read as output. In a high-end hand the amplifiers ARE the
+    build, so leaving them out made the card unusable there. The rule lives in
+    cardEffectCalculator._amplifierDidWork, beside the boosts it mirrors."""
+    from managers.cardEffectCalculator import groupProjectTriggerCount, groupProjectFireProbability
     rewardValue = primary.get("rewardValue", 8)
     threshold = _BONUS_ROUND_THRESHOLD
-    breakdowns = ctx._firstPassBreakdowns or []
-    triggeredCount = sum(1 for b in breakdowns
-                         if b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0)
-    preTriggers = getattr(ctx, '_secondPassPreTriggers', None) or {}
-    triggeredCount += sum(1 for otherId, t in preTriggers.items() if otherId != eqId and t)
+    if getattr(ctx, "isProjection", False) and getattr(ctx, "projectionVariant", "expected") == "expected":
+        # All-or-nothing card: project reward x P(4+ trigger), not a count of EV-scaled
+        # outputs (which reads every gated card as triggered). See groupProjectFireProbability.
+        prob = groupProjectFireProbability(ctx, ctx._firstPassBreakdowns, eqId, threshold)
+        if prob <= 0:
+            return EffectResult(equation=f"Unlikely: {threshold}+ other cards triggering")
+        fp = round(rewardValue * prob, 1)
+        return EffectResult(fpBonus=fp, equation=f"{prob:.0%} chance of {threshold}+ cards triggering × {rewardValue} FP")
+    triggeredCount = groupProjectTriggerCount(ctx, ctx._firstPassBreakdowns, eqId)
     if triggeredCount >= threshold:
         eq = f"+{rewardValue} FP ({triggeredCount}/{threshold}+ cards triggered)"
         return EffectResult(fpBonus=rewardValue, equation=eq)
@@ -5244,7 +5543,7 @@ def _computeSurveyor(primary, ctx, cardPlayerId, eqId):
 
 def _computeSharpshooter(primary, ctx, cardPlayerId, eqId):
     """Pure amplifier — roster FGs are doubled in the pre-pass."""
-    return EffectResult(equation="FGs counted 2x for other card effects")
+    return EffectResult(equation="Completions, well-placed throws, contested catches and FGs counted 2x for other card effects")
 
 
 def _computeCharmed(primary, ctx, cardPlayerId, eqId):
@@ -5288,17 +5587,16 @@ def _computeIronWill(primary, ctx, cardPlayerId, eqId):
 def _computeLemons(primary, ctx, cardPlayerId, eqId):
     """Multiplies the lowest non-zero card's FP. Amplification applied post-calculation."""
     rewardValue = primary.get("rewardValue", 2.5)
-    breakdowns = ctx._firstPassBreakdowns or []
-    nonZeroFP = [b for b in breakdowns if b.totalFP > 0 and b.effectName != "double_down"]
-    if nonZeroFP:
-        # Use the same "× N" notation as the affected card's tag in
-        # _applyTradeoffEffects (cardEffectCalculator.py). Avoids the
-        # earlier mismatch where this row said "+1.50 FPx" while the
-        # impacted card showed "× 2.5" — same operation, two formats.
-        eq = f"× {rewardValue} on your lowest-earning FP card"
-        return EffectResult(multBonus=rewardValue, equation=eq)
-    eq = "No FP-earning cards to amplify"
-    return EffectResult(equation=eq)
+    # ⚠️ ALWAYS CARRY THE MULTIPLIER, even with no first-pass FP card. Its target is
+    # picked later (_applyTradeoffEffects) from BOTH passes, so a hand whose only FP
+    # comes from a second-pass card still has something to multiply. This used to return
+    # no multiplier here, and _applyTradeoffEffects papered over it with a hardcoded 2.5
+    # fallback, which also fired whenever the multiplier was legitimately gone (a missed
+    # power bar is 1.0, Grounded is 0) and paid an untiered x2.5 anyway. Whether there
+    # is a target, and the row's text when there is none, is decided there.
+    # Same "× N" notation as the affected card's tag in _applyTradeoffEffects.
+    eq = f"× {rewardValue} on your lowest-earning FP card"
+    return EffectResult(multBonus=rewardValue, equation=eq)
 
 
 def _computeLastResort(primary, ctx, cardPlayerId, eqId):
@@ -5310,18 +5608,18 @@ def _computeLastResort(primary, ctx, cardPlayerId, eqId):
     if "baseFP" not in primary and "rewardValue" in primary:
         rewardValue = primary["rewardValue"]
         breakdowns = ctx._firstPassBreakdowns or []
-        anyTriggered = any(b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0 for b in breakdowns)
+        anyTriggered = any(cardProducedOutput(b) for b in breakdowns)
         if not anyTriggered:
             eq = f"+{rewardValue - 1.0:.2f} FPx (no other cards produced a bonus)"
             return EffectResult(multBonus=rewardValue, equation=eq)
-        triggeredCount = sum(1 for b in breakdowns if b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0)
+        triggeredCount = sum(1 for b in breakdowns if cardProducedOutput(b))
         eq = f"{triggeredCount} other card(s) produced a bonus"
         return EffectResult(equation=eq)
     if "baseFP" not in primary and "baseMult" in primary:
         baseMult = primary["baseMult"]
         return EffectResult(multBonus=baseMult, equation=f"+{baseMult - 1.0:.2f} FPx (legacy)")
     breakdowns = ctx._firstPassBreakdowns or []
-    failedCount = sum(1 for b in breakdowns if b.totalFP <= 0 and b.floobitsEarned <= 0 and b.primaryMult <= 0)
+    failedCount = sum(1 for b in breakdowns if not cardProducedOutput(b))
     preTriggers = getattr(ctx, '_secondPassPreTriggers', None) or {}
     failedCount += sum(1 for otherId, t in preTriggers.items() if otherId != eqId and not t)
     from constants import CARD_CHANCE_CONDITION_FULL_COUNT
@@ -6650,12 +6948,101 @@ def buildGateSpec(effectName: str, position: int, classification: str = None,
     if effectName == "all_in":
         threshold = allInStudLine(position, classification)
     inverse = effectName in _INVERSE_GATE_EFFECTS
-    apNote = " (All-Pro)" if allPro else ""
-    if inverse:
-        text = f"Active while this player stays under {threshold} FP{apNote}"
-    else:
-        text = f"Unlocks once this player reaches {threshold} FP{apNote}"
+    text = gateText(threshold, inverse, allPro)
     return {'threshold': threshold, 'inverse': inverse, 'text': text, 'allPro': allPro}
+
+
+def gateText(threshold, inverse: bool = False, allPro: bool = False) -> str:
+    """The power bar's one-line requirement. One definition, so the text minted into a
+    card and the text re-rendered for the live format cannot word it differently.
+
+    ⚠️ It does NOT name the format (owner, 2026-09-30): "(Innings)" means nothing to a
+    user, so the text simply states the bar in force."""
+    note = " (All-Pro)" if allPro else ""
+    if inverse:
+        return f"Active while this player stays under {threshold} FP{note}"
+    return f"Unlocks once this player reaches {threshold} FP{note}"
+
+
+_FORMAT_GATE_CACHE = {"at": 0.0, "info": (1.0, None)}
+_FORMAT_GATE_TTL_SECONDS = 2.0
+
+
+def formatGateInfo() -> tuple:
+    """(scale, label) for the live game format's effect on the power bar: (1.0, None) in
+    a standard week, else the format's `fpScale` and its display label.
+
+    Cached for a couple of seconds because a collection serializes hundreds of cards and
+    each would otherwise open a session to read the same row; the format changes weekly.
+    Fails soft to (1.0, None) exactly as `formatGateScale` always has."""
+    import time
+    now = time.monotonic()
+    if now - _FORMAT_GATE_CACHE["at"] < _FORMAT_GATE_TTL_SECONDS:
+        return _FORMAT_GATE_CACHE["info"]
+    info = (1.0, None)
+    try:
+        from game_rules import loadRuleOverrides
+        from game_formats import getFormat
+        fmt = getFormat(loadRuleOverrides().get('gameFormat'))
+        scale = float(getattr(fmt, 'fpScale', 1.0))
+        if scale > 0 and scale != 1.0:
+            info = (scale, getattr(fmt, 'label', None))
+    except Exception:
+        pass
+    _FORMAT_GATE_CACHE["at"], _FORMAT_GATE_CACHE["info"] = now, info
+    return info
+
+
+def effectiveGateThreshold(threshold, scale: float = None):
+    """The bar actually in force this week: the frozen threshold moved by the live format.
+
+    ⚠️ THE ONLY DEFINITION, and every reader of a card's bar must use it — scoring, the
+    breakdown, the amplifiers' own bar checks, Captain's overshoot, and every surface that
+    shows a card. The scale used to be applied inside `gateRatio` alone, so in an Innings
+    season (x1.32) a card printed "reaches 9 FP", drew its bar as cleared at 10, and paid
+    nothing because the bar in force was 12 — reported as an Eminence dead on a 10-FP week.
+    Floored at 1 so no format can make a gate free."""
+    if not threshold or threshold <= 0:
+        return threshold
+    if scale is None:
+        scale = formatGateInfo()[0]
+    if scale == 1.0:
+        return threshold
+    return max(1, round(threshold * scale))
+
+
+def effectiveGate(gate: dict, info: tuple = None) -> dict:
+    """A COPY of a stored gate spec with its threshold and text moved to the live format
+    (see `effectiveGateThreshold`). The frozen value rides along as `baseThreshold` so a
+    surface can say where the bar came from. Returns the gate untouched in a standard week.
+    Never mutates the argument: it may be a SQLAlchemy JSON attribute."""
+    if not gate or not gate.get('threshold'):
+        return gate
+    scale = (info if info is not None else formatGateInfo())[0]
+    if scale == 1.0:
+        return gate
+    thr = effectiveGateThreshold(gate['threshold'], scale)
+    out = dict(gate)
+    out['baseThreshold'] = gate['threshold']
+    out['threshold'] = thr
+    out['text'] = gateText(thr, bool(gate.get('inverse')), bool(gate.get('allPro')))
+    return out
+
+
+def withEffectiveGate(effectConfig: dict) -> dict:
+    """A stored effect_config with its gate (and `gateText`) moved to the live format.
+    Returns a copy when anything changes. Pair with `withLiveCategory` on any path that
+    hands a stored config to a client."""
+    if not effectConfig or not effectConfig.get('gate'):
+        return effectConfig
+    eff = effectiveGate(effectConfig['gate'])
+    if eff is effectConfig['gate']:
+        return effectConfig
+    out = dict(effectConfig)
+    out['gate'] = eff
+    if out.get('gateText'):
+        out['gateText'] = eff['text']
+    return out
 
 
 def formatGateScale() -> float:
@@ -6674,13 +7061,7 @@ def formatGateScale() -> float:
     Fails soft to 1.0: a missing table, an unknown format or a DB hiccup must leave the bar
     exactly where it is, never at zero.
     """
-    try:
-        from game_rules import loadRuleOverrides
-        from game_formats import getFormat
-        scale = float(getattr(getFormat(loadRuleOverrides().get('gameFormat')), 'fpScale', 1.0))
-        return scale if scale > 0 else 1.0
-    except Exception:
-        return 1.0
+    return formatGateInfo()[0]
 
 
 def gateRatio(gate: dict, ctx, cardPlayerId: int) -> float:
@@ -6722,9 +7103,7 @@ def gateRatio(gate: dict, ctx, cardPlayerId: int) -> float:
         return 1.0
     # ⚠️ THE LIVE FORMAT MOVES THE BAR, because it moves the FP supply the bar is measured
     # against. See `formatGateScale`. Floored at 1 so no format can make a gate free.
-    scale = formatGateScale()
-    if scale != 1.0:
-        threshold = max(1, round(threshold * scale))
+    threshold = effectiveGateThreshold(threshold)
     inverse = bool(gate.get('inverse'))
     if getattr(ctx, 'isProjection', False):
         if getattr(ctx, 'projectionVariant', 'expected') == 'optimistic':
@@ -6838,19 +7217,38 @@ def picksWereSubmittedManually(picks) -> bool:
     a user with auto-pick switched on held the streak for free, which is most of why it
     was trivial to max out.
 
+    ⚠️ AND ONE AUTO-FILL NO LONGER BREAKS IT EITHER (owner, 2026-10-07). The fix above
+    went to the other extreme: a single game auto-filled out of the week's slate broke a
+    streak the user had held by hand for months. Measured: Nose Picker's holders
+    hand-submitted 85-100% of weeks in seasons 5-6, and once the strict rule landed
+    nobody held a fully manual week at all. The week now counts when at least
+    NOSE_PICKER_MANUAL_SHARE of its picks were made by hand, which still refuses one
+    manual pick beside fifteen auto-fills.
+
     An empty week is NOT a manual week: no picks were submitted at all.
     """
     picks = list(picks or [])
     if not picks:
         return False
-    return not any(getattr(p, 'is_auto', False) for p in picks)
+    manual = sum(1 for p in picks if not getattr(p, 'is_auto', False))
+    return manual >= NOSE_PICKER_MANUAL_SHARE * len(picks)
 
 
-def checkStreakCondition(effectName: str, ctx, cardPlayerId: int) -> bool:
+def cardBarThreshold(effectConfig) -> Optional[float]:
+    """The power bar in force for a card: its frozen gate threshold with the live format
+    applied, or None for an ungated card."""
+    thr = ((effectConfig or {}).get("gate") or {}).get("threshold")
+    return effectiveGateThreshold(thr) if thr else None
+
+
+def checkStreakCondition(effectName: str, ctx, cardPlayerId: int,
+                         barThreshold: Optional[float] = None) -> bool:
     """Check if a streak card's condition was met this week.
 
     Called at week end to determine if streak_count should reset.
     Returns True if condition met (streak continues), False if broken.
+    `barThreshold` is the card's own power bar (cardBarThreshold), for conditions that
+    are "this player cleared the bar".
     """
     config = STREAK_CONFIGS.get(effectName)
     if not config:
@@ -6865,11 +7263,14 @@ def checkStreakCondition(effectName: str, ctx, cardPlayerId: int) -> bool:
         return True  # Always met as long as card is equipped
 
     if condition == "player_cleared_bar":
-        # Metronome: the streak grows when the depicted player clears their position
-        # FP bar (the same threshold that gates the effect).
+        # Metronome: the streak grows when the depicted player clears the card's OWN
+        # power bar, the same one that gates its payout.
+        # ⚠️ It read the flat CARD_GATE_FP_THRESHOLDS (the metallic row) and the card's
+        # bar is the PRISMATIC one, two points higher at every position, so a week between
+        # the two grew the streak and paid nothing (fixed 2026-10-07).
         from constants import CARD_GATE_FP_THRESHOLDS
         pos = ctx.rosterPlayerPositions.get(cardPlayerId, 0)
-        thr = CARD_GATE_FP_THRESHOLDS.get(pos, 0)
+        thr = barThreshold if barThreshold is not None else CARD_GATE_FP_THRESHOLDS.get(pos, 0)
         fp = (ctx.weekPlayerStats.get(cardPlayerId, {}) or {}).get("fantasyPoints", 0) or 0
         return fp >= thr
 

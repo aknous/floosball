@@ -61,6 +61,9 @@ def init_db():
     _seedBetaAllowlist()
     _seedAchievements()
     _collapseLiveGenerationalNames()
+    _backfillProspectContracts()
+    _backfillTradeMoves()
+    _reconcileTeamTitles()
     _normalizeNamePool()
     _seedUnusedNames()
     _seedCuratedNames()
@@ -764,6 +767,20 @@ def _runPendingMigrations():
             except Exception:
                 conn.rollback()
 
+        # Peak columns on player_attributes: the highest value each developing attribute
+        # has reached, which sets its decline floor. 0 → development records it the
+        # next time the player develops.
+        for col in [
+            'peak_speed', 'peak_hands', 'peak_reach', 'peak_agility', 'peak_power',
+            'peak_arm_strength', 'peak_accuracy', 'peak_leg_strength',
+        ]:
+            try:
+                conn.execute(text(f"ALTER TABLE player_attributes ADD COLUMN {col} INTEGER DEFAULT 0"))
+                conn.commit()
+                logger.info(f"  Migration: added player_attributes.{col}")
+            except Exception:
+                conn.rollback()
+
         # Ensure denormalized stat columns exist on player_season_stats
         # (create_all only creates tables, doesn't add columns to existing ones)
         for tbl, cols in [
@@ -807,6 +824,7 @@ def _runPendingMigrations():
             ('is_prospect', 'BOOLEAN DEFAULT 0'),
             ('is_undrafted', 'BOOLEAN DEFAULT 0'),
             ('prospect_seasons', 'INTEGER DEFAULT 0'),
+            ('on_prospect_contract', 'BOOLEAN DEFAULT 0'),
             ('drafting_team_id', 'INTEGER REFERENCES teams(id)'),
             ('is_upcoming_rookie', 'BOOLEAN DEFAULT 0'),
             ('will_retire', 'BOOLEAN DEFAULT 0'),
@@ -2072,16 +2090,50 @@ def _backfillEffectParams(primary: dict, effectName: str) -> bool:
     Returns True if `primary` was changed. Add a case when an effect's keys change; a
     key RENAME with the same meaning belongs here too.
     """
-    if effectName == 'honor_roll' and 'baseMult' not in primary:
+    if effectName == 'honor_roll':
+        changed = False
         maxMult = primary.get('maxMult')
-        if isinstance(maxMult, (int, float)) and maxMult > 1.0:
+        if 'baseMult' not in primary and isinstance(maxMult, (int, float)) and maxMult > 1.0:
             from managers.cardEffects import HONOR_ROLL_BASE_SHARE
             primary['baseMult'] = round(1 + (maxMult - 1) * HONOR_ROLL_BASE_SHARE, 2)
-            return True
+            changed = True
+        # The ramp's ceiling became a stored, per-position `fpCeiling` (2026-10-07). A
+        # card minted before it ramps to DOUBLE its bar (the compute's fallback), so that
+        # is the value its text must state; the card keeps paying exactly what it did.
+        threshold = primary.get('fpThreshold')
+        if 'fpCeiling' not in primary and isinstance(threshold, (int, float)) and threshold > 0:
+            primary['fpCeiling'] = int(2 * threshold)
+            changed = True
+        return changed
     # Updraft's detail used to interpolate `gates` directly, which put a raw Python list
     # on the card face: "bonus at each of [299, 391, 483]". `gatesText` is the same
     # numbers written as prose. Derived from what IS stored, so an already-minted card
     # keeps the exact gates it was minted with.
+    # Odometer's text names the card's own position's yard gates (2026-09-27). Every card
+    # already stores its position as `posLabel`, which is all the gates depend on.
+    if effectName == 'catalyst' and 'perFpPct' not in primary:
+        # Catalyst enlarges jackpots instead of raising odds (2026-10-07); its params are
+        # fixed by design, so an old card takes the current ones.
+        from managers.cardEffects import (CATALYST_BASELINE_FP, CATALYST_PER_FP_PCT,
+                                          CATALYST_MAX_BOOST)
+        from managers.cardEffects import _POSITION_MEDIAN_FP, _SNAKE_EYES_REF_MEDIAN, POSITION_LABELS
+        pos = {v: k for k, v in POSITION_LABELS.items()}.get(primary.get('posLabel'))
+        cs = _POSITION_MEDIAN_FP.get(pos, _SNAKE_EYES_REF_MEDIAN) / _SNAKE_EYES_REF_MEDIAN
+        perFp = round(CATALYST_PER_FP_PCT / cs, 4)
+        primary.update({"baselineSolo": round(CATALYST_BASELINE_FP * cs, 1), "perFpPct": perFp,
+                        "perFpPctDisplay": round(perFp * 100, 1),
+                        "maxBoost": CATALYST_MAX_BOOST,
+                        "maxBoostDisplay": int(round(CATALYST_MAX_BOOST * 100))})
+        return True
+    if effectName == 'odometer':
+        # Payouts became per position (2026-10-07) and are read at scoring time, so every
+        # card states its position's current table, whenever it was minted.
+        from managers.cardEffects import odometerGatesText, odometerPayText
+        want = {'gatesText': odometerGatesText(primary.get('posLabel')),
+                **odometerPayText(primary.get('posLabel'))}
+        changed = any(primary.get(k) != v for k, v in want.items())
+        primary.update(want)
+        return changed
     if effectName == 'updraft' and 'gatesText' not in primary:
         gates = primary.get('gates')
         if isinstance(gates, (list, tuple)) and gates:
@@ -2118,6 +2170,14 @@ def _refreshCardEffectText():
 
     refreshEffects = {
         "odometer", "snake_eyes",
+        # Diamond rework (2026-10-07): Sharpshooter became a precision amplifier, and its
+        # mechanic lives in the scoring pre-pass, so it reaches already-minted cards and
+        # their text must say so. Advantage and Catalyst changed what they do the same way.
+        "sharpshooter", "advantage", "catalyst",
+        # Nose Picker's streak holds at 75%+ hand-made picks (2026-10-07), scoring time.
+        "nose_picker",
+        # Trust Fund growth capped at TRUST_FUND_GROWTH_WEEKS_CAP (2026-09-27).
+        "trust_fund",
         # FPx delta-notation sweep — existing cards stored 1.x values in
         # their tooltip/detail strings; re-render with the *Delta variants.
         "backfield_buddies", "all_in", "stacked_deck",
@@ -3854,6 +3914,259 @@ def baseName(name: str) -> str:
         previous = name
         name = _NAME_SUFFIX_RE.sub('', name).strip()
     return name
+
+
+_PROSPECT_CONTRACT_MARKER = 'prospect_contracts_backfilled'
+
+
+def _backfillProspectContracts():
+    """ONE-SHOT: bring prospects promoted before 2026-09-27 onto the new rules.
+
+    Three things were written live from that date and are missing for anyone promoted
+    earlier. For each rostered player still on the contract he was promoted onto:
+      1. `on_prospect_contract` is set, so no club can cut him (`isCutProtected`);
+      2. his contract is extended to the promotion floor, the seasons he had left in the
+         pipeline (`playerManager.promotionTerm`). The old rule keyed on his tier, so a
+         2-star draftee promoted this offseason signed for ONE season;
+      3. `prospect_seasons` is restored to the pipeline seasons he served, which the
+         development clock counts (`PlayerDevelopment.careerSeasons`). Promotion used to
+         zero it.
+
+    ⚠️ RECOVERED FROM THE RECAP LOG. A promotion is a `promotion` event and his draft a
+    `rookie_pick` event, both stamped with the season, so pipeline seasons served =
+    promotion season - draft season. No draft record (an in-season trade backfill
+    promotion writes no event) means only the flag is set.
+
+    ⚠️ "STILL ON THAT CONTRACT" IS `seasons_played + term_remaining == term`: both move
+    one season a year from the promotion, and any later deal breaks the equality. The two
+    move at different moments (season end vs offseason step 3), so a boot between those
+    two points misses the player; deploy outside that window.
+
+    One-shot because each of these is written live from here on; re-running it could
+    only re-extend a contract that has already been extended.
+    """
+    from constants import PROSPECT_DEVELOPMENT_WINDOW
+    from database.models import Player, SeasonRecapEvent, AppSetting
+    session = SessionLocal()
+    try:
+        if session.query(AppSetting).filter(AppSetting.key == _PROSPECT_CONTRACT_MARKER).first():
+            return
+        promoSeason, draftSeason = {}, {}
+        for pid, season, kind in (session.query(SeasonRecapEvent.player_id, SeasonRecapEvent.season,
+                                                SeasonRecapEvent.event_type)
+                                  .filter(SeasonRecapEvent.event_type.in_(('promotion', 'rookie_pick')),
+                                          SeasonRecapEvent.player_id.isnot(None)).all()):
+            target = promoSeason if kind == 'promotion' else draftSeason
+            target[pid] = max(target.get(pid, season), season) if kind == 'promotion' \
+                else min(target.get(pid, season), season)
+        flagged, extended = 0, []
+        if promoSeason:
+            for p in session.query(Player).filter(Player.id.in_(list(promoSeason))).all():
+                if p.team_id is None or not p.term or p.term_remaining is None:
+                    continue
+                if (p.seasons_played or 0) + (p.term_remaining or 0) != p.term:
+                    continue
+                p.on_prospect_contract = True
+                flagged += 1
+                if p.id in draftSeason:
+                    served = max(0, promoSeason[p.id] - draftSeason[p.id])
+                    p.prospect_seasons = served
+                    floor = int(PROSPECT_DEVELOPMENT_WINDOW) - served
+                    if floor > p.term:
+                        add = floor - p.term
+                        extended.append((p.name, p.term, floor))
+                        p.term = floor
+                        p.term_remaining = (p.term_remaining or 0) + add
+        session.add(AppSetting(key=_PROSPECT_CONTRACT_MARKER, value=str(flagged)))
+        session.commit()
+        if flagged:
+            logger.info(f"Flagged {flagged} promoted prospect(s) still on their promotion contract")
+        for name, was, now in extended:
+            logger.info(f"    extended {name}: {was} -> {now} season(s)")
+    except Exception as e:
+        session.rollback()
+        logger.warning(f"Prospect-contract backfill failed: {e}")
+    finally:
+        session.close()
+
+
+_TRADE_MOVES_MARKER = 'trade_moves_backfilled'
+_POSITION_BY_NAME = {'QB': 1, 'RB': 2, 'WR': 3, 'TE': 4, 'K': 5}
+
+
+def _reconcileTeamTitles():
+    """Every boot: put back on the team row any title the `championships` table holds and
+    the row's list does not. Idempotent and add-only.
+
+    ⚠️ The team row's title lists (`floosbowl_championships`, `league_championships`,
+    `division_titles`, `top_seeds`) were written only by `saveTeamData`, which ran when the
+    whole offseason finished, while the `championships` table is written the moment the
+    Floos Bowl ends. A restart in between reloaded last season's lists, and the end-of-
+    offseason save would have written them back without the new titles. Found on prod,
+    season 8 offseason: all 13 season-8 titles (the Raccoons' Floos Bowl among them) were
+    on the table and on no team row. `top_seeds` was also missing every season's entry,
+    from a separate load bug (read into `regularSeasonChampions`, saved from `topSeeds`).
+
+    A division title is written in the dict form with the team's CURRENT division, since
+    the table does not record which one; divisions are stable (`divisionDistribution`).
+    """
+    import json
+    from sqlalchemy import text
+    session = SessionLocal()
+    try:
+        columns = {'floosbowl': 'floosbowl_championships', 'league': 'league_championships',
+                   'division': 'division_titles', 'regular_season': 'top_seeds'}
+        teams = {}
+        for row in session.execute(text(
+                'SELECT id, division, floosbowl_championships, league_championships, '
+                'division_titles, top_seeds FROM teams')):
+            def _load(v):
+                if isinstance(v, str):
+                    try:
+                        return json.loads(v) or []
+                    except Exception:
+                        return []
+                return list(v or [])
+            teams[row[0]] = {'division': row[1], 'floosbowl_championships': _load(row[2]),
+                             'league_championships': _load(row[3]),
+                             'division_titles': _load(row[4]), 'top_seeds': _load(row[5])}
+
+        def _seasonOf(entry):
+            s = entry.get('season') if isinstance(entry, dict) else entry
+            try:
+                return int(str(s).split()[-1])
+            except Exception:
+                return None
+
+        changed = {}
+        for teamId, season, kind in session.execute(text(
+                'SELECT team_id, season, championship_type FROM championships')):
+            col = columns.get(kind)
+            team = teams.get(teamId)
+            if not col or not team or season is None:
+                continue
+            if any(_seasonOf(e) == int(season) for e in team[col]):
+                continue
+            label = f'Season {int(season)}'
+            team[col].append({'season': label, 'division': team['division']}
+                             if kind == 'division' and team['division'] else label)
+            team[col].sort(key=lambda e: _seasonOf(e) or 0)
+            changed.setdefault(teamId, set()).add(col)
+        for teamId, cols in changed.items():
+            for col in cols:
+                session.execute(text(f'UPDATE teams SET {col} = :v WHERE id = :id'),
+                                {'v': json.dumps(teams[teamId][col]), 'id': teamId})
+        session.commit()
+        if changed:
+            logger.info(f"Reconciled team titles from the championships table: "
+                        f"{sum(len(c) for c in changed.values())} list(s) on {len(changed)} team(s)")
+    except Exception as e:
+        session.rollback()
+        logger.warning(f"Team title reconcile skipped: {e}")
+    finally:
+        session.close()
+
+
+def _backfillTradeMoves():
+    """ONE-SHOT: reconstruct the roster moves of in-season trades settled before trades
+    recorded them (`tradeManager.settleTrade` writes `assets_json.moves` from 2026-09-30).
+
+    ⚠️ RECOVERED FROM THE GAME LOG, AND ONLY IN-SEASON. Mid-season nothing but a trade
+    changes a roster, so at the traded position the buyer's cut is the player whose games
+    for the buyer stop at the trade week, and the seller's replacement is the player whose
+    games for the seller start right after it. Measured on production before writing this:
+    every in-season trade that was not a swap had exactly one of each. The offseason is
+    skipped: the FA draft, promotions and cuts move rosters in the same window, so nothing
+    can be attributed to a trade.
+
+    ⚠️ ONLY AN UNAMBIGUOUS READ IS WRITTEN — at most one cut and one replacement, else the
+    trade is left alone. A replacement with no game anywhere before the trade was a
+    prospect (a promotion); otherwise a free-agent signing. A same-position swap gets an
+    empty list, which is correct: it forces no moves.
+
+    Not recoverable, so left out: the cut FEE (it only lowered the treasury balance) and
+    the rating at the time (never stored). Marked `backfilled` for anyone reading the row.
+    Not written to the recap log either: the moves feed is current-season and newest-first,
+    so week-15 moves would land at the top of it.
+    """
+    from database.models import AppSetting, Trade, Game, GamePlayerStats, Player, Team
+    session = SessionLocal()
+    try:
+        if session.query(AppSetting).filter(AppSetting.key == _TRADE_MOVES_MARKER).first():
+            return
+        teamNames = dict(session.query(Team.id, Team.name).all())
+        written, skipped = 0, []
+        for trade in (session.query(Trade).filter(Trade.phase == 'in_season')
+                      .order_by(Trade.id).all()):
+            assets = dict(trade.assets_json or {})
+            if 'moves' in assets:
+                continue
+            sold = next((x for x in assets.get('aGave') or [] if x.get('kind') == 'player'), None)
+            pos = _POSITION_BY_NAME.get((sold or {}).get('detail'))
+            if not sold or not pos:
+                continue
+            pieceIds = {x.get('id') for x in assets.get('bGave') or [] if x.get('kind') == 'player'}
+            if pieceIds and session.query(Player).filter(
+                    Player.id.in_(list(pieceIds)), Player.position == pos).first():
+                assets['moves'] = []                     # a swap forces nothing
+                trade.assets_json = assets
+                written += 1
+                continue
+            seller, buyer, week = trade.team_a_id, trade.team_b_id, int(trade.week or 0)
+            rows = (session.query(GamePlayerStats.player_id, GamePlayerStats.team_id, Game.week)
+                    .join(Game, Game.id == GamePlayerStats.game_id)
+                    .join(Player, Player.id == GamePlayerStats.player_id)
+                    .filter(Game.season == trade.season, Game.is_playoff.isnot(True),
+                            GamePlayerStats.team_id.in_((seller, buyer)), Player.position == pos)
+                    .all())
+            weeksFor = {}
+            for pid, tid, wk in rows:
+                weeksFor.setdefault((pid, tid), []).append(int(wk or 0))
+            exclude = {sold.get('id')} | pieceIds
+            cuts = [pid for (pid, tid), wks in weeksFor.items()
+                    if tid == buyer and pid not in exclude and week - 1 <= max(wks) <= week]
+            fills = [pid for (pid, tid), wks in weeksFor.items()
+                     if tid == seller and pid not in exclude and week < min(wks) <= week + 2]
+            if len(cuts) > 1 or len(fills) > 1 or not (cuts or fills):
+                skipped.append(trade.id)
+                continue
+            names = dict(session.query(Player.id, Player.name)
+                         .filter(Player.id.in_(cuts + fills)).all())
+            posName = sold.get('detail')
+            moves = []
+            for pid in cuts:
+                moves.append({'kind': 'cut', 'teamId': buyer, 'teamName': teamNames.get(buyer),
+                              'id': pid, 'name': names.get(pid), 'detail': posName,
+                              'rating': None, 'note': f"to make room for {sold.get('name')}",
+                              'backfilled': True})
+            for pid in fills:
+                prior = (session.query(GamePlayerStats.id)
+                         .join(Game, Game.id == GamePlayerStats.game_id)
+                         .filter(GamePlayerStats.player_id == pid,
+                                 (Game.season < trade.season)
+                                 | ((Game.season == trade.season) & (Game.week <= week)))
+                         .first())
+                promoted = prior is None
+                moves.append({'kind': 'promotion' if promoted else 'signing',
+                              'teamId': seller, 'teamName': teamNames.get(seller),
+                              'id': pid, 'name': names.get(pid), 'detail': posName,
+                              'rating': None,
+                              'note': (f"to replace {sold.get('name')}" if promoted
+                                       else f"from free agency to replace {sold.get('name')}"),
+                              'backfilled': True})
+            assets['moves'] = moves
+            trade.assets_json = assets               # reassign: a JSON column is not mutable-tracked
+            written += 1
+        session.add(AppSetting(key=_TRADE_MOVES_MARKER, value=str(written)))
+        session.commit()
+        if written or skipped:
+            logger.info(f"Backfilled roster moves on {written} in-season trade(s)"
+                        + (f"; left {skipped} alone (ambiguous)" if skipped else ""))
+    except Exception as e:
+        session.rollback()
+        logger.warning(f"Trade-moves backfill failed: {e}")
+    finally:
+        session.close()
 
 
 def _collapseLiveGenerationalNames():

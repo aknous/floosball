@@ -43,6 +43,10 @@ import datetime
 import numpy as np
 import matplotlib.pyplot as plt
 from constants import (
+    OT_FIRST_POSS_WP_YTE, OT_FIRST_POSS_WP, OT_NEXT_SCORE_WP_YTE, OT_NEXT_SCORE_WP,
+    OT_ANSWER_WP_YTE, OT_ANSWER_FG_DRIVE_TD, OT_ANSWER_FG_DRIVE_SCORE, OT_ANSWER_TD_DRIVE_TD,
+    WP_FIELD_VALUE_YTE, WP_FIELD_VALUE, WP_DOWN_PENALTY, WP_STRENGTH_PER_LOGIT,
+    WP_MARGIN_SIGMA, WP_TIME_FLOOR, BIG_PLAY_WPA_THRESHOLD,
     GAME_MAX_PLAYS, PLAYS_TO_FOURTH_QUARTER, PLAYS_TO_THIRD_QUARTER, FOURTH_QUARTER_START,
     RATING_SCALE_MIN, RATING_RANGE, PERCENTAGE_MULTIPLIER,
     PRESSURE_BASE, PRESSURE_MAX_ADDITIONAL, PRESSURE_CALCULATION_DIVISOR,
@@ -50,16 +54,15 @@ from constants import (
     CHOKE_MODIFIER_THRESHOLD, CLUTCH_WPA_THRESHOLD, CHOKE_WPA_THRESHOLD,
     MENTAL_EXEC_GAIN, MENTAL_FROZEN_K, MENTAL_GUNSLINGER_K,
     MENTAL_AGGR_ROLL_K, MENTAL_AGGR_BAIL_K, MENTAL_DIVE_K,
-    INT_BAD_READ_K, INT_BAD_THROW_K, INT_DEF_PLAY_K, INT_DESPERATION_DAMPEN,
-    INT_OPEN_DECAY, INT_THROW_DECAY, DEAD_BALL_ADMIN_SECONDS,
-    LEAGUE_COVERAGE_BASELINE, PASS_COVERAGE_DISRUPTION_K, PASS_COVERAGE_BASELINE_SLOPE,
+    INT_DESPERATION_DAMPEN, INT_THROW_DECAY, DEAD_BALL_ADMIN_SECONDS,
+    LEAGUE_COVERAGE_BASELINE, PASS_CONTEST_MID_YARDS, PASS_CONTEST_WIDTH_YARDS, PASS_COVERAGE_BASELINE_SLOPE,
     FUMBLE_BASE_THRESHOLD, FUMBLE_CHOKE_FLOOR, FUMBLE_CHOKE_SWING_K, INT_CHOKE_BOOST_K,
     HAIL_MARY_COMPLETION_SCALE,
     RECEIVER_MATCHUP_SCALE,
     COACH_ATTR_NEUTRAL, COACH_ATTR_RANGE, COACH_OFFENSIVE_MIND_FLOOR,
     MOMENTUM_DECAY_RATE, MOMENTUM_BLOWOUT_DECAY_RATE, MOMENTUM_MIDGAP_DECAY_RATE,
     MOMENTUM_CASCADE_STEP, MOMENTUM_MAX_CASCADE, MOMENTUM_MAX_STREAK,
-    MOMENTUM_EFFECT_BASE, MOMENTUM_EFFECT_CAP, MOMENTUM_NEUTRAL_ZONE,
+    MOMENTUM_CONFIDENCE_AT_50, MOMENTUM_DETERMINATION_AT_50, MOMENTUM_NEUTRAL_ZONE,
     MOMENTUM_SHIFT_THRESHOLD, MOMENTUM_CROSS_ZERO_THRESHOLD, MOMENTUM_DISPLAY_THRESHOLD,
     MOMENTUM_TD, MOMENTUM_TURNOVER, MOMENTUM_SAFETY, MOMENTUM_TURNOVER_ON_DOWNS,
     MOMENTUM_FG_MISSED, MOMENTUM_FG_MADE, MOMENTUM_SACK, MOMENTUM_BIG_PLAY_BONUS,
@@ -942,20 +945,28 @@ def flairOf(player) -> float:
     return max(0.0, min(1.0, 0.5 + raw / 2.0))               # 0..1, 0.5 at neutral
 
 
-def _depthClosing(passType) -> float:
-    """Separation a defender takes back while the ball is in the air, in openness points.
+def _opennessToSeparation(openness: float, depth: str = 'short') -> float:
+    """The sim's 0-100 openness as yards of separation at the catch point.
 
-    ONE definition, because it is subtracted in `calculateReceiverOpenness` (the catch is
-    contested at the arrival gap) and added back in `selectPassTarget` (the QB reads the
-    break, before any of it happens). Two copies would drift and the QB would silently
-    become clairvoyant, or blind, about the closing. Zero at the short tier and for any
-    route with no depth (a screen, a checkdown with no PassType).
-    """
-    from constants import PASS_DEPTH_MEANS as _PDM, PASS_DEPTH_SEPARATION_K as _K
-    name = getattr(passType, 'name', None)
-    if name not in _PDM:
-        return 0.0
-    return _K * max(0.0, _PDM[name] - _PDM['short'])
+    Through the matched quantiles of the targeted receiver at this depth (sim openness
+    against NFL separation at arrival, BDB 2021). Openness is "how open for his route",
+    so the same reading is fewer yards on a deeper route. ONE definition, shared by the
+    catch contest and the goal-line compression (which works in short-throw yards)."""
+    from constants import OPENNESS_QUANTILES_SIM_BY_DEPTH, ARRIVAL_SEPARATION_NFL_BY_DEPTH
+    simQ = OPENNESS_QUANTILES_SIM_BY_DEPTH.get(depth, OPENNESS_QUANTILES_SIM_BY_DEPTH['short'])
+    nflQ = ARRIVAL_SEPARATION_NFL_BY_DEPTH.get(depth, ARRIVAL_SEPARATION_NFL_BY_DEPTH['short'])
+    qs = np.linspace(0.0, 1.0, len(simQ))
+    return float(np.interp(np.interp(openness, simQ, qs), qs, nflQ))
+
+
+def hailMaryReach(passer) -> float:
+    """How far this QB can heave it, in yards past the line: ~46 (weak arm) to ~62
+    (elite). The heave is thrown at the end zone, so a goal line beyond this is out of
+    reach and the ball falls short of it."""
+    arm = 75
+    if passer is not None:
+        arm = getattr(getattr(passer, 'gameAttributes', None), 'armStrength', 75)
+    return 50 + (arm - 70) * 0.4
 
 
 # partial yards in a physical game (`Game._partialYards`); off plays whole yards as before
@@ -1155,6 +1166,11 @@ class Game:
         # with `yardsToEndzone` this is the whole of a drive: started there, is here now.
         self.driveStartYardsToEZ = None
         self._driveTeam = None
+        # Each side's drives this game and the points its offense scored on them. Read by
+        # the conversion choice to judge how the scoring team's defense is holding up
+        # (`_opponentDriveOdds`).
+        self._drivesBy = {}
+        self._offensePointsBy = {}
         self.offensiveTeam: FloosTeam.Team = None
         self.defensiveTeam: FloosTeam.Team = None
         self.homeTeamElo = getattr(homeTeam, 'elo', 1500) if homeTeam else 1500
@@ -1196,6 +1212,7 @@ class Game:
         # Diagnostics (sampled in _applyMomentumEffect, dumped by _logPlayAnalytics)
         self._peakAbsMomentum = 0.0
         self._playsAbove30Mom = 0
+        self._momentumApplied = {}       # id(player) -> (player, confidence, determination) offset in force
 
         # Coaching gameplans (pre-game scouting, generated once per game)
         if GAMEPLAN_AVAILABLE:
@@ -1473,7 +1490,7 @@ class Game:
             gameStatsDict['awayTeamPoss'] = True
         gameStatsDict['down'] = self.down
         down = downOrdinal(self.down)
-        if self.yardsToEndzone <= self.gameRules.firstDownDistance:
+        if self.yardsToFirstDown >= self.yardsToEndzone:
             gameStatsDict['yardsTo1stDwn'] = self.yardsToEndzone
             gameStatsDict['downText'] = '{0} & Goal'.format(down)
         else:
@@ -1708,7 +1725,8 @@ class Game:
         Down 7 and 8 are included even though a touchdown only TIES: a tie sends the game
         to overtime, and leaving the opponent time lets them win it in regulation instead.
         """
-        if self.currentQuarter < 4:
+        # The end of Q4/OT, or the end of any frame (`_periodEnd`).
+        if self._periodEnd()[0] not in ('game', 'overtime'):
             return False
         secs = self._offenseEffectiveSecs()
         # Above the window the clock is not yet the deciding factor; below it there is no
@@ -1730,7 +1748,75 @@ class Game:
         # the 3 is not technically goal-to-go and is exactly as good a position to hold.
         if self.yardsToEndzone > TD_DRAIN_MAX_YARDS:
             return False
-        return self.down <= 2
+        if self.down > 2:
+            return False
+        # ⚠️ AND ONLY THE CLOCK IT CAN SPARE (fixed 2026-10-26). Draining is worth it only
+        # while every remaining down still fits behind the drained snap. Prod season 12
+        # week 1, MON 22-17 BUF: down 5, 2nd & goal at the 4 with 0:40 and no timeouts,
+        # Buffalo took a 37-second huddle, got one snap instead of three, and lost on it.
+        # Draining buys nothing unless it burns more than a hurry-up huddle would.
+        from constants import LAST_SNAP_HUDDLE_SECS
+        return self._tdDrainBudget() > LAST_SNAP_HUDDLE_SECS
+
+    def _tdDrainBudget(self) -> int:
+        """Seconds the offense can let run before this snap and still get every remaining
+        down off: this snap's live ball, then each later down's huddle (free when a timeout
+        stops the clock first, a running-clock hurry-up huddle otherwise), the live ball of
+        each down but the last, and the final snap. Priced for runs, which keep the clock
+        going; an incompletion stops it for free, so this is the cautious case."""
+        from constants import FINAL_SNAP_SECS, LAST_SNAP_HUDDLE_SECS, LAST_SNAP_LIVE_SECS
+        later = max(0, self._seriesSnapsLeft() - 1)
+        timeouts = (self.homeTimeoutsRemaining if self.offensiveTeam is self.homeTeam
+                    else self.awayTimeoutsRemaining)
+        runningHuddles = max(0, later - timeouts)
+        need = (LAST_SNAP_LIVE_SECS
+                + runningHuddles * (LAST_SNAP_HUDDLE_SECS + _deadBallSecs(self))
+                + max(0, later - 1) * LAST_SNAP_LIVE_SECS
+                + FINAL_SNAP_SECS)
+        return self._offenseEffectiveSecs() - need
+
+    def _isFgSecuredDrain(self) -> bool:
+        """True when an offense already in comfortable field-goal range, tied or within a
+        field goal at the end of the game or of a frame, should run the clock rather than
+        stop it, with 1:00 to `FG_SECURE_DRAIN_SECS` left (`_isFgDrainMode` owns the last
+        minute). When True the offense does not hurry, call clock-stopping timeouts, spike
+        or throw to the sideline, so it scores last instead of handing the opponent time.
+
+        ⚠️ A COACH CALL, DECIDED ONCE PER DRIVE (owner, 2026-10-19: "tied to coach clock
+        management"): a sharp clock manager reads it, a poor one keeps stopping the clock.
+        The read is cached on the drive so the offense does not flip between draining and
+        stopping the clock from one snap to the next. Off in chess clock (the budget, not
+        the game clock, is what runs out) and under the Drive Clock (its own clock forces
+        the pace). See constants FG_SECURE_*."""
+        from constants import FG_SECURE_DRAIN_SECS, FG_SECURE_MIN_PROB, FG_SECURE_READ_BASE
+        if getattr(self.format, 'key', '') == 'chess_clock' or self._driveClockActive():
+            return False
+        kind, secs = self._periodEnd()
+        if kind != 'game' or not (60 < secs <= FG_SECURE_DRAIN_SECS):
+            return False
+        margin = self._clockMargin()
+        if not (-self._fgValue() <= margin <= 0) or self._isGarbageTime(margin):
+            return False
+        kicker = self.offensiveTeam.rosterDict.get('k')
+        if kicker is None:
+            return False
+        if self.yardsToEndzone > kicker.maxFgDistance - self.gameRules.fgSnapDistance:
+            return False
+        try:
+            if self._estimateFgProbability() < FG_SECURE_MIN_PROB:
+                return False
+        except Exception:
+            return False
+        driveKey = (id(self.offensiveTeam), getattr(self, '_drivesBy', {}).get(id(self.offensiveTeam), 0),
+                    self.currentQuarter, getattr(self, '_frameIndex', 0))
+        cached = getattr(self, '_fgSecureRead', None)
+        if cached is not None and cached[0] == driveKey:
+            return cached[1]
+        coach = getattr(self.offensiveTeam, 'coach', None)
+        read = _random.random() < (FG_SECURE_READ_BASE
+                                   + (1.0 - FG_SECURE_READ_BASE) * self._coachClockIQ(coach))
+        self._fgSecureRead = (driveKey, read)
+        return read
 
     def _isFgDrainMode(self) -> bool:
         """True when the offense should drain clock to set up an end-of-game FG.
@@ -1987,6 +2073,7 @@ class Game:
                 'awayQ4': getattr(self, 'awayScoreQ4', 0),
                 'awayOT': getattr(self, 'awayScoreOT', 0),
                 'preGameHomeWinProb': round(getattr(self, 'preGameHomeWinProbability', 0.5), 3),
+                'preGameEloHomeWinProb': round(getattr(self, 'preGameEloHomeWinProbability', 0.5), 3),
                 # Disposition / mental stack snapshots — read by
                 # analyze_disposition.py. Each phase is the avg starter
                 # overallRating after that modifier ran (baseline is
@@ -2205,7 +2292,9 @@ class Game:
         # against a huddle's 18s) purely because it stops the clock; once it does not,
         # it is a forfeited down that buys nothing, so counting one would have the
         # estimator promise a play the offense can no longer reach.
-        spikesAvailable = (1 if self.down < self.gameRules.downsPerSeries - 1 else 0)
+        # Counted in SNAPS (`_seriesSnapsLeft`): a plays drive clock spends a snap on a
+        # spike the way the series spends a down.
+        spikesAvailable = (1 if self._seriesSnapsLeft() >= 3 else 0)
         if not self._deadBallStopsClock():
             spikesAvailable = 0
         # ⚠️ THE FIRST SNAP PAYS ITS PRE-SNAP DRAIN TOO, and for a long time it did not.
@@ -2321,6 +2410,40 @@ class Game:
         iqOffset = round(-NO_HUDDLE_IQ_SPREAD * (gameIQ - 0.5))
         jitter = batched_randint(-NO_HUDDLE_JITTER, NO_HUDDLE_JITTER)
         return max(NO_HUDDLE_PRESNAP_FLOOR, NO_HUDDLE_PRESNAP_SECS + iqOffset + jitter)
+
+    def _runSpendsTheHalf(self) -> bool:
+        """The end of the first half, with points still in reach, no timeout and too
+        little time for a run tackled in bounds to be followed by another snap: the run
+        ends the half. A pass can still get out of bounds or set up a kick; a run cannot.
+
+        This is the case `_lastSnapBeforeBreak` does not catch: the clock is STOPPED now
+        (an incompletion, a catch out of bounds), so it sees time for a snap, but a run
+        restarts the clock and the next snap then pays a full running-clock huddle.
+
+        "In reach" is this kicker's range or this QB's heave (`hailMaryReach`), whichever
+        is farther. The cost after the run is the running-clock snap `_lastSnapBeforeBreak`
+        charges: the run's live ball, the next huddle, administration and the final snap.
+
+        NFL 2019-23, last 20s of Q2: runs are 4% of plays from the opponent's 36-50 and
+        10% inside the 35; the sim ran 22% and 29% (with the half-ending heave, 8%)."""
+        from constants import (FINAL_SNAP_SECS, LAST_SNAP_HUDDLE_SECS,
+                               LAST_SNAP_LIVE_SECS)
+        kind, _ = self._periodEnd()
+        if kind != 'half' or not self._deadBallStopsClock():
+            return False
+        timeoutsLeft = (self.homeTimeoutsRemaining if self.offensiveTeam is self.homeTeam
+                        else self.awayTimeoutsRemaining)
+        if timeoutsLeft > 0:
+            return False
+        roster = self.offensiveTeam.rosterDict
+        kicker = roster.get('k')
+        fgReach = (kicker.maxFgDistance - self.gameRules.fgSnapDistance) if kicker else 0
+        if self.yardsToEndzone > max(fgReach, hailMaryReach(roster.get('qb'))):
+            return False
+        huddle = (self._noHuddlePreSnapSecs() if self._isNoHuddle()
+                  else LAST_SNAP_HUDDLE_SECS)
+        need = LAST_SNAP_LIVE_SECS + huddle + _deadBallSecs(self) + FINAL_SNAP_SECS
+        return self._offenseEffectiveSecs() < need
 
     def _lastSnapBeforeBreak(self) -> bool:
         """Is this the last snap the offense gets before the half or the game ends?
@@ -2481,6 +2604,23 @@ class Game:
             return False
         deficit = abs(scoreDiff)
         q = self.currentQuarter
+        # Frames: a lost cause is judged on the FRAME clock, and only in the final frame.
+        # Earlier, a frame the trailing side cannot catch is still worth points, because
+        # the total score breaks a frames tie (`FramesFormat.periodEnd` reads it as a
+        # 'half' ending), and a frame with time left is not lost.
+        if getattr(self.format, 'key', '') == 'frames' and q < 5:
+            kind, fsecs = self._periodEnd()
+            try:
+                isFinal = int(getattr(self, '_frameIndex', 0)) >= self.format._frames(self) - 1
+            except Exception:
+                isFinal = False
+            if not isFinal or kind == 'half':
+                return False
+            if fsecs > 300:
+                return deficit > 4 * self._oneScore()
+            if fsecs > 120:
+                return deficit > 3 * self._oneScore()
+            return deficit > 2 * self._maxPossession()
         if q <= 2:
             return False  # first half — plenty of time
         secs = self.gameClockSeconds
@@ -2527,6 +2667,10 @@ class Game:
         # throw in the playbook in exchange for nothing — and no-huddle fires 2.4x more
         # often there (it keys off `clockRunning`, which a running clock leaves true
         # almost permanently), so the pointless version is the common one.
+        # ⚠️ NEVER ON A DRIVE CLOCK'S LAST SNAP: the drive ends whatever happens, so there
+        # is no clock worth stopping (unless a first down saves it: free snaps).
+        if self._driveClockOnlyTdSaves():
+            return False
         if self._isNoHuddle() and self._deadBallStopsClock():
             return True
 
@@ -2601,12 +2745,18 @@ class Game:
         # is deliberately left ungated rather than carrying a guard that cannot fire.
         if not self._deadBallStopsClock():
             return False
-        if self.currentQuarter not in (2, 4):
+        # The end of Q2 or Q4, or of any frame (`_periodEnd`); in Frames, from the margin
+        # in the frame (or the total score in the final frame with the frames level).
+        _kind, _periodSecs = self._periodEnd()
+        if _kind not in ('half', 'game'):
             return False
+        _frameMargin = self._frameDecisionDiff()
+        if _frameMargin is not None:
+            scoreDiff = _frameMargin
         # A leading team late in Q4 wants the clock RUNNING — never stop it.
         # But in Q2 a leading team still stops the clock to score before the
         # half (the half ends regardless, so there's no lead to protect).
-        if self.currentQuarter == 4 and scoreDiff > 0:
+        if _kind == 'game' and scoreDiff > 0:
             return False
         if self._isGarbageTime(scoreDiff):
             return False
@@ -2614,11 +2764,11 @@ class Game:
         # we WANT the clock running so the FG ends the game with no time left.
         # Same for a go-ahead TD being held back: an out-of-bounds catch stops the clock,
         # which is exactly what the drain is trying to avoid.
-        if self._isFgDrainMode() or self._isTdDrainMode():
+        if self._isFgDrainMode() or self._isTdDrainMode() or self._isFgSecuredDrain():
             return False
 
         clockIQ = self._coachClockIQ(coach)
-        secs = self.gameClockSeconds
+        secs = _periodSecs
         isHome = (self.offensiveTeam == self.homeTeam)
         timeoutsLeft = self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining
         noTimeouts = (timeoutsLeft == 0)
@@ -2707,11 +2857,13 @@ class Game:
         timeoutsLeft = self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining
         if timeoutsLeft <= 0:
             return
-        scoreDiff = (self.homeScore - self.awayScore) if isHome else (self.awayScore - self.homeScore)
+        # From the frame margin in Frames; the end of any frame is a period ending.
+        scoreDiff = self._clockMargin()
         if self._isGarbageTime(scoreDiff):
             return
-        endOfHalf = self.currentQuarter == 2
-        endOfGameNeed = (self.currentQuarter == 4 or self.currentQuarter >= 5) and scoreDiff <= 0
+        _kind = self._periodEnd()[0]
+        endOfHalf = _kind == 'half'
+        endOfGameNeed = _kind in ('game', 'overtime') and scoreDiff <= 0
         # Chess clock: a budget that's GETTING low is a preserve-time situation in
         # ANY quarter — spend a timeout to save the huddle drain.
         # ⚠️ AT ANY SCORE, LEADING INCLUDED. A lockout is a turnover at the spot whatever
@@ -2737,7 +2889,15 @@ class Game:
         Q4/OT: triggers up to 5 min out with urgency scaling; under 2 min uses original high-urgency logic.
         Q2: triggers under 60 sec (moderate, end-of-half is less critical).
         """
-        if self.currentQuarter not in (2, 4) and self.currentQuarter < 5:
+        # The end of Q2/Q4/OT, or of any frame, on its own clock (`_periodEnd`). Gated on
+        # the quarter alone, a Frames defense could only ever call one at the end of
+        # frames 3 and 6.
+        _kind, secs = self._periodEnd(forDefense=True)
+        if _kind is None:
+            return
+        # Nothing left to stop. Prod game 4976: the Vanguards knelt out the last two
+        # seconds and the Sodas called a timeout at 0:00, after the game was over.
+        if secs <= 0:
             return
         if not self.clockRunning:
             return
@@ -2745,11 +2905,11 @@ class Game:
         # waste a timeout on the dead clock before a snap runs.
         if self._clockStoppedByWarning:
             return
-        secs = self.gameClockSeconds
-        # Determine if the defensive team is trailing
+        # Determine if the defensive team is trailing. In Frames, trailing in the FRAME
+        # (or on the total score in the final frame with the frames level): the raw total
+        # left a defense losing the frame reading itself as ahead.
         defIsHome = (self.defensiveTeam == self.homeTeam)
-        defScore = self.homeScore if defIsHome else self.awayScore
-        offScore = self.awayScore if defIsHome else self.homeScore
+        defMargin = self._clockMargin(forDefense=True)
         # Q4/OT: a trailing defense burns timeouts to get the ball back. A leading or
         # tied one normally wants the clock to run out — UNLESS the lead is about to
         # evaporate anyway.
@@ -2764,8 +2924,8 @@ class Game:
         #
         # Q2: any team stops the clock to get the ball back before the half, regardless of
         # score, so the exception is not needed there.
-        if (self.currentQuarter == 4 or self.currentQuarter >= 5) and defScore >= offScore:
-            if not self._leadIsAboutToEvaporate(defScore - offScore):
+        if _kind in ('game', 'overtime') and defMargin >= 0:
+            if not self._leadIsAboutToEvaporate(defMargin):
                 return
             # ⚠️ IN OVERTIME THERE MAY BE NO ANSWER TO BUY AT ANY CLOCK READING, which
             # the seconds floor below cannot express. Once the offense is past the first
@@ -2802,30 +2962,51 @@ class Game:
             # to be real.
             if secs < LEAD_ANSWER_MIN_SECONDS:
                 return
-        deficit = offScore - defScore
+        deficit = -defMargin
         # Don't waste timeouts in an unwinnable game
-        defScoreDiff = defScore - offScore  # negative when trailing
+        defScoreDiff = defMargin  # negative when trailing
         if self._isGarbageTime(defScoreDiff):
             return
         defTimeouts = self.homeTimeoutsRemaining if defIsHome else self.awayTimeoutsRemaining
         if defTimeouts <= 0:
             return
         # Time window: a defense burns timeouts to get the ball back, which only
-        # pays off close to the end. Inside 2:00 for a one-score game; extended
-        # to 3:00 only when down multiple scores (genuinely needs the clock).
-        # Calling them at 4-5 min in a tight game is the "no coach does that" case.
-        isEndGame = self.currentQuarter == 4 or self.currentQuarter >= 5
-        multiScore = deficit > self._maxPossession()
+        # pays off close to the end. A trailing defense starts at
+        # `DEF_TIMEOUT_TRAILING_WINDOW_SECS` (4:00) at any deficit; a leading or tied one
+        # (the lead-evaporating case above) inside 2:00.
+        # ⚠️ IT WAS 2:00 FOR ONE SCORE AND 3:00 FOR TWO (widened 2026-10-26). NFL 2019-23,
+        # Q4, trailing defense with a timeout after a running-clock snap: 41-60% between
+        # 2:30 and 4:00 down one score, 54-60% down two. Prod season 12 week 2, ARI @
+        # COL: Arizona, down 9 with three timeouts, never used one as Colorado ran from
+        # 2:26 to the final whistle.
+        from constants import DEF_TIMEOUT_TRAILING_WINDOW_SECS
+        isEndGame = _kind in ('game', 'overtime')
         if isEndGame:
-            threshold = 180 if multiScore else self.gameRules.timeoutClockThreshold
+            threshold = (DEF_TIMEOUT_TRAILING_WINDOW_SECS if deficit > 0
+                         else self.gameRules.timeoutClockThreshold)
         else:
             threshold = 60  # Q2 end-of-half
+            # ⚠️ ONLY WHEN A STOP IS LIKELY (fixed 2026-10-26). Before the half a timeout
+            # buys time for the defense's own possession, which only exists if the
+            # offense gives the ball back; stopping the clock on a drive that is moving
+            # hands the time to the offense. It fired on any down (prod season 12 week 1:
+            # 29 Q2 defensive timeouts, 18 on drives that ended in a score or FG try; the
+            # Sand Dollars used three while LVR moved from its own 32 to a field goal).
+            # NFL 2019-23, last 1:00 of Q2 after a running-clock snap: ~5% on 1st/2nd
+            # down, 17-26% on 3rd. So: the next snap is the final down, or the one before
+            # it with long yardage and no kick in reach.
+            downs = self.gameRules.downsPerSeries
+            kicker = self.offensiveTeam.rosterDict.get('k')
+            kickReach = (kicker.maxFgDistance - self.gameRules.fgSnapDistance) if kicker else 0
+            stopLikely = (self.down >= downs
+                          or (self.down == downs - 1 and self.yardsToFirstDown >= 7
+                              and self.yardsToEndzone > kickReach))
+            if not stopLikely:
+                return
         if secs > threshold:
             return
         # Don't waste a timeout right before the free two-minute-warning stop.
-        if (self.currentQuarter in (2, 4) and not self.twoMinuteWarningShown
-                and self.gameRules.timeoutClockThreshold < secs
-                <= self.gameRules.timeoutClockThreshold + 15):
+        if self._twoMinuteWarningPending(secs):
             return
         defCoach = getattr(self.defensiveTeam, 'coach', None)
         defGameIQ = self._coachClockIQ(defCoach)
@@ -2834,11 +3015,29 @@ class Game:
             # Inside 2:00 — high urgency to get the ball back
             toChance = (0.5 + 0.5 * defGameIQ) if isEndGame else (0.4 + 0.4 * defGameIQ)
         else:
-            # 2-3 min, multi-score only — urgency builds toward the 2-min mark
-            urgency = max(0.0, (180 - secs) / 60)
-            toChance = (0.25 + 0.45 * defGameIQ) * urgency
-        if _random.random() >= toChance:
+            # 2:00-4:00, trailing: flat across the window, as the NFL's is (see constants).
+            from constants import DEF_TIMEOUT_EARLY_BASE, DEF_TIMEOUT_EARLY_IQ
+            toChance = DEF_TIMEOUT_EARLY_BASE + DEF_TIMEOUT_EARLY_IQ * defGameIQ
+        # ⚠️ A DEFENSE THAT HAS STOPPED THE CLOCK ON THIS DRIVE KEEPS STOPPING IT (fixed
+        # 2026-10-20). The roll above runs once per snap and nothing asks again during the
+        # huddle, so a coach who called a timeout one snap could "forget" the next and let
+        # a whole clock-burning huddle run. Prod game 4759, final frame: the Beans, a point
+        # behind in the match, called a timeout at 1:26 and then sat on their last one at
+        # 1:20 while the Strangers drained 48 seconds. The coach's clock IQ still decides
+        # whether he reads the situation at all; once he has, the read holds for the drive
+        # (the same once-per-drive shape as `_isFgSecuredDrain`). Every gate above still
+        # applies on every snap.
+        driveKey = (id(self.offensiveTeam),
+                    getattr(self, '_drivesBy', {}).get(id(self.offensiveTeam), 0),
+                    self.currentQuarter, getattr(self, '_frameIndex', 0))
+        # The commitment holds inside 2:00 only. Between 2:00 and 4:00 each snap is its own
+        # call (the NFL rate there is flat at ~50% a snap); holding the read from 3:50 spent
+        # all three timeouts on consecutive snaps and left none for the last two minutes.
+        committed = (getattr(self, '_defTimeoutDrive', None) == driveKey
+                     and secs <= self.gameRules.timeoutClockThreshold)
+        if not committed and _random.random() >= toChance:
             return
+        self._defTimeoutDrive = driveKey
         # Call timeout
         if defIsHome:
             self.homeTimeoutsRemaining = max(0, self.homeTimeoutsRemaining - 1)
@@ -3109,10 +3308,35 @@ class Game:
         self.driveClockExpiredThisPlay = False
 
     def _driveClockRefillOnFirstDown(self) -> None:
-        """A first down refills the drive clock ONLY in 'series' reset mode; in
-        'possession' mode it keeps draining across the whole drive."""
+        """A first down refills the drive clock in 'series' reset mode; in 'possession'
+        mode it keeps draining across the whole drive, except that a plays clock does
+        not count the snap that gained it (`_refundDriveClockSnap`)."""
         if self._driveClockActive() and getattr(self.gameRules, 'driveClockReset', 'possession') == 'series':
             self._resetDriveClock()
+        else:
+            self._refundDriveClockSnap()
+
+    def _driveClockFreeSnaps(self) -> bool:
+        """A PLAYS drive clock does not count a snap that gains a first down or makes a
+        sideline goal (`DRIVE_CLOCK_FREE_SNAPS`, owner 2026-10-23). Under "8 plays, whole
+        drive" 75% of scores were field goals: a drive chipped away at ~6 yards a snap and
+        ran out around the opponent's 25. With these snaps free a drive ends on the clock
+        only when it stalls, so the clock punishes going nowhere rather than going slowly.
+        Not the seconds unit, whose clock is game time."""
+        from constants import DRIVE_CLOCK_FREE_SNAPS
+        return (DRIVE_CLOCK_FREE_SNAPS and self._driveClockActive()
+                and getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays')
+
+    def _refundDriveClockSnap(self) -> None:
+        """Give back the snap just ticked off a plays drive clock, when that snap is free
+        (`_driveClockFreeSnaps`). Runs after the tick, so it never lifts the clock past
+        its limit, and it revives a clock the snap had emptied: converting on the last
+        play keeps the drive alive."""
+        if not self._driveClockFreeSnaps():
+            return
+        limit = float(getattr(self.gameRules, 'driveClockLimit', 8))
+        self.driveClockRemaining = min(limit, self.driveClockRemaining + 1)
+        self.driveClockExpiredThisPlay = False
 
     def _tickDriveClockPlays(self) -> None:
         """Decrement the drive clock by one snap — only in the 'plays' unit
@@ -3127,6 +3351,17 @@ class Game:
         """True when an ENABLED drive clock has run out for the current possession."""
         return self._driveClockActive() and self.driveClockRemaining <= 0
 
+    def _driveClockLastSnap(self) -> bool:
+        """Roughly one snap left on the Drive Clock: the window in which the offense takes
+        the points, punts, or heaves it (`DRIVE_CLOCK_TAKE_POINTS_FRAC` of a seconds
+        limit, the final play of a plays limit)."""
+        if not self._driveClockActive():
+            return False
+        from constants import DRIVE_CLOCK_TAKE_POINTS_FRAC
+        if getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays':
+            return self.driveClockRemaining <= 1
+        return self.driveClockRemaining <= DRIVE_CLOCK_TAKE_POINTS_FRAC * self._driveClockLimitSecs()
+
     def _driveClockLow(self) -> bool:
         """True when the drive clock is low enough that the offense should hurry —
         the last ~15s (seconds unit) or the last snap (plays unit). Drives the
@@ -3138,6 +3373,50 @@ class Game:
         if unit == 'plays':
             return self.driveClockRemaining <= 1
         return self.driveClockRemaining <= DRIVE_CLOCK_LOW_FRAC * self._driveClockLimitSecs()
+
+    def _driveClockFinalSnap(self) -> bool:
+        """This snap is the drive's last, whatever the down: a PLAYS drive clock with one
+        snap left under 'possession' reset. Nothing after it can save the drive (a first
+        down refills nothing), so it is a final down whose only conversion is the goal
+        line: kick, punt, or go for the touchdown, decided as 4th & goal from the spot.
+
+        ⚠️ PLAYS UNIT ONLY. The count is exact there; a seconds clock only estimates its
+        last snap (`_driveClockLastSnap`), and treating an estimate as a final down would
+        give up a snap that might still fit. 'series' reset is excluded because a first
+        down refills the clock, so the real yards to go still matter."""
+        return (self._driveClockActive()
+                and getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays'
+                and getattr(self.gameRules, 'driveClockReset', 'possession') == 'possession'
+                and self.driveClockRemaining <= 1)
+
+    def _driveClockOnlyTdSaves(self) -> bool:
+        """A drive clock's last snap on which only a touchdown counts: nothing short of the
+        end zone saves the drive. False when the snap that gains a first down is free
+        (`_driveClockFreeSnaps`): the last snap is then a real final down to the marker."""
+        return self._driveClockFinalSnap() and not self._driveClockFreeSnaps()
+
+    def _isFinalDown(self) -> bool:
+        """The last snap of the series: the rule's final down, or a drive clock's last
+        snap (`_driveClockFinalSnap`)."""
+        return self.down == self.gameRules.downsPerSeries or self._driveClockFinalSnap()
+
+    def _seriesSnapsLeft(self) -> int:
+        """Snaps this series still has, counting this one: the downs left, or a plays
+        drive clock's snaps when that runs out first. Equal to the downs left off the
+        drive clock, so `<= 1` is the final down and `<= 2` the one before it."""
+        left = self.gameRules.downsPerSeries - self.down + 1
+        if (self._driveClockActive()
+                and getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays'):
+            left = min(left, max(1, int(self.driveClockRemaining)))
+        return left
+
+    def _decisionYardsToGo(self) -> int:
+        """Yards the play CALL has to cover: the first-down marker, or the goal line on a
+        drive clock's last snap, where reaching the marker buys nothing. Decisions only:
+        play resolution keeps reading `yardsToFirstDown`."""
+        if self._driveClockOnlyTdSaves():
+            return self.yardsToEndzone
+        return self.yardsToFirstDown
 
     def _chessClockOffenseSecs(self):
         """The offense's remaining chess-clock budget (seconds), or None when not in chess
@@ -3205,12 +3484,7 @@ class Game:
         if getattr(fmt, 'key', '') != 'frames' or self.currentQuarter >= 5:
             return None
         try:
-            n = fmt._frames(self)
-            frameLen = fmt._regSeconds(self) / n if n else 0
-            if not frameLen:
-                return None
-            elapsed = fmt._elapsed(self)
-            return max(0, int(round(frameLen - (elapsed % frameLen))))
+            return fmt.secsToFrameEnd(self)
         except Exception:
             return None
 
@@ -3244,6 +3518,18 @@ class Game:
         # frames left to bank, and a decided match ends early (checkEarlyEnd).
         if int(getattr(self, '_frameIndex', 0)) < n - 1:
             return frameDiff
+        # ⚠️ THE FINAL FRAME READS THE MATCH STANDING, NOT THE FRAME'S CURRENT LEAN (fixed
+        # 2026-10-19). The projection below assumes the frame ends as it stands, so a tied
+        # frame read as "tied" even when a tie loses the match and winning it only levels the
+        # frames for a total the offense trails. Prod game 4722: Tuesdays a frame behind,
+        # frame tied 7-7, down 26-19 on total with 3:12 left, played at a normal pace and
+        # kicked a 56-yard field goal that won the frame and lost the match; they needed 8.
+        # `_framesMatchMargin` is the distance to where the match result flips (0 = headed
+        # to overtime), the same reading the try decision uses. The projection is kept only
+        # for the rare state no score can change.
+        _match = self._framesMatchMargin(self.offensiveTeam)
+        if _match is not None:
+            return _match
         # Project the frames-won with the current frame's lean (mirrors awardFrames).
         fh = float(getattr(self, '_framesWonHome', 0.0))
         fa = float(getattr(self, '_framesWonAway', 0.0))
@@ -3463,11 +3749,111 @@ class Game:
             return (self.homeScore > self.awayScore) if isHome else (self.awayScore > self.homeScore)
         return False   # dead level — not leading, so don't drain the match out
 
+    def _frameTieIsShort(self) -> bool:
+        """Frames: True when TYING the current frame is worth less to the offense than
+        winning it, so a tied offense on the frame's last snap still has something to play
+        for. Always before the final frame (a won frame is a full point, a tie half of one,
+        and the next frame restarts at the 20, so field position at the buzzer is worth
+        nothing). In the final frame only when the offense is behind on frames won: a tie
+        then loses the match, while ahead it wins it, and with the frames level the total
+        already decides (`_frameDecisionDiff` hands that margin to every decision, and a
+        dead-level total goes to overtime as in a standard game). False off frames / OT."""
+        if getattr(self.format, 'key', '') != 'frames' or self.currentQuarter >= 5:
+            return False
+        try:
+            n = self.format._frames(self)
+        except Exception:
+            return False
+        # The final frame's margin is already the match standing (`_frameDecisionDiff` ->
+        # `_framesMatchMargin`), where 0 means overtime, as in a standard game.
+        return int(getattr(self, '_frameIndex', 0)) < n - 1
+
     def _frameEndSoon(self, threshold: int = 120) -> bool:
         """True when the current frame is winding down (frames only) — teams should manage
         the clock like the end of a game (hurry if behind in the frame, drain if ahead)."""
         fs = self._frameSecsRemaining()
         return fs is not None and fs <= threshold
+
+    def _periodEnd(self, forDefense: bool = False):
+        """(kind, secs) of the deadline the end-of-period clock decisions manage toward:
+        'half', 'game', 'overtime' or None, and the time left to it, for the offense (or
+        the defense). The format decides (GameFormat.periodEnd): standard reads the
+        quarter and the game clock, Frames reads the FRAME, so every frame ending is
+        managed and not just frames 3 and 6. Decisions ask this instead of testing
+        `currentQuarter in (2, 4)`."""
+        return self.format.periodEnd(self, forDefense)
+
+    def _clockMargin(self, forDefense: bool = False) -> int:
+        """The margin the clock decisions reason from, from the offense's side (or the
+        defense's). Standard: the score. Frames: what it takes to win the FRAME, or the
+        total score in the final frame when the frames would finish level
+        (`_frameDecisionDiff`)."""
+        margin = self._frameDecisionDiff()
+        if margin is None:
+            isHome = self.offensiveTeam is self.homeTeam
+            margin = ((self.homeScore - self.awayScore) if isHome
+                      else (self.awayScore - self.homeScore))
+        return -margin if forDefense else margin
+
+    def _twoMinuteWarningPending(self, secs: int) -> bool:
+        """A free two-minute-warning stoppage is still to come, just above 2:00, so a
+        timeout now would be wasted. Never in a format without the warning (Frames)."""
+        return (self.format.usesQuarterBreaks()
+                and self.currentQuarter in (2, 4) and not self.twoMinuteWarningShown
+                and self.gameRules.timeoutClockThreshold < secs
+                <= self.gameRules.timeoutClockThreshold + 15)
+
+    def _fgComfortYards(self, kicker) -> int:
+        """The farthest spot (yards to the end zone) from which this kicker makes it at
+        least `FOURTH_KICK_MID` of the time: where a drive playing for the kick is done."""
+        from constants import FOURTH_KICK_MID
+        if kicker is None:
+            return 0
+        maxYte = max(0, int(kicker.maxFgDistance - self.gameRules.fgSnapDistance))
+        for yte in range(maxYte, -1, -1):
+            if self.fgMakeProbability(kicker, yte + self.gameRules.fgSnapDistance) >= FOURTH_KICK_MID:
+                return yte
+        return 0
+
+    def _offensiveTimeoutNeeded(self, secs: int, timeoutsLeft: int, margin: float,
+                                periodKind) -> bool:
+        """Has the clock become the constraint on this drive, so a timeout now is worth it?
+
+        A timeout saves one running-clock huddle, and it saves the same seconds now as
+        later, so there is no reason to spend it early: an offense that calls one with
+        1:30 left at the opponent's 23 has the same time to score as one that saves it for
+        the last 30 seconds, and less flexibility. Two cases make it worth spending now:
+
+          * USE OR LOSE: the offense holds at least as many timeouts as running-clock
+            snaps still fit before the period ends, so every one it keeps is one it will
+            never use.
+          * SHORT: the snaps the drive still needs no longer fit, counting the timeouts
+            still held as free stops later. The drive plays for the kick when a field goal
+            does the job (any score at the half; tied or within a kick at the end), so it
+            is done at this kicker's comfortable range plus the kick; otherwise it is done
+            at the end zone.
+
+        Priced at the drill's measured pace: about half its snaps stop the clock on their
+        own and a running-clock pre-snap averages 8 seconds. See constants TWO_MINUTE_*."""
+        from constants import (FINAL_SNAP_SECS, LAST_SNAP_LIVE_SECS, TWO_MINUTE_YARDS_PER_SNAP,
+                               TWO_MINUTE_CLOCK_STOP_SHARE, TWO_MINUTE_PRESNAP_SECS)
+        stopShare = TWO_MINUTE_CLOCK_STOP_SHARE
+        huddle = TWO_MINUTE_PRESNAP_SECS + _deadBallSecs(self)   # paid only on a running clock
+        avgSnap = LAST_SNAP_LIVE_SECS + (1.0 - stopShare) * huddle
+        runningSnapsLeft = (1.0 - stopShare) * secs / avgSnap
+        if timeoutsLeft >= runningSnapsLeft:
+            return True
+        kicker = self.offensiveTeam.rosterDict.get('k')
+        fgDoesIt = periodKind == 'half' or (-self._fgValue() <= margin <= 0)
+        if fgDoesIt and kicker is not None:
+            yards = max(0, self.yardsToEndzone - self._fgComfortYards(kicker))
+            snaps = math.ceil(yards / TWO_MINUTE_YARDS_PER_SNAP) + 1   # + the kick
+        else:
+            snaps = max(1, math.ceil(self.yardsToEndzone / TWO_MINUTE_YARDS_PER_SNAP))
+        # About half the snaps stop the clock themselves; each timeout held covers one more.
+        runningHuddles = max(0.0, (1.0 - stopShare) * snaps - timeoutsLeft)
+        need = (snaps - 1) * LAST_SNAP_LIVE_SECS + runningHuddles * huddle + FINAL_SNAP_SECS
+        return secs < need
 
     def _offenseEffectiveSecs(self) -> int:
         """Seconds of urgency the offense faces — how soon it MUST score. Standard: the
@@ -3485,11 +3871,18 @@ class Game:
         return secs
 
     def _estimateConversionProb(self, scoringTeam, distance) -> float:
-        """Rough likelihood a run/pass converts from `distance` yards out — used
-        ONLY by the ladder decision to weigh rungs (the actual try is a real play,
-        so 'harder from further' truly emerges there). Falls with distance."""
-        p = 0.70 - max(0, distance - 2) * 0.028   # ~0.70 at 2 yd, ~0.34 at 15 yd
-        return max(0.05, min(0.92, p))            # tuned to the end-zone-targeting play calls
+        """How likely a try from `distance` yards converts, as the coaches read it: the
+        engine's own measured rate (`CONVERSION_MAKE_BY_DISTANCE`), interpolated between
+        whole yards and held at the ends. Used by every conversion decision; the try itself
+        is a real play."""
+        from constants import CONVERSION_MAKE_BY_DISTANCE as table
+        lo, hi = min(table), max(table)
+        d = max(float(lo), min(float(hi), float(distance)))
+        below = int(math.floor(d))
+        if below >= hi:
+            return table[hi]
+        frac = d - below
+        return table[below] + (table[below + 1] - table[below]) * frac
 
     def _conversionDesire(self, deficit: float, points: float, xp: float, one: float) -> float:
         """How much the trailing team wants a go-try worth `points` over the safe kick, as a
@@ -3655,8 +4048,89 @@ class Game:
         self.play.insights['_otWeights'] = weights
         self._executeWeightedPlay(weights, targetSideline=targetSideline)
 
+    def _puntNeverComesBack(self) -> bool:
+        """A punt would hand a leader the ball with no time left for the punting team
+        to get it back: trailing at the end of the game (Q4, or the final frame) with no
+        more on the clock than the receiver can kneel away on a fresh series. Field position is then worth nothing, so the snap has to be a
+        shot at points.
+
+        Prod game 4892, final frame: Jetskis down 7 on the match, last drive-clock snap
+        on their own 48 with 0:22 left and no timeouts. They punted and the Pinecones
+        knelt it out. The kneel arithmetic is `_kneelOutDetail`'s: a kneel against a
+        timeout drains ~4s, a free one `kneelDrainSeconds`."""
+        kind, secs = self._periodEnd()
+        if kind != 'game' or self._clockMargin() >= 0:
+            return False
+        # Frames: only the FINAL frame. An earlier frame's ending is not the end of the
+        # match, and the points a short field concedes there still count in the total
+        # that breaks a frames tie.
+        if self._frameScoreDiff() is not None:
+            try:
+                if int(getattr(self, '_frameIndex', 0)) < self.format._frames(self) - 1:
+                    return False
+            except Exception:
+                return False
+        kneels = self.gameRules.downsPerSeries
+        if (self._driveClockActive()
+                and getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays'):
+            kneels = min(kneels, int(self.gameRules.driveClockLimit))
+        ourTimeouts = (self.homeTimeoutsRemaining if self.offensiveTeam is self.homeTeam
+                       else self.awayTimeoutsRemaining)
+        stopped = min(ourTimeouts, kneels)
+        drainable = stopped * 4 + (kneels - stopped) * self.gameRules.kneelDrainSeconds
+        return secs <= drainable
+
+    def _driveClockPuntCall(self, scoreDiff: int, gameIQ: float) -> bool:
+        """On the Drive Clock's last snap, punt from the offense's own half rather than
+        snap into a turnover on downs at its own spot, which hands the defense a short
+        field. Sets the punt and returns True when it fires. The caller has already
+        established that this is the drive clock's last snap.
+
+        ⚠️ IT MUST ALSO RUN ON THE FINAL DOWN. It used to be early downs only ("4th is
+        the fourth-down caller's job"), but the drive-clock Hail Mary in `playCaller`
+        runs BEFORE the fourth-down caller and fired whenever the offense was tied or
+        trailing, in any quarter, from 30+ yards out, so a 4th-down punt never got a
+        look. Measured over 20 games at 70s/series: 18 of 26 expiries were in the
+        offense's own half and 15 of those were 4th-down heaves (4th & 6 from its own 26
+        in the first quarter). The Hail Mary is now barred from this territory too.
+
+        Under 'series' reset a first down refills the clock, so a short-yardage snap is
+        worth running for the conversion (`DRIVE_CLOCK_PUNT_MIN_TOGO`), and on a final
+        down `_fourthDownCaller`'s own go/punt model already weighs that. Under
+        'possession' a conversion cannot save the drive, so yardage does not matter.
+        """
+        from constants import (DRIVE_CLOCK_PUNT_MIN_YTE, DRIVE_CLOCK_PUNT_MIN_TOGO,
+                               DRIVE_CLOCK_PUNT_BASE, DRIVE_CLOCK_PUNT_IQ_SPAN)
+        if self.yardsToEndzone < DRIVE_CLOCK_PUNT_MIN_YTE:
+            return False
+        series = (getattr(self.gameRules, 'driveClockReset', 'possession') == 'series'
+                  or self._driveClockFreeSnaps())
+        if series and self.yardsToFirstDown < DRIVE_CLOCK_PUNT_MIN_TOGO:
+            return False
+        kicker = self.offensiveTeam.rosterDict.get('k')
+        if (self._awakenedReadyFor(kicker, 'kick')
+                and self.yardsToEndzone <= self._chargedKickerMaxFg(kicker)):
+            return False   # a charged kicker takes the points instead
+        if (self.format.suppressPunt(self) or self._isFgDrainMode()
+                or self._isGarbageTime(scoreDiff)):
+            return False
+        if self._puntNeverComesBack():
+            return False
+        if _random.random() >= DRIVE_CLOCK_PUNT_BASE + DRIVE_CLOCK_PUNT_IQ_SPAN * gameIQ:
+            return False   # a poor staff can still give it up
+        self.play.insights['clockMgmt'] = {
+            'decision': 'punt',
+            'reason': 'Drive clock expiring in own territory, punt to flip field position',
+            'clockRemaining': self.gameClockSeconds,
+        }
+        self.play.playType = PlayType.Punt
+        return True
+
     def _fourthDownCaller(self, scoreDiff: int, coach, isHome: bool):
         """Handle 4th down play calling."""
+        # Yards this down has to cover: the marker, or the goal line on a drive clock's
+        # last snap (`_decisionYardsToGo`), where a first down buys nothing.
+        ytg = self._decisionYardsToGo()
         # Frames: each frame is a mini-game you're trying to WIN, so every score-relative
         # decision here (FG-vs-go, sideline targeting, desperation) reasons off the CURRENT
         # FRAME's margin, not the running total. Total points only break a frames tie, so
@@ -3668,6 +4142,10 @@ class Game:
         _frameDiff = self._frameDecisionDiff()
         if _frameDiff is not None:
             scoreDiff = _frameDiff
+        # The period ending the late-game branches below manage toward: the end of Q2/Q4/
+        # OT, or of any frame, on its own clock (`_periodEnd`). They were gated on the
+        # quarter, so in Frames they only ever ran at the end of frames 3 and 6.
+        _periodKind, _periodSecs = self._periodEnd()
         # ⚠️ KNEEL IT OUT IF THAT ENDS THE GAME — checked before every scoring option
         # below, because none of them can beat a decided result. Leading in Q4/OT with
         # enough clock-drain in hand, the offense simply runs it to 0:00: a field goal can
@@ -3697,6 +4175,15 @@ class Game:
         if self._dartsDriveIsDead():
             self.play.insights['dartsDeadDrive'] = True
             self.play.playType = PlayType.Punt
+            return PlayType.Punt
+        # Drive Clock last snap under 'possession' reset: a conversion cannot save the
+        # drive, so from the offense's own half the only useful snap is a punt. Under
+        # 'series', or a plays clock whose first-down snap is free, the model below
+        # decides (a short conversion saves the drive).
+        if (getattr(self.gameRules, 'driveClockReset', 'possession') != 'series'
+                and not self._driveClockFreeSnaps()
+                and self._driveClockLastSnap()
+                and self._driveClockPuntCall(scoreDiff, self._coachClockIQ(coach))):
             return PlayType.Punt
         # Set sideline targeting for any pass plays called in this method
         self.play.targetSideline = self._shouldTargetSideline(scoreDiff, coach)
@@ -3733,7 +4220,7 @@ class Game:
         # scoring chance in a no-clock format (innings: the last try of the final at-bat — the
         # game clock/lockout signals don't exist there). Down more than a FG (of the FRAME, in
         # frames) in any of those → a futile 3, so go for the TD.
-        lateHopeless = ((self.currentQuarter >= 4 and self.gameClockSeconds <= 300)
+        lateHopeless = ((_periodKind in ('game', 'overtime') and _periodSecs <= 300)
                         or self._defenseLockedOut() or self._chessClockLow(120)
                         or self._frameEndSoon()
                         or self.format.isLastScoringChance(self, self.offensiveTeam))
@@ -3777,8 +4264,8 @@ class Game:
         # offense should go for it / dink a hoop instead of busting the kick.
         if not self.format.allowFieldGoal(self, self.gameRules.fieldGoalPoints):
             inFieldGoalRange = False
-        leadingLate = (scoreDiff > 0 and self.currentQuarter >= 4
-                       and self.gameClockSeconds <= 120)
+        leadingLate = (scoreDiff > 0 and _periodKind in ('game', 'overtime')
+                       and _periodSecs <= 120)
 
         # chess_clock: when the DEFENSE is locked out, never punt — a failed 4th down
         # just returns the ball to us at our own 20 (the possession gate), so a punt
@@ -3787,11 +4274,11 @@ class Game:
         if self.format.suppressPunt(self):
             if inFieldGoalRange and fgHelps:
                 self.play.playType = PlayType.FieldGoal
-            elif self.yardsToFirstDown <= 3:
+            elif ytg <= 3:
                 self.play.runPlay()
             else:
                 self.play.passPlay(self._selectPassPlay(
-                    'medium' if self.yardsToFirstDown <= 12 else 'long'))
+                    'medium' if ytg <= 12 else 'long'))
             return
 
         # ── THE NORMAL-GAME 4TH DOWN: GO, KICK OR PUNT, ON ONE MODEL ──
@@ -3817,7 +4304,7 @@ class Game:
                 'yardsToEndzone': self.yardsToEndzone,
                 'coachAggr': coach.aggressiveness if coach else None,
             }
-            if (chargedInRange and fgHelps and self.yardsToFirstDown > 2
+            if (chargedInRange and fgHelps and ytg > 2
                     and self.yardsToEndzone > 8):
                 # A charged awakened kicker takes the free three (unchanged rule).
                 self.play.insights['fourthDown']['decision'] = 'chargedKick'
@@ -3852,6 +4339,19 @@ class Game:
                 self.play.playType = PlayType.Punt
             return
 
+        # ⚠️ A DRIVE CLOCK'S LAST SNAP INSIDE THE 5, IN THE BRANCH TREE BELOW (every format
+        # but standard: Frames on prod). The tree reads the yards to go as the goal line
+        # here (`_decisionYardsToGo`), and from the 3-5 that sends it to the field goal,
+        # since its go-for-it inside range is gated on 2 yards or fewer. On a real 4th & 3
+        # that is right; on a last snap at the 3 a touchdown (about half the time) is worth
+        # more than three. Measured over 40 Frames games: last snaps inside the 5 kicked 15
+        # of 18 times, against 1 of 28 before the last snap became a final down, when the
+        # early-down path simply ran a play. A leader late in range still takes the points.
+        if self._driveClockFinalSnap() and self.yardsToEndzone <= 5:
+            if not (inFieldGoalRange and leadingLate):
+                self._executeWeightedPlay(self._computePlayWeights(scoreDiff, coach))
+                return
+
         # Deep own territory: default punt, but override if trailing late in Q4
         # (or Q2 end-of-half past midfield)
         if self.yardsToSafety <= 35:
@@ -3863,16 +4363,16 @@ class Game:
                 self.play.playType = PlayType.FieldGoal
                 return
             isLateGameDesperation = (
-                (self.currentQuarter == 4 and scoreDiff < 0 and self.gameClockSeconds < 150)
-                or (self.currentQuarter == 2 and scoreDiff <= 0
-                    and self.gameClockSeconds < 60 and self.yardsToSafety > 50)
+                (_periodKind == 'game' and scoreDiff < 0 and _periodSecs < 150)
+                or (_periodKind == 'half' and scoreDiff <= 0
+                    and _periodSecs < 60 and self.yardsToSafety > 50)
             )
             if not isLateGameDesperation:
                 self.play.playType = PlayType.Punt
                 return
             # Under 2 minutes trailing in Q4: NEVER punt — there's no realistic way
             # to get the ball back and still score, so go for it regardless of coach.
-            if not (self.currentQuarter == 4 and scoreDiff < 0 and self.gameClockSeconds < 120):
+            if not (_periodKind == 'game' and scoreDiff < 0 and _periodSecs < 120):
                 gameIQ = self._coachClockIQ(coach)
                 # Only a genuinely poor clock-manager concedes with a punt here; an
                 # average-or-better coach goes for it. (The old gate let an average
@@ -3900,9 +4400,15 @@ class Game:
         # makeable FG) instead of giving the ball up. Aggressive coaches
         # pull the trigger earlier; even the most conservative coach
         # stops punting once the clock dips under 15s.
-        if self.currentQuarter == 2 and self.yardsToSafety > 35:
+        # (Frames: a frame out of reach either way ends like a half — `_periodEnd`.)
+        # ⚠️ FRAMES: A TIED FRAME'S LAST SNAPS ARE THE SAME CASE (fixed 2026-10-19). The next
+        # frame restarts at the 20 with the ball alternating, so a punt at the buzzer buys
+        # no field position, and a tie is worth half of a win (`_frameTieIsShort`). Prod
+        # season 11 week 1 had tied teams punting with 0:02, 0:07 and 0:14 left.
+        _tiedFrameEnd = (_periodKind == 'game' and scoreDiff == 0 and self._frameTieIsShort())
+        if (_periodKind == 'half' or _tiedFrameEnd) and self.yardsToSafety > 35:
             shotTimeThreshold = max(15, round(25 + aggrNorm * 10))
-            if self.gameClockSeconds <= shotTimeThreshold:
+            if _periodSecs <= shotTimeThreshold:
                 if inFieldGoalRange:
                     self.play.playType = PlayType.FieldGoal
                     return
@@ -3921,8 +4427,18 @@ class Game:
         # range — but only when fgHelps (computed above) and not protecting a late
         # lead; short-yardage / goal-line defer to the go-for-it logic.
         if (chargedInRange and fgHelps and not leadingLate
-                and self.yardsToFirstDown > 2 and self.yardsToEndzone > 8):
+                and ytg > 2 and self.yardsToEndzone > 8):
             self.play.playType = PlayType.FieldGoal
+            return
+        # ⚠️ EXCEPT ON A DRIVE CLOCK'S LAST SNAP FROM 30+ OUT, where going for it is a heave
+        # (`_finalSnapIsAHeave`): a team not behind punts. Prod game 5002: the Normals, up
+        # 5 with 3:17 left, threw a Hail Mary from the Caddies' 38 instead of pinning them.
+        # A team behind keeps the heave; a tied one too when a tie is short of a win.
+        if (self._finalSnapIsAHeave() and not inFieldGoalRange
+                and (scoreDiff > 0 or (scoreDiff == 0 and not self._frameTieIsShort()))
+                and not self.format.suppressPunt(self)):
+            self.play.insights['fourthDown']['decision'] = 'punt'
+            self.play.playType = PlayType.Punt
             return
         if self.yardsToEndzone <= 40 and not leadingLate:
             goForIt = not inFieldGoalRange  # no makeable FG → going for it is the only non-punt option
@@ -3931,22 +4447,22 @@ class Game:
             # TD to win loses the game. Go for the first down / TD instead.
             if not fgHelps:
                 goForIt = True
-            if inFieldGoalRange and self.yardsToFirstDown <= 2:
+            if inFieldGoalRange and ytg <= 2:
                 # 4th-and-short can still favor going for the first down / TD.
                 if batched_randint(1, 10) <= goForItThreshold:
                     goForIt = True
             if goForIt:
-                if self.yardsToFirstDown <= 3:
+                if ytg <= 3:
                     self.play.runPlay()
                 else:
                     self.play.passPlay(self._selectPassPlay(
-                        'medium' if self.yardsToFirstDown <= 12 else 'long'))
+                        'medium' if ytg <= 12 else 'long'))
             else:
                 self.play.playType = PlayType.FieldGoal
             return
 
         if scoreDiff > 0:
-            if self.currentQuarter == 4 and self.gameClockSeconds < 300:
+            if _periodKind == 'game' and _periodSecs < 300:
                 # Leading with little time: burn clock, don't risk a FG miss.
                 # NEVER kneel on 4th down — a kneel there is a turnover on downs, so
                 # a team should run an ACTUAL play (or kick / punt) instead. Running
@@ -3957,7 +4473,7 @@ class Game:
                 if inFieldGoalRange and self.yardsToEndzone <= 40:
                     self.play.playType = PlayType.FieldGoal
                     return
-                if self.yardsToFirstDown <= 1 and self.yardsToSafety > 50:
+                if ytg <= 1 and self.yardsToSafety > 50:
                     x = batched_randint(1, 10)
                     if x <= goForItThreshold:
                         self.play.runPlay()
@@ -3969,17 +4485,17 @@ class Game:
                 self.play.playType = PlayType.FieldGoal
                 return
             # Deep in opponent territory: go for it on short yardage instead of punting
-            if self.yardsToEndzone <= 40 and self.yardsToFirstDown <= 3:
+            if self.yardsToEndzone <= 40 and ytg <= 3:
                 # Inside 40: almost always go for it on 4th and short
                 threshold = max(1, min(9, round(6 + aggrNorm * 3)))
                 x = batched_randint(1, 10)
                 if x <= threshold:
-                    if self.yardsToFirstDown <= 1:
+                    if ytg <= 1:
                         self.play.runPlay()
                     else:
                         self.play.passPlay(self._selectPassPlay('short'))
                     return
-            elif self.yardsToFirstDown <= 1 and self.yardsToSafety > 45:
+            elif ytg <= 1 and self.yardsToSafety > 45:
                 x = batched_randint(1, 10)
                 if x <= max(1, min(9, round(3 + aggrNorm * 3))):
                     self.play.runPlay()
@@ -3990,7 +4506,7 @@ class Game:
         elif scoreDiff < 0 and inFieldGoalRange:
             deficit = abs(scoreDiff)
             aggrNorm = (coach.aggressiveness - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE if coach else 0.0
-            if self.currentQuarter == 4 and self.gameClockSeconds < self.gameRules.timeoutClockThreshold:
+            if _periodKind == 'game' and _periodSecs < self.gameRules.timeoutClockThreshold:
                 gameIQ = self._coachClockIQ(coach)
                 if deficit <= self._fgValue():
                     # FG ties or wins — chip shots are automatic, longer FGs nearly so
@@ -4002,7 +4518,7 @@ class Game:
                         self.play.playType = PlayType.FieldGoal
                         return
                     # Bad coach blunder: goes for TD instead of makeable FG
-                    if self.yardsToFirstDown <= 5:
+                    if ytg <= 5:
                         self.play.passPlay(self._selectPassPlay('short'))
                     else:
                         self.play.passPlay(self._selectPassPlay('medium'))
@@ -4011,7 +4527,7 @@ class Game:
                     # Down 4-8: FG doesn't tie — need a TD eventually
                     # With more time, bad coaches may still settle for FG to "stay close"
                     # As time dwindles, FG becomes pointless — below 45 sec, no one kicks
-                    secs = self.gameClockSeconds
+                    secs = _periodSecs
                     if secs >= 45:
                         timeFactor = (secs - 45) / (self.gameRules.timeoutClockThreshold - 45)
                         # Bad coaches (low IQ) more likely to settle; good coaches go for TD
@@ -4020,9 +4536,9 @@ class Game:
                             self.play.playType = PlayType.FieldGoal
                             return
                     # Go for TD
-                    if self.yardsToFirstDown <= 5:
+                    if ytg <= 5:
                         self.play.passPlay(self._selectPassPlay('short'))
-                    elif self.yardsToFirstDown <= 10:
+                    elif ytg <= 10:
                         self.play.passPlay(self._selectPassPlay('medium'))
                     else:
                         self.play.passPlay(self._selectPassPlay('long'))
@@ -4033,7 +4549,7 @@ class Game:
                     if aggrNorm < -0.5:
                         self.play.playType = PlayType.FieldGoal
                         return
-                    if self.yardsToFirstDown <= 5:
+                    if ytg <= 5:
                         self.play.passPlay(self._selectPassPlay('medium'))
                     else:
                         self.play.passPlay(self._selectPassPlay('long'))
@@ -4061,17 +4577,17 @@ class Game:
 
         elif scoreDiff < 0:
             deficit = abs(scoreDiff)
-            secs = self.gameClockSeconds
-            if self.currentQuarter == 4:
+            secs = _periodSecs
+            if _periodKind == 'game':
                 gameIQ = self._coachClockIQ(coach)
                 aggrMod = aggrNorm * 0.15  # risk tolerance: aggressive +0.15, conservative -0.15
 
                 # Under 2.5 min: must go for it — punting is conceding
                 if secs < 150:
                     # Bad coaches may pick the wrong play tier, but they still go for it
-                    if self.yardsToFirstDown <= 3:
+                    if ytg <= 3:
                         self.play.passPlay(self._selectPassPlay('short'))
-                    elif self.yardsToFirstDown <= 10:
+                    elif ytg <= 10:
                         self.play.passPlay(self._selectPassPlay('medium'))
                     else:
                         self.play.passPlay(self._selectPassPlay('long'))
@@ -4081,10 +4597,10 @@ class Game:
                 if secs <= 300:
                     if deficit <= self._maxPossession():
                         # Down 1 score: go for it on short/medium yardage
-                        if self.yardsToFirstDown <= 3:
+                        if ytg <= 3:
                             self.play.passPlay(self._selectPassPlay('short'))
                             return
-                        elif self.yardsToFirstDown <= 8:
+                        elif ytg <= 8:
                             self.play.passPlay(self._selectPassPlay('medium'))
                             return
                         else:
@@ -4093,10 +4609,10 @@ class Game:
                                 self.play.passPlay(self._selectPassPlay('long'))
                                 return
                     elif deficit <= 2 * self._maxPossession():
-                        if self.yardsToFirstDown <= 3:
+                        if ytg <= 3:
                             self.play.passPlay(self._selectPassPlay('short'))
                             return
-                        elif self.yardsToFirstDown <= 5:
+                        elif ytg <= 5:
                             if _random.random() < 0.7 + 0.2 * gameIQ + aggrMod:
                                 self.play.passPlay(self._selectPassPlay('medium'))
                                 return
@@ -4110,26 +4626,26 @@ class Game:
                         return
 
                 # 5+ min: standard trailing behavior
-                if deficit <= self._maxPossession() and self.yardsToFirstDown <= 2:
+                if deficit <= self._maxPossession() and ytg <= 2:
                     self.play.passPlay(self._selectPassPlay('short'))
                     return
-                elif deficit <= self._maxPossession() and self.yardsToFirstDown <= 5:
+                elif deficit <= self._maxPossession() and ytg <= 5:
                     # Aggressive coaches willing to attempt short yardage with time
                     if _random.random() < max(0, 0.1 + aggrMod):
                         self.play.passPlay(self._selectPassPlay('short'))
                         return
 
             # Q2 two-minute drill: go for it past midfield with under 60 sec
-            elif self.currentQuarter == 2 and secs < 60 and self.yardsToSafety > 50:
-                if self.yardsToFirstDown <= 3:
+            elif _periodKind == 'half' and secs < 60 and self.yardsToSafety > 50:
+                if ytg <= 3:
                     self.play.passPlay(self._selectPassPlay('short'))
-                elif self.yardsToFirstDown <= 10:
+                elif ytg <= 10:
                     self.play.passPlay(self._selectPassPlay('medium'))
                 else:
                     self.play.passPlay(self._selectPassPlay('long'))
                 return
 
-            elif self.currentQuarter == 3 and deficit <= self._maxPossession() and self.yardsToFirstDown <= 2:
+            elif self.currentQuarter == 3 and deficit <= self._maxPossession() and ytg <= 2:
                 self.play.passPlay(self._selectPassPlay('short'))
                 return
             self.play.playType = PlayType.Punt
@@ -4140,13 +4656,13 @@ class Game:
         # FG (or a winning TD) instead of kicking from longer range and giving
         # the ball back with significant time left. Chip-shot range still
         # defaults to the kick (high prob > the conversion gamble).
-        if (self.currentQuarter == 4 and scoreDiff == 0 and inFieldGoalRange
-                and self.gameClockSeconds >= 30
-                and self.yardsToFirstDown <= 5
+        if (_periodKind == 'game' and scoreDiff == 0 and inFieldGoalRange
+                and _periodSecs >= 30
+                and ytg <= 5
                 and self.yardsToEndzone > 15
                 and fgProb < 0.92):
             goBias = max(0.0, aggrNorm)  # 0 (avg) to 1 (max aggressive)
-            if self.yardsToFirstDown <= 2:
+            if ytg <= 2:
                 goChance = 0.10 + goBias * 0.40  # avg=10%, aggressive=50%
             else:
                 goChance = 0.05 + goBias * 0.20  # avg=5%, aggressive=25%
@@ -4155,7 +4671,7 @@ class Game:
                 self.play.insights['fourthDown']['reason'] = (
                     'tied Q4 with time, aggressive push to advance FG'
                 )
-                if self.yardsToFirstDown <= 2:
+                if ytg <= 2:
                     self.play.runPlay()
                 else:
                     self.play.passPlay(self._selectPassPlay('short'))
@@ -4179,7 +4695,7 @@ class Game:
                     return
 
         elif self.yardsToEndzone <= 20 and inFieldGoalRange:
-            if self.yardsToFirstDown <= 1:
+            if ytg <= 1:
                 x = batched_randint(1, 10)
                 if x >= 7:
                     y = randint(1, 3)
@@ -4193,7 +4709,7 @@ class Game:
             return
 
         elif self.yardsToEndzone <= 35 and inFieldGoalRange:
-            if self.yardsToFirstDown <= 2:
+            if ytg <= 2:
                 x = batched_randint(1, 10)
                 if x <= 7:
                     self.play.playType = PlayType.FieldGoal
@@ -4226,7 +4742,7 @@ class Game:
 
         else:
             # Tied or trailing (outside Q4 urgency), out of FG range
-            if self.yardsToFirstDown == 1:
+            if ytg == 1:
                 if self.yardsToSafety >= 50 or (scoreDiff < -2 * self._oneScore() and self.currentQuarter >= 3):
                     x = batched_randint(1, 10)
                     if x <= max(1, min(7, goForItThreshold - 1)):
@@ -4234,8 +4750,8 @@ class Game:
                         return
                 self.play.playType = PlayType.Punt
                 return
-            elif self.yardsToFirstDown == 2:
-                if (self.yardsToSafety >= 50 and goForItThreshold >= 5) or (scoreDiff < -3 * self._oneScore() and self.currentQuarter == 4 and self.gameClockSeconds < 600):
+            elif ytg == 2:
+                if (self.yardsToSafety >= 50 and goForItThreshold >= 5) or (scoreDiff < -3 * self._oneScore() and _periodKind == 'game' and _periodSecs < 600):
                     x = batched_randint(1, 10)
                     if x <= max(1, min(5, goForItThreshold - 3)):
                         self.play.passPlay(self._selectPassPlay('short'))
@@ -4243,7 +4759,7 @@ class Game:
                 self.play.playType = PlayType.Punt
                 return
             else:
-                if (self.yardsToSafety >= 55 and self.yardsToFirstDown <= goForItThreshold and goForItThreshold >= 6) or (scoreDiff < round(-2.4 * self._oneScore()) and self.currentQuarter == 4 and self.gameClockSeconds < 300):
+                if (self.yardsToSafety >= 55 and ytg <= goForItThreshold and goForItThreshold >= 6) or (scoreDiff < round(-2.4 * self._oneScore()) and _periodKind == 'game' and _periodSecs < 300):
                     x = batched_randint(1, 10)
                     if x <= max(1, min(4, goForItThreshold - 4)):
                         self.play.passPlay(self._selectPassPlay('medium'))
@@ -4271,7 +4787,7 @@ class Game:
         if q >= 5 or (q == 4 and secs <= 300) or (q == 2 and secs <= 60):
             return None
         byYtg = [float(np.interp(self.yardsToEndzone, FOURTH_GO_YTE, row)) for row in FOURTH_GO_TABLE]
-        base = float(np.interp(self.yardsToFirstDown, FOURTH_GO_YTG, byYtg))
+        base = float(np.interp(self._decisionYardsToGo(), FOURTH_GO_YTG, byYtg))
         base = min(0.995, max(0.002, base))
         shift = float(np.interp(scoreDiff, FOURTH_GO_SCORE_POINTS, FOURTH_GO_SCORE_SHIFT))
         aggrNorm = ((coach.aggressiveness - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE) if coach else 0.0
@@ -4324,9 +4840,6 @@ class Game:
     def _preSnap(self) -> bool:
         """The time between the whistle and the snap: False when the clock ran out in it, and there is no snap."""
         self._snapPending = False
-        # A snap has now been committed — the post-warning dead-clock
-        # window is over (timeouts allowed again on the next stoppage).
-        self._clockStoppedByWarning = False
 
         # Tempo intent is captured on every play so the play insights
         # always show the offense's intent (hurry-up / burn / neutral),
@@ -4359,14 +4872,16 @@ class Game:
             # no flag to explain it, which reads as a bug. Spread thin it is
             # invisible and sums to the same clock.
             if _deadBallSecs(self):
+                self._inPreSnap = True
                 self.consumeGameTime(_deadBallSecs(self))
+                self._inPreSnap = False
                 if self.gameClockSeconds <= 0:
                     return False
             preSnapTime = self.calculatePreSnapTime()
-            # Frames: don't AWARD a frame while the pre-snap huddle drains the clock
-            # (the snap hasn't happened yet). Deferring the award to the play's own
-            # clock burn keeps a play — and its score — in the frame its drive was
-            # in, instead of leaking into the next frame.
+            # Frames: the pre-snap window may not reach the frame's buzzer — it stops
+            # one second short, so the snap gets off inside the frame and the next
+            # frame keeps its full length (FramesFormat.clampConsumption). The award
+            # still waits for the settled board after the play.
             self._inPreSnap = True
             self.consumeGameTime(preSnapTime)
             self._inPreSnap = False
@@ -4375,6 +4890,15 @@ class Game:
             # Check if clock expired during pre-snap
             if self.gameClockSeconds <= 0:
                 return False
+        # The snap is now committed, so the post-warning dead-clock window is over
+        # (timeouts are allowed again on the next stoppage).
+        # ⚠️ CLEARED HERE, AT THE SNAP, NOT BEFORE THE HUDDLE (fixed 2026-10-26). The
+        # warning usually fires DURING the pre-snap window just above, and clearing the
+        # flag before that window left it set through the following play, so neither
+        # team could call a timeout after it. Prod season 12 week 1: WAS down 6 with
+        # two timeouts at 1:21 and TAM down 9 with three at 1:19 each let a
+        # 45-second huddle run.
+        self._clockStoppedByWarning = False
         return True
 
     def _freshSeriesDistance(self) -> int:
@@ -4479,9 +5003,11 @@ class Game:
         # IS the must-convert-soon down. At the default four this is exactly 1st / 2nd /
         # 3rd, as before.
         from constants import PLAY_CALL_BASE_ROWS
-        ytg = self.yardsToFirstDown
+        ytg = self._decisionYardsToGo()
         downs = int(getattr(self.gameRules, 'downsPerSeries', 4) or 4)
-        if self.down <= 1:
+        if self._driveClockFinalSnap():
+            rowKey = 3   # a drive clock's last snap plays as a must-convert down
+        elif self.down <= 1:
             rowKey = 1
         elif self.down >= downs - 1:
             rowKey = 3
@@ -4576,17 +5102,20 @@ class Game:
         return weights
 
     def _applyDriveClockMods(self, weights: dict, coach) -> dict:
-        """Drive-clock shot selection: when the possession shot-clock is winding down
-        and the offense still has ground to cover, bias toward CHUNK plays (medium/long/
-        deep) and away from run/short — it must gain yards fast, not just snap fast. The
-        existing hurry-up (_isHurryUp) already makes plays QUICKER; this makes them BIGGER,
-        so together they behave like a 2-minute drill against the drive clock. Keyed on
-        yards-needed-per-remaining-snap and coach-clock-IQ gated (a sharp staff reaches
-        efficiently; a poor one barely reacts). No-op when the drive clock is off."""
+        """Drive-clock shot selection: the offense plans the WHOLE drive around the pace
+        the clock demands. Yards still needed divided by the snaps left is the pace it
+        must keep; the normal mix gains about `DRIVE_CLOCK_NORMAL_YDS_PER_SNAP`, so when
+        the pace is above that, chipping away cannot get there and the call leans toward
+        chunk plays (medium/long/deep) and away from run/short, from the first snap of the
+        drive rather than only once the clock is nearly gone. Needing twice the normal pace
+        (`DRIVE_CLOCK_CHUNK_CEILING`) is the full lean. The yards needed are the end zone
+        under 'possession' reset and the first-down marker under 'series' (a first down
+        refills the clock there). Scaled by the coach: planning (offensiveMind) and clock
+        sense (clockManagement), averaged. No-op when the drive clock is off."""
         if not self._driveClockActive() or self.driveClockRemaining <= 0:
             return weights
-        from constants import (DRIVE_CLOCK_SECS_PER_SNAP, DRIVE_CLOCK_PRESSURE_SNAPS,
-                               DRIVE_CLOCK_CHUNK_THRESHOLD, DRIVE_CLOCK_CHUNK_CEILING)
+        from constants import (DRIVE_CLOCK_SECS_PER_SNAP, DRIVE_CLOCK_NORMAL_YDS_PER_SNAP,
+                               DRIVE_CLOCK_CHUNK_CEILING)
         unit = getattr(self.gameRules, 'driveClockUnit', 'seconds')
         # Snaps left on the drive clock: exact in 'plays', estimated from the hurry-up
         # tempo in 'seconds'.
@@ -4594,16 +5123,20 @@ class Game:
             snapsLeft = float(self.driveClockRemaining)
         else:
             snapsLeft = max(1.0, self.driveClockRemaining / DRIVE_CLOCK_SECS_PER_SNAP)
-        if snapsLeft > DRIVE_CLOCK_PRESSURE_SNAPS:
-            return weights   # plenty of possession left — call it straight
         yards = getattr(self, 'yardsToEndzone', 50) or 50
+        if getattr(self.gameRules, 'driveClockReset', 'possession') == 'series':
+            yards = min(yards, getattr(self, 'yardsToFirstDown', yards) or yards)
         yardsPerSnapNeeded = yards / max(1.0, snapsLeft)
-        if yardsPerSnapNeeded <= DRIVE_CLOCK_CHUNK_THRESHOLD:
-            return weights   # checkdowns/runs still get there (e.g. goal-to-go)
-        urgency = min(1.0, (yardsPerSnapNeeded - DRIVE_CLOCK_CHUNK_THRESHOLD) /
-                           max(1.0, DRIVE_CLOCK_CHUNK_CEILING - DRIVE_CLOCK_CHUNK_THRESHOLD))
-        # Coach-clock-IQ gate, mirroring _applySituationalMods' `sit` scaling.
-        scale = (0.4 + 0.6 * self._coachClockIQ(coach)) * urgency
+        if yardsPerSnapNeeded <= DRIVE_CLOCK_NORMAL_YDS_PER_SNAP:
+            return weights   # the normal mix keeps pace (e.g. goal-to-go)
+        urgency = min(1.0, (yardsPerSnapNeeded - DRIVE_CLOCK_NORMAL_YDS_PER_SNAP) /
+                           max(1.0, DRIVE_CLOCK_CHUNK_CEILING - DRIVE_CLOCK_NORMAL_YDS_PER_SNAP))
+        if coach is None:
+            planning = 0.5
+        else:
+            mind = max(0.0, min(1.0, (getattr(coach, 'offensiveMind', 80) - 60) / 40))
+            planning = 0.5 * (mind + self._coachClockIQ(coach))
+        scale = (0.4 + 0.6 * planning) * urgency
 
         def _mul(key, m):
             weights[key] = weights.get(key, 0) * (1 + (m - 1) * scale)
@@ -4654,7 +5187,9 @@ class Game:
         # late). When close or ahead, the quick game applies.
         isHome = self.offensiveTeam is self.homeTeam
         deficit = (self.awayScore - self.homeScore) if isHome else (self.homeScore - self.awayScore)
-        q = self.currentQuarter
+        q, _secs, sitMargin = self._situationalClock()
+        if sitMargin is not None:
+            deficit = -sitMargin        # Frames: chasing the frame, not the total
         catchUp = (q >= 3 and deficit >= QUICKGAME_SUPPRESS_DEFICIT) or (q >= 4 and deficit >= QUICKGAME_LATE_DEFICIT)
         if catchUp:
             return weights
@@ -4687,6 +5222,36 @@ class Game:
         leadScale = float(np.interp(scoreDiff, LEAD_PROTECT_LEAD_POINTS, LEAD_PROTECT_LEAD_SCALE))
         return LEAD_PROTECT_SHIFT_MAX * math.exp(-max(0.0, secs) / LEAD_PROTECT_TAU_SECS) * leadScale
 
+    def _situationalClock(self):
+        """(quarter, secs, margin) that the late-game PLAY-CALLING shifts read: the trailing
+        desperation, the deficit and lead archetypes, the lead-protection floor, the Q2
+        drill and the quick-game catch-up check. Standard: the real quarter and game clock,
+        margin None (the caller's score margin stands).
+
+        ⚠️ FRAMES: THE FRAME, NOT THE QUARTER AND THE TOTAL (fixed 2026-10-19). These
+        shifts were the one end-of-period layer the 2026-10-09 frame conversion missed, so
+        "trailing in the last 2:00 → stop running" only fired at the end of frame 6, and
+        the lead and deficit shifts read the aggregate all through frames 4-6. Measured on
+        prod season 11 week 1: teams behind in a frame with under a minute left ran 24% of
+        the time (NFL, trailing by 1-8 in the last minute, 2021-23: 11%), including a team
+        down 7 at the 25 with 0:09 handing off. Now a frame ending reads as the end of Q4
+        on the frame clock with the frame-aware margin (`_clockMargin`); a frame the side
+        behind can no longer win reads as the end of a half (`FramesFormat.periodEnd`);
+        the rest of a frame reads as an early quarter, with no late-game shift at all.
+        Overtime is past all frames and reads as standard."""
+        q, secs = self.currentQuarter, self.gameClockSeconds
+        if q >= 5:
+            return q, secs, None
+        margin = self._frameDecisionDiff()
+        if margin is None:
+            return q, secs, None
+        kind, frameSecs = self._periodEnd()
+        if kind == 'game':
+            return 4, frameSecs, margin
+        if kind == 'half':
+            return 2, frameSecs, margin
+        return 1, frameSecs, margin
+
     def _leadProtectKeep(self, scoreDiff: int = None, coach=None) -> float:
         """The factor a leading team's pass options are multiplied by late in Q4, 0-1.
 
@@ -4696,16 +5261,19 @@ class Game:
         passes back in. Coach-scaled on a narrower band than `sit`: inside two minutes
         every NFL staff runs the clock, and averaging a poor clock manager's pass rate
         in at 40% strength dragged the whole league's late-lead rate up."""
-        if self.currentQuarter < 4:
+        q, secs, sitMargin = self._situationalClock()
+        if q < 4:
             return 1.0
-        if scoreDiff is None:
+        if sitMargin is not None:
+            scoreDiff = sitMargin       # Frames: protect a FRAME lead, not the total
+        elif scoreDiff is None:
             isHome = self.offensiveTeam is self.homeTeam
             scoreDiff = (self.homeScore - self.awayScore) * (1 if isHome else -1)
         if scoreDiff <= 0:
             return 1.0
         if coach is None:
             coach = getattr(self.offensiveTeam, 'coach', None)
-        shift = (self._protectLeadShift(scoreDiff, self.gameClockSeconds)
+        shift = (self._protectLeadShift(scoreDiff, secs)
                  * (0.7 + 0.3 * self._coachClockIQ(coach)))
         return math.exp(-shift)
 
@@ -4716,8 +5284,9 @@ class Game:
         A bad clock-management coach (clockIQ~0) applies only ~40% of the optimal
         situational shift; a great coach (clockIQ~1) applies the full adjustment.
         """
-        q = self.currentQuarter
-        secs = self.gameClockSeconds
+        q, secs, sitMargin = self._situationalClock()
+        if sitMargin is not None:
+            scoreDiff = sitMargin       # Frames: the frame (or, last frame, the match)
         # Scale factor: how much of the situational adjustment applies
         # clockIQ 0.0 → 0.4 (bad coach barely adjusts), 1.0 → 1.0 (full adjustment)
         clockIQ = self._coachClockIQ(coach)
@@ -4928,6 +5497,11 @@ class Game:
             _mul('long', 1.6)
             _mul('deep', deepBoost)      # shot before halftime
 
+        # A run that ends the half is not a play for points (`_runSpendsTheHalf`). Not a
+        # clock-IQ judgment, so flat.
+        if self._runSpendsTheHalf():
+            _flat('run', 0.1)
+
         # Field position adjustments — not clock-related, always full strength
         if self.yardsToEndzone <= 15:
             _flat('run', 1.3); _flat('long', 0.2); _flat('deep', 0.1)
@@ -5006,6 +5580,11 @@ class Game:
         contributes a matchup delta to that play's weight. Coach offensiveMind scales
         how aggressively the coach exploits favourable matchups (60→neutral, 100→max).
         """
+        # Every pass on a drive clock's last snap from 30+ out is the heave, whichever
+        # tier the caller asked for (`_finalSnapIsAHeave`).
+        if self._finalSnapIsAHeave():
+            self.play.insights['playCall'] = 'hailMary'
+            return 'Play9'
         import routes as _routes
         from constants import CONCEPT_COVERAGE_WEIGHT
         pools = PASS_POOLS_BY_TIER
@@ -5395,8 +5974,24 @@ class Game:
         }
         return newCall
 
+    def _finalSnapIsAHeave(self) -> bool:
+        """A plays drive clock's last snap from 30+ yards out: only a touchdown is worth
+        anything. A play short of the end zone ends the drive at its spot, so a completion
+        that does not score hands the opponent better field position than an incompletion.
+        The same 30 yards as `playCaller`'s Hail Mary.
+
+        Prod game 4904: Rocks down 2 on the match, last snap on the SLC 47 at 0:17 of the
+        final frame. The 4th-down tree picks its pass by the yards to go (the goal line
+        here) and capped it at 'long' to the sideline; a 10-yard out ended the game."""
+        return self._driveClockOnlyTdSaves() and self.yardsToEndzone >= 30
+
     def _executeWeightedPlay(self, weights: dict, targetSideline: bool = False):
         """Sample from the weight distribution and execute the chosen play."""
+        if self._finalSnapIsAHeave():
+            self.play.insights['playCall'] = 'hailMary'
+            self.play.passPlay('Play9')
+            self.play.targetSideline = False
+            return
         playCall = _random.choices(
             ['run', 'short', 'medium', 'long', 'deep'],
             weights=[weights['run'], weights['short'], weights['medium'],
@@ -6262,7 +6857,7 @@ class Game:
             return False
         if self.play is None or getattr(self.play, 'isHoopShot', False):
             return False
-        if self.down < self.gameRules.downsPerSeries:
+        if not self._isFinalDown():
             return False        # the weighted path already asked on this down
         # A kneel or spike is a deliberate clock play; a resolved score is not ours to undo.
         if self.play.playType in (PlayType.Kneel, PlayType.Spike):
@@ -6367,8 +6962,12 @@ class Game:
                 if need - spend in landings:
                     return 'helpful'
             return None
-        # Tied: a single hoop point breaks the tie and takes the lead.
-        if scoreDiff == 0:
+        # Tied: a single hoop point breaks the tie and takes the lead. ⚠️ Includes a hair
+        # BELOW zero: the final frame's margin (`_framesMatchMargin`) sits an epsilon on
+        # the losing side of the first winning total when there is no tie point, i.e. any
+        # score at all wins it. Read as an exact deficit that is 0.001, which no band
+        # matches, and the point that wins the match came back None.
+        if -0.01 < scoreDiff <= 0:
             # OT: the go-ahead point ends it outright, so it is not merely helpful.
             if self._offensiveScoreWinsNow(
                     float(getattr(self.gameRules, 'sidelineGoalPoints', 1) or 1)):
@@ -6430,6 +7029,12 @@ class Game:
             maxFg = kicker.maxFgDistance - self.gameRules.fgSnapDistance
             if self.yardsToEndzone > maxFg:
                 snapsNeeded += 1
+        # A plays drive clock is a second budget: the hoops, and the kick the bridge
+        # leans on, each take a snap.
+        if (self._driveClockActive()
+                and getattr(self.gameRules, 'driveClockUnit', 'seconds') == 'plays'
+                and self.driveClockRemaining < snapsNeeded + (1 if scoreDiff < 0 else 0)):
+            return False
         return self._estimateAvailablePlays() >= snapsNeeded
 
     def _hoopWorthTakingNow(self) -> bool:
@@ -6476,7 +7081,7 @@ class Game:
         # all; at five it holds through two downs and relaxes on the third. A literal 2
         # here would silently become "never hold" or "hold too long" the next time the
         # fans move the rule.
-        return self.down >= self.gameRules.downsPerSeries - 2
+        return self._seriesSnapsLeft() <= 3
 
     def _shouldAttemptHoopShot(self) -> bool:
         """Choice to throw at a sideline hoop instead of a normal play, when a fresh
@@ -6573,17 +7178,35 @@ class Game:
                         closeness = 1.0 - (yardsToCrossing / DARTS_HOOP_CLOSING_YARDS)
                         chance += DARTS_HOOP_LAST_CHANCE_LIFT * closeness
                 return _random.random() < max(0.0, min(1.0, chance))
-        # Final down: a hoop always forfeits the scoring play — never shoot.
-        if self.down >= self.gameRules.downsPerSeries:
+        # Final down: a hoop always forfeits the scoring play — never shoot. A plays
+        # drive clock's last snap counts too (`_seriesSnapsLeft`): a hoop spends a snap
+        # exactly as it spends a down.
+        if self._seriesSnapsLeft() <= 1:
             return False
         from constants import (SIDELINE_GOAL_ATTEMPT_INRANGE, SIDELINE_GOAL_ATTEMPT_STALL_MULT,
                                SIDELINE_GOAL_ATTEMPT_AGGR_SPAN, SIDELINE_GOAL_ATTEMPT_MAX,
                                SIDELINE_GOAL_DESPERATION_SECS, SIDELINE_GOAL_DESPERATION_CHANCE)
-        need = self._hoopPointsNeeded(scoreDiff)
+        # ⚠️ FRAMES: THE MARGIN AND THE DEADLINE ARE THE FRAME'S (fixed 2026-10-20). This
+        # read the TOTAL score and the Q4 game clock while `_isHurryUp` reads the frame, so
+        # at every frame ending but the last the two disagreed: a team tied in the frame was
+        # in hurry-up (guard below) with no late need to lift it, and a frame leader, not in
+        # hurry-up, got the base roll. Prod season 11, 16 Frames games, last 2:00 of a frame
+        # with a hoop in range: tied or down 1 shot 5% of snaps, leaders 45%.
+        # `_clockMargin` / `_periodEnd` are the frame margin and frame clock in Frames (the
+        # match standing in the final frame) and the score and game clock everywhere else.
+        margin = self._clockMargin()
+        need = self._hoopPointsNeeded(margin)
+        _endKind, _endSecs = self._periodEnd()
         late = (getattr(self, 'isOvertime', False)
-                or (self.currentQuarter >= 4 and self.gameClockSeconds <= SIDELINE_GOAL_DESPERATION_SECS))
+                or (_endKind == 'game' and _endSecs <= SIDELINE_GOAL_DESPERATION_SECS))
         critical = late and need == 'critical'
         helpfulLate = late and need == 'helpful'
+        # ⚠️ A LEADER LATE DOES NOT SHOOT. Every hoop shot stops the clock (a make is a
+        # score, a miss an incompletion), and the side ahead at a 'game' ending is the one
+        # the clock is working for (the frame-leader rule: never stop the clock). The base
+        # roll below was handing the trailing side a huddle's worth of time back.
+        if late and margin > 0:
+            return False
         # ⚠️ A LATE 'helpful' POINT LIFTS THE HURRY-UP GUARD, AND WITHOUT THAT ITS OWN
         # BRANCH BELOW IS UNREACHABLE BY CONSTRUCTION. In regulation `helpful` means the
         # offense is TIED (the point takes the lead) or a field goal alone cannot tie —
@@ -6606,7 +7229,7 @@ class Game:
         # play still needs, which is just as true late. Only a 'critical' need — where no
         # conventional score reaches at all — is worth that down.
         if not critical:
-            if self.down >= self.gameRules.downsPerSeries - 1:
+            if self._seriesSnapsLeft() <= 2:
                 return False
             if self._isHurryUp() and not helpfulLate:
                 return False
@@ -6619,7 +7242,7 @@ class Game:
             # field goal or a touchdown to fall back on, a 49% heave is worth declining
             # for a 70% tap one snap later; where it does not, take what is there. This
             # is the same split the guards above already make.
-            if helpfulLate and not (self._hoopPlanFits(scoreDiff)
+            if helpfulLate and not (self._hoopPlanFits(margin)
                                     and self._hoopWorthTakingNow()):
                 return False
             return _random.random() < SIDELINE_GOAL_DESPERATION_CHANCE
@@ -6901,9 +7524,11 @@ class Game:
         defGameplan = self.awayDefGameplan if isHome else self.homeDefGameplan
         if GAMEPLAN_AVAILABLE and defGameplan is not None:
             sd = (self.homeScore - self.awayScore) if isHome else (self.awayScore - self.homeScore)
+            # Frames: the frame's ending and margin, like the per-play scheme this pre-rolls.
+            _sq, _ss, _sm = self._situationalClock()
             scheme = getDefensiveScheme(defGameplan, self.down, self.yardsToFirstDown,
-                                        100 - self.yardsToEndzone, sd,
-                                        self.currentQuarter, self.gameClockSeconds)
+                                        100 - self.yardsToEndzone, sd if _sm is None else _sm,
+                                        _sq, _ss)
         else:
             scheme = {'runDefMult': 1.0, 'passDefMult': 1.0, 'passRushMult': 1.0}
         runFocus = getattr(defGameplan, 'runStopFocus', 0.5) if defGameplan is not None else 0.5
@@ -7063,9 +7688,11 @@ class Game:
         defGameplan = self.awayDefGameplan if isHome else self.homeDefGameplan
         if GAMEPLAN_AVAILABLE and defGameplan is not None:
             sd = (self.homeScore - self.awayScore) if isHome else (self.awayScore - self.homeScore)
+            # Frames: the frame's ending and margin, like the per-play scheme this pre-rolls.
+            _sq, _ss, _sm = self._situationalClock()
             scheme = getDefensiveScheme(defGameplan, self.down, self.yardsToFirstDown,
-                                        100 - self.yardsToEndzone, sd,
-                                        self.currentQuarter, self.gameClockSeconds)
+                                        100 - self.yardsToEndzone, sd if _sm is None else _sm,
+                                        _sq, _ss)
         else:
             scheme = {'runDefMult': 1.0, 'passDefMult': 1.0, 'passRushMult': 1.0}
         runFocus = getattr(defGameplan, 'runStopFocus', 0.5) if defGameplan is not None else 0.5
@@ -7161,6 +7788,9 @@ class Game:
         decisionDiff = self._frameDecisionDiff()
         if decisionDiff is None:
             decisionDiff = scoreDiff
+        # The period ending the clock decisions below manage toward, and the time left
+        # to it: Q2/Q4/OT in standard, every frame's ending in Frames (`_periodEnd`).
+        _periodKind, _periodSecs = self._periodEnd()
         coach = getattr(self.offensiveTeam, 'coach', None)
         timeoutsLeft = self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining
 
@@ -7256,7 +7886,8 @@ class Game:
                 return
 
         # Clock management — evaluated before any play selection on non-final downs
-        if self.down < self.gameRules.downsPerSeries:
+        # (a drive clock's last snap is a final down: `_isFinalDown`).
+        if not self._isFinalDown():
             # Kneel: Q4/OT, leading — only when guaranteed to drain the clock
             # Each kneel ~40 sec; opponent timeouts only matter when game is close (≤8 pts)
             # Field-position guard: kneel loses 1 yard, so on own 1 (or goal line) it
@@ -7367,7 +7998,9 @@ class Game:
             # that would have earned the field position never got going. Measured: 83% of
             # halves that expired with the ball in range still had a timeout in hand,
             # averaging 2.3 unspent.
-            endOfHalfDrive = (self.currentQuarter == 2
+            # Frames: a frame out of reach either way reads as a 'half' ending — play for
+            # the total score, which breaks a frames tie.
+            endOfHalfDrive = (_periodKind == 'half'
                               and self._offenseEffectiveSecs() <= 120
                               and not self._isGarbageTime(scoreDiff))
             endOfHalfPush = (endOfHalfDrive
@@ -7496,9 +8129,10 @@ class Game:
             # take the safe winner instead of risking a turnover trying for a TD.
             # 4th down or last realistic play → kick now. Otherwise, drain clock
             # with a safe run unless the coach is aggressive enough to push.
-            if ((self.currentQuarter == 4 or self.currentQuarter >= 5) and scoreDiff == 0
-                    and self.gameClockSeconds <= 45
-                    and not self._isGarbageTime(scoreDiff)):
+            # Frames: tied in the FRAME, so the kick wins the frame.
+            if (_periodKind in ('game', 'overtime') and decisionDiff == 0
+                    and _periodSecs <= 45
+                    and not self._isGarbageTime(decisionDiff)):
                 kicker = self.offensiveTeam.rosterDict.get('k')
                 kickerMax = (kicker.maxFgDistance - self.gameRules.fgSnapDistance) if kicker else 0
                 if self.yardsToEndzone <= kickerMax:
@@ -7748,29 +8382,11 @@ class Game:
                     self.play.playType = PlayType.FieldGoal
                     return
 
-            # Drive Clock last snap, deep in own territory, can't convert: PUNT rather
-            # than snap into a turnover on downs at your own spot. In series-reset mode a
-            # long-yardage set (e.g. 15 to go) the offense can't reach just hands the
-            # defense a short field every drive; punting flips field position. Early downs
-            # only (4th is the fourth-down caller's job), out of FG range (the deep gate
-            # guarantees it), long to go, coach-IQ gated so a sharp staff concedes the
-            # field-position battle instead of the turnover. A poor staff still gives it up.
-            from constants import DRIVE_CLOCK_PUNT_MIN_YTE, DRIVE_CLOCK_PUNT_MIN_TOGO
-            if (_dcExpiring
-                    and self.down < self.gameRules.downsPerSeries
-                    and self.yardsToEndzone >= DRIVE_CLOCK_PUNT_MIN_YTE
-                    and self.yardsToFirstDown >= DRIVE_CLOCK_PUNT_MIN_TOGO
-                    and not self.format.suppressPunt(self)
-                    and not self._isFgDrainMode()
-                    and not self._isGarbageTime(scoreDiff)):
-                if _random.random() < (0.4 + 0.55 * gameIQ):
-                    self.play.insights['clockMgmt'] = {
-                        'decision': 'punt',
-                        'reason': 'Drive clock expiring deep in own territory, punt to flip field position',
-                        'clockRemaining': self.gameClockSeconds,
-                    }
-                    self.play.playType = PlayType.Punt
-                    return
+            # Drive Clock last snap in own territory: punt rather than hand the defense a
+            # short field (`_driveClockPuntCall`; the final down asks the same question
+            # from `_fourthDownCaller`).
+            if _dcExpiring and self._driveClockPuntCall(scoreDiff, gameIQ):
+                return
 
             # Drive Clock (seconds) preservation: critically low with a down to
             # spare — spike to stop the game clock (which pauses the drive clock),
@@ -7813,7 +8429,7 @@ class Game:
                     and timeoutsLeft == 0
                     and self._estimateAvailablePlays() >= 2
                     and self.clockRunning
-                    and self.down <= self.gameRules.downsPerSeries - 2
+                    and self._seriesSnapsLeft() >= 3
                     and self.yardsToEndzone > 5
                     and not self._isFgDrainMode()
                     and not self._isGarbageTime(scoreDiff)):
@@ -7826,10 +8442,12 @@ class Game:
                     self.play.spike()
                     return
 
-            # Spike: Q2/Q4/OT, clock running, no timeouts, trailing/tied
-            # Urgency scales with remaining time — almost always spike under 30s,
-            # less likely at 90s+ (sometimes better to just run a play)
-            secs = self.gameClockSeconds
+            # Spike: Q2/Q4/OT (or any frame's ending), clock running, no timeouts,
+            # trailing/tied. Urgency scales with remaining time — almost always spike
+            # under 30s, less likely at 90s+ (sometimes better to just run a play).
+            # In Frames the time and the margin are the FRAME's (`_periodEnd`,
+            # `decisionDiff`).
+            secs = _periodSecs
             # Down gate: spiking forfeits a down, so it's a 1st/2nd-down tool.
             # On 3rd down it's only defensible to stop the clock for a tying/
             # winning FG that's in range AND would be the last play (no time
@@ -7838,8 +8456,14 @@ class Game:
             # into a 4th-down must-score).
             spikeKicker = self.offensiveTeam.rosterDict.get('k')
             spikeKickerMax = (spikeKicker.maxFgDistance - self.gameRules.fgSnapDistance) if spikeKicker else 0
-            spikeFgException = (self.down == self.gameRules.downsPerSeries - 1
-                                and (self.currentQuarter == 2 or -self._fgValue() <= scoreDiff <= 0)
+            # ⚠️ COUNTED IN SNAPS, NOT DOWNS (`_seriesSnapsLeft`): a spike spends a plays
+            # drive clock's snap as well as a down. Prod game 4901, frame 5: Trains 1st &
+            # goal at the 5, down 3 in the frame, 1:05 left, two snaps on the clock. The
+            # down gate read 1st down as room to spike, and the spike took one of the two
+            # shots at the end zone, leaving only the tying kick. Off the drive clock the
+            # snaps left are the downs left, so nothing else changes.
+            spikeFgException = (self._seriesSnapsLeft() == 2
+                                and (_periodKind == 'half' or -self._fgValue() <= decisionDiff <= 0)
                                 and self.yardsToEndzone <= spikeKickerMax
                                 and secs <= 20)
             # A down-1/2 spike is only worth it if a productive snap can STILL FOLLOW it.
@@ -7849,21 +8473,22 @@ class Game:
             # _estimateAvailablePlays is frame-aware (reserves a closing FG snap off the frame
             # deadline in frames); >= 1 means room for the spike plus a real play. The
             # deliberate 3rd-down FG-setup spike keeps its own gate.
-            spikeDownOK = ((self.down <= self.gameRules.downsPerSeries - 2
+            spikeDownOK = ((self._seriesSnapsLeft() >= 3
                             and self._estimateAvailablePlays() >= 1)
                            or spikeFgException)
-            if ((self.currentQuarter in (2, 4) or self.currentQuarter >= 5)
+            if (_periodKind is not None
                     and self.clockRunning
                     and secs <= self.gameRules.spikeClockThreshold
                     and timeoutsLeft == 0
-                    and (scoreDiff <= 0 or self.currentQuarter == 2)  # Q2: stop the clock regardless of score
+                    and (decisionDiff <= 0 or _periodKind == 'half')  # Q2: stop the clock regardless of score
                     and spikeDownOK
                     # ⚠️ AND ONLY IF SPIKING STILL STOPS THE CLOCK. Otherwise this is a
                     # forfeited down in exchange for nothing — the same failure as
                     # throwing to the sideline under a running clock, and measured at
                     # 1.43 wasted downs a game before this gate.
                     and self._deadBallStopsClock()
-                    and not self._isGarbageTime(scoreDiff)):
+                    and not self._isGarbageTime(decisionDiff)
+                    and not self._isFgSecuredDrain()):   # in range: run the clock, don't stop it
                 if secs <= 30:
                     spikeChance = 0.7 + 0.3 * gameIQ
                 else:
@@ -7883,8 +8508,8 @@ class Game:
             # timeout to stop the clock only matters inside the final two minutes
             # — extended to 3:00 only when down multiple scores. Calling them at
             # 4-5 min is the "no coach does that" case the window used to allow.
-            isLateGame = self.currentQuarter in (2, 4) or self.currentQuarter >= 5
-            multiScore = scoreDiff < -self._maxPossession()
+            isLateGame = _periodKind is not None
+            multiScore = decisionDiff < -self._maxPossession()
             # A tied / one-score offense in (or a play away from) FG range must
             # bank clock for a game-tying/winning FG — same 3:00 urgency as a
             # multi-score team, not the 2:00 cap that let it bleed time before.
@@ -7892,20 +8517,41 @@ class Game:
             _toKickerMaxFg = (_toKicker.maxFgDistance - self.gameRules.fgSnapDistance) if _toKicker else 0
             # In FG range and it matters: trailing/tied any quarter, OR Q2 at any
             # score (score before the half). Drives the high-urgency timeout.
-            fgStopPriority = (scoreDiff <= 0 or self.currentQuarter == 2) and self.yardsToEndzone <= _toKickerMaxFg + 8
-            toWindow = (180 if (self.currentQuarter >= 4 and (multiScore or fgStopPriority))
+            fgStopPriority = (decisionDiff <= 0 or _periodKind == 'half') and self.yardsToEndzone <= _toKickerMaxFg + 8
+            toWindow = (180 if (_periodKind in ('game', 'overtime') and (multiScore or fgStopPriority))
                         else self.gameRules.timeoutClockThreshold)
-            twoMinImminent = (self.currentQuarter in (2, 4) and not self.twoMinuteWarningShown
-                              and self.gameRules.timeoutClockThreshold < secs
-                              <= self.gameRules.timeoutClockThreshold + 15)
+            twoMinImminent = self._twoMinuteWarningPending(secs)
             # Q2: stop the clock regardless of score (endOfHalfPush) — a leading
             # team still wants to score before the break. Q4/OT stays trailing/
             # tied-gated so a leading team drains the clock instead.
-            if (isLateGame and (scoreDiff <= 0 or endOfHalfDrive) and self.clockRunning
-                    and timeoutsLeft > 0 and not self._isGarbageTime(scoreDiff)
+            if (isLateGame and (decisionDiff <= 0 or endOfHalfDrive) and self.clockRunning
+                    and timeoutsLeft > 0 and not self._isGarbageTime(decisionDiff)
                     and not twoMinImminent and not self._clockStoppedByWarning
-                    and secs <= toWindow):
-                if secs <= self.gameRules.timeoutClockThreshold:
+                    and secs <= toWindow
+                    # Already in comfortable range, tied or within a kick: score LAST. The
+                    # secured drain owns 1:00-3:00 and `_isFgDrainMode` the last minute; the
+                    # second was missing, so a team draining to kick last still stopped the
+                    # clock (prod season 12 week 1: NOR down 1 at the MIA 20, timeouts at
+                    # 0:54 and 0:50).
+                    and not self._isFgSecuredDrain()
+                    and not self._isFgDrainMode()):
+                # ⚠️ ONLY WHEN THE CLOCK IS THE CONSTRAINT (fixed 2026-10-26). This used to
+                # roll on every running-clock snap in the window, at 90%+ near FG range, so
+                # teams burned all three timeouts in seconds with plenty of clock left (prod
+                # season 12 week 1: CLE at 1:26, 1:22 and 1:18 from the PHI 23; 15 such
+                # bursts in 32 halves). `_offensiveTimeoutNeeded` asks whether this drive
+                # needs the time; the coach's clock IQ still decides whether he reads it.
+                # A multi-score chase is always short of time. A poor clock manager still
+                # wastes one now and then (OFFENSE_TIMEOUT_MISREAD).
+                from constants import OFFENSE_TIMEOUT_MISREAD
+                # (A multi-score deficit binds only at the end of the GAME: the half ends on
+                # one drive whatever the score.)
+                clockBinds = (multiScore and _periodKind in ('game', 'overtime')) or self._offensiveTimeoutNeeded(
+                    secs, timeoutsLeft, decisionDiff, _periodKind)
+                if not clockBinds:
+                    toChance = (OFFENSE_TIMEOUT_MISREAD * (1.0 - gameIQ)
+                                if secs <= self.gameRules.timeoutClockThreshold else 0.0)
+                elif secs <= self.gameRules.timeoutClockThreshold:
                     # Inside 2:00 — high urgency. In FG range with a one-score/tied
                     # deficit, a competent coach stops the clock near-deterministically.
                     toChance = 0.5 + 0.5 * gameIQ
@@ -7920,7 +8566,7 @@ class Game:
                 if _random.random() < toChance:
                     self.play.insights['clockMgmt'] = {
                         'decision': 'timeout',
-                        'reason': ('Stop clock to score before the half' if (endOfHalfDrive and scoreDiff > 0)
+                        'reason': ('Stop clock to score before the half' if (endOfHalfDrive and decisionDiff > 0)
                                    else 'Stop clock while trailing/tied'),
                         'clockRemaining': secs,
                         'timeoutsLeft': timeoutsLeft,
@@ -7980,7 +8626,7 @@ class Game:
         # End-of-half FG attempt (only if reasonable probability)
         endGameFgProb = self._estimateFgProbability()
         endGameFgThreshold = self._coachFgThreshold(coach)
-        if self.currentQuarter == 2 and self.gameClockSeconds < self.gameRules.timeoutClockThreshold and self.down == self.gameRules.downsPerSeries:
+        if _periodKind == 'half' and _periodSecs < self.gameRules.timeoutClockThreshold and self._isFinalDown():
             if self.yardsToEndzone <= kickerMaxFg and (kickerCharged or endGameFgProb >= endGameFgThreshold):
                 self.play.playType = PlayType.FieldGoal
                 return
@@ -7990,15 +8636,15 @@ class Game:
         # enough clock to run another play, prefer going for it to get
         # closer. Aggressive coaches lean toward the conversion attempt;
         # very late (≤30s) the FG is the only realistic option.
-        if self.currentQuarter == 4 and self.gameClockSeconds < self.gameRules.timeoutClockThreshold and self.down == self.gameRules.downsPerSeries:
+        if _periodKind == 'game' and _periodSecs < self.gameRules.timeoutClockThreshold and self._isFinalDown():
             if (-self._fgValue() <= decisionDiff <= self._fgValue() and not self._framesFgFutile()) and self.yardsToEndzone <= kickerMaxFg and (kickerCharged or endGameFgProb >= endGameFgThreshold):
-                canAdvance = self.gameClockSeconds >= 30
+                canAdvance = _periodSecs >= 30
                 # A charged kicker's 3 is a sure thing — never gamble it on a conversion.
-                if canAdvance and not kickerCharged and endGameFgProb < 0.55 and self.yardsToFirstDown <= 5:
+                if canAdvance and not kickerCharged and endGameFgProb < 0.55 and self._decisionYardsToGo() <= 5:
                     aggrNorm = (coach.aggressiveness - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE if coach else 0.0
                     goForItChance = 0.45 + aggrNorm * 0.30
                     if _random.random() < goForItChance:
-                        if self.yardsToFirstDown <= 2:
+                        if self._decisionYardsToGo() <= 2:
                             self.play.runPlay()
                         else:
                             self.play.passPlay(self._selectPassPlay('short'))
@@ -8014,10 +8660,10 @@ class Game:
         # Gated on _estimateAvailablePlays() == 0 (the engine's "last play" signal)
         # so it does NOT fire on an early down when there's still time to take a
         # shot at the winning TD first. (Non-charged kickers never reach here.)
-        if (kickerCharged and self.currentQuarter in (2, 4)
+        if (kickerCharged and _periodKind in ('half', 'game')
                 and self.yardsToEndzone <= self._chargedKickerMaxFg(kicker)
                 and self._estimateAvailablePlays() == 0):
-            fgWorthwhile = (self.currentQuarter == 2) or (-self._fgValue() <= scoreDiff <= 0)
+            fgWorthwhile = (_periodKind == 'half') or (-self._fgValue() <= decisionDiff <= 0)
             if fgWorthwhile:
                 self.play.insights['clockMgmt'] = {
                     'decision': 'chargedLastPlayFG',
@@ -8055,13 +8701,42 @@ class Game:
         # exactly this reason. It is `scoreDiff` off frames, so every other format is
         # unchanged.
         _hmDiff = decisionDiff
-        _gameHailMary = (self.currentQuarter == 4 and _hmDiff < 0
-                         and self.gameClockSeconds <= 12)
-        _driveHailMary = _dcLastPlay and _hmDiff <= 0   # trailing or tied
-        if ((_gameHailMary or _driveHailMary)
+        # The last play of Q4, or of a frame the offense is losing (`_periodEnd`): the
+        # drive ends with the frame.
+        # Frames: a tied offense heaves too when a tie is worth less than a win.
+        _gameHailMary = (_periodKind == 'game'
+                         and (_hmDiff < 0 or (_hmDiff == 0 and self._frameTieIsShort()))
+                         and _periodSecs <= 12)
+        # Trailing or tied, and NOT from the offense's own half: the possession is lost
+        # either way, so a heave from there trades a punt's field position for a throw
+        # that almost never scores (see the drive-clock punt above). A format that bars
+        # the punt keeps the heave.
+        from constants import DRIVE_CLOCK_PUNT_MIN_YTE as _DC_PUNT_YTE
+        _driveHailMary = (_dcLastPlay and _hmDiff <= 0
+                          and not self._driveClockFinalSnap()
+                          and (self.yardsToEndzone < _DC_PUNT_YTE
+                               or self.format.suppressPunt(self)))
+        # The last snap of the first half, out of field-goal range but inside this QB's
+        # heave: the half ends either way, so the heave is the only play that can score,
+        # at any score (the two-minute drill at the end of Q2 plays for points whoever
+        # leads). Prod game 4967: the Strangers, last snap of the half on their own 48,
+        # audibled into a run. NFL 2019-23, last 7s of Q2 from the opponent's 36-50: a
+        # quarter of the passes are heaves of 40+ air yards; the sim had no path to one.
+        # Past `hailMaryReach` the ball cannot reach the end zone, so it stays a normal play.
+        _halfHailMary = (_periodKind == 'half'
+                         and self._lastSnapBeforeBreak()
+                         and self.yardsToEndzone <= hailMaryReach(
+                             self.offensiveTeam.rosterDict.get('qb')))
+        # ⚠️ NOT on a plays clock's last snap: that is a final down (`_isFinalDown`), and
+        # `_fourthDownCaller` weighs the heave against the punt and the kick as 4th & goal
+        # from the spot. Heaving there whenever tied or trailing, in any quarter, threw
+        # it away from the opponent's 45 in the first quarter instead of punting.
+        if ((_gameHailMary or _driveHailMary or _halfHailMary)
                 and self.yardsToEndzone >= 30
                 and not self._isGarbageTime(_hmDiff)):
-            fgCanHelp = (_hmDiff >= -self._fgValue() and self.yardsToEndzone <= kickerMaxFg)
+            # Before the break a field goal helps at any score.
+            fgCanHelp = ((_halfHailMary or _hmDiff >= -self._fgValue())
+                         and self.yardsToEndzone <= kickerMaxFg)
             if not fgCanHelp:
                 # A bold coach may gamble the final snap on a gadget (a flea-flicker
                 # deep shot) instead of a straight heave — occasional, gated by the
@@ -8095,6 +8770,7 @@ class Game:
                 self.play.insights['clockMgmt'] = {
                     'decision': 'hailMary',
                     'reason': ('Drive clock expiring, heave for the score' if _driveHailMary
+                               else 'Last snap of the half, heave for the score' if _halfHailMary
                                else 'Desperation, need a miracle score'),
                     'clockRemaining': self.gameClockSeconds,
                     'yardsToEndzone': self.yardsToEndzone,
@@ -8105,8 +8781,9 @@ class Game:
                 self.play.targetSideline = False
                 return
 
-        # Final down — punt / FG / go-for-it decision
-        if self.down == self.gameRules.downsPerSeries:
+        # Final down — punt / FG / go-for-it decision (including a drive clock's last
+        # snap, whatever the down: `_isFinalDown`)
+        if self._isFinalDown():
             self._fourthDownCaller(scoreDiff, coach, isHome)
             # Rule 1: a charged awakened kicker prefers the sure 3 over a punt from
             # WITHIN its (capped) extended range. If the 4th-down logic chose to
@@ -8115,8 +8792,8 @@ class Game:
             # range cap so it doesn't attempt an absurd distance.
             if (self.play.playType == PlayType.Punt and kickerCharged
                     and self.yardsToEndzone <= self._chargedKickerMaxFg(kicker)):
-                fgHelps = scoreDiff >= -self._fgValue() or not (
-                    (self.currentQuarter >= 4 and self.gameClockSeconds <= 300) or self._defenseLockedOut())
+                fgHelps = decisionDiff >= -self._fgValue() or not (
+                    (_periodKind in ('game', 'overtime') and _periodSecs <= 300) or self._defenseLockedOut())
                 if fgHelps:
                     self.play.playType = PlayType.FieldGoal
             # Record decision after the fact
@@ -8213,20 +8890,16 @@ class Game:
             return
         self._driveTeam = team
         self.driveStartYardsToEZ = self.yardsToEndzone
+        self._drivesBy[id(team)] = self._drivesBy.get(id(team), 0) + 1
 
     def turnover(self, offense: FloosTeam.Team, defense: FloosTeam.Team, yards):
+        # The handoff is happening for real now, so any preview noted for it is spent.
+        self._wpNextPossession = None
         # OT possession tracking: detect when each team's possession ends
         # offense = team giving up ball, defense = team receiving ball
-        if self.currentQuarter >= 5 and self.otFirstPossTeam is not None:
-            if offense is self.otFirstPossTeam and not self.otFirstPossComplete:
-                # First team's possession just ended
-                self.otFirstPossComplete = True
-                self.firstOtPossessionComplete = False  # not complete until second team also done
-            elif self.otFirstPossComplete and offense is not self.otFirstPossTeam:
-                # Second team's possession just ended — both teams have had their turn
-                self.otSecondPossComplete = True
-                self.firstOtPossessionComplete = True
-        
+        (self.otFirstPossComplete, self.firstOtPossessionComplete,
+         self.otSecondPossComplete) = self._otFlagsAfterPossessionEnds(offense)
+
         # Possession gate: the format decides who gets the ball on a possession change
         # (chess_clock keeps it with the giver when the receiver is locked out; innings
         # keeps it with the batting team until 3 outs). Default returns the defense, so
@@ -8234,14 +8907,40 @@ class Game:
         # spot EVERY new possession at a fixed place (innings: the batting team's own 20).
         self._clearTrueSpot()                    # a new possession is spotted on a whole yard
         receiver = self.format.possessionReceiver(self, offense, defense)
+        self._placeNewPossession(offense, defense, receiver, yards)
+        # New drive → both sideline-hoop pairs are available again (Sideline Goals).
+        self._hoopPairResult = {}
+
+    def _otFlagsAfterPossessionEnds(self, giver):
+        """(otFirstPossComplete, firstOtPossessionComplete, otSecondPossComplete) once
+        `giver`'s possession ends. Pure: `turnover()` applies it, and the WP preview of
+        the next possession applies it temporarily."""
+        first = self.otFirstPossComplete
+        firstOt = self.firstOtPossessionComplete
+        second = self.otSecondPossComplete
+        if self.currentQuarter >= 5 and self.otFirstPossTeam is not None:
+            if giver is self.otFirstPossTeam and not first:
+                # First team's possession just ended
+                first = True
+                firstOt = False  # not complete until second team also done
+            elif first and giver is not self.otFirstPossTeam:
+                # Second team's possession just ended — both teams have had their turn
+                second = True
+                firstOt = True
+        return first, firstOt, second
+
+    def _placeNewPossession(self, giver, taker, receiver, yards):
+        """Put `receiver` on offense for a fresh series. `newDriveYardsToEndzone` lets a
+        format spot EVERY new possession at a fixed place (innings: the batting team's
+        own 20); a giver that keeps the ball restarts at its own 20."""
         fixedStart = self.format.newDriveYardsToEndzone(self)
-        if receiver is offense:
-            self.offensiveTeam = offense
-            self.defensiveTeam = defense
+        if receiver is giver:
+            self.offensiveTeam = giver
+            self.defensiveTeam = taker
             yards = fixedStart if fixedStart is not None else (self.gameRules.fieldLength - 20)
         else:
-            self.offensiveTeam = defense
-            self.defensiveTeam = offense
+            self.offensiveTeam = taker
+            self.defensiveTeam = giver
             if fixedStart is not None:
                 yards = fixedStart
         self.yardsToEndzone = yards
@@ -8251,8 +8950,54 @@ class Game:
         self.yardsToFirstDown = self._freshSeriesDistance()
         # New possession → fresh drive clock (no-op unless the mechanic is on).
         self._resetDriveClock()
-        # New drive → both sideline-hoop pairs are available again (Sideline Goals).
-        self._hoopPairResult = {}
+
+    # Everything `_placeNewPossession` and the OT flags touch, i.e. what the WP preview
+    # must put back.
+    _POSSESSION_STATE = ('offensiveTeam', 'defensiveTeam', 'yardsToEndzone', 'yardsToSafety',
+                         'down', 'yardsToFirstDown', 'otFirstPossComplete',
+                         'firstOtPossessionComplete', 'otSecondPossComplete',
+                         'driveClockRemaining', 'driveClockExpiredThisPlay')
+
+    def _priceAtNextPossession(self, giver, taker, yards):
+        """Note the possession change the play about to be broadcast has caused, so its
+        win probability is priced at the possession the NEXT snap will actually have.
+
+        ⚠️ EVERY TURNOVER BRANCH BROADCASTS THE PLAY BEFORE `turnover()` RUNS (the field
+        graphic needs the play drawn from the old offense's side), and the broadcast is
+        where WP is resolved. Without this note an interception, a fumble, a turnover on
+        downs, a missed field goal or a punt was priced as if the team that just lost the
+        ball still had it, showing ~0 WPA, and the whole swing landed on the other team's
+        next snap. Measured over 300 games: +1.75 WPA on the snap after a turnover on
+        downs against +0.02 on the play itself, and the snap after was tagged BIG PLAY 67
+        times, often a kneel. Interceptors and strip artists also got no WPA credit.
+
+        Call it with the same arguments the `turnover()` that follows will get. It is
+        consumed by the next play to resolve its WP, and cleared by `turnover()`.
+        """
+        self._wpNextPossession = (giver, taker, yards)
+
+    def _withNextPossession(self, compute):
+        """Run `compute()` with the noted next possession in place, then put the current
+        state back. The preview never calls `possessionReceiver` (innings changes state
+        there); a format that cannot preview its receiver without side effects returns
+        None from `previewPossessionReceiver` and the play is priced as it stands."""
+        pending = getattr(self, '_wpNextPossession', None)
+        self._wpNextPossession = None
+        if pending is None:
+            return compute()
+        giver, taker, yards = pending
+        receiver = self.format.previewPossessionReceiver(self, giver, taker)
+        if receiver is None:
+            return compute()
+        saved = {name: getattr(self, name, None) for name in self._POSSESSION_STATE}
+        try:
+            (self.otFirstPossComplete, self.firstOtPossessionComplete,
+             self.otSecondPossComplete) = self._otFlagsAfterPossessionEnds(giver)
+            self._placeNewPossession(giver, taker, receiver, yards)
+            return compute()
+        finally:
+            for name, value in saved.items():
+                setattr(self, name, value)
 
     def _handleTurnoverOnDowns(self, lastPlayFormatted: bool, driveClockExpired: bool = False,
                                resultOverride: 'PlayResult' = None) -> None:
@@ -8288,6 +9033,7 @@ class Game:
                 self.highlights.insert(0, {'play': self.play})
                 self.leagueHighlights.insert(0, {'play': self.play})
             self.gameFeed.insert(0, {'play': self.play})
+            self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety)
             self.broadcastGameState(includeLastPlay=True)
         self.turnover(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety)
         self._pendingPossessionChange = True
@@ -8396,6 +9142,14 @@ class Game:
         self._hoopPairResult = {}
         self.clockRunning = False
         self._pendingPossessionChange = False
+        # A score that ends a frame sets _pendingKickoff, and the kickoff block is skipped
+        # because this reset owns the frame start. Left set, the flag fired on the NEXT
+        # possession change: a fumble later in the frame printed "<team> kicks off"
+        # (prod game 4073, frame 2).
+        self._pendingKickoff = False
+        # A new frame is a new drive even when the same team starts it, or the per-drive
+        # scoring rate the try decisions read (`_opponentDriveOdds`) is inflated.
+        self._driveTeam = None
         # eventMessage so the frame marker goes out live over the WebSocket (else it only
         # shows on a REST re-fetch — same bug as the chess out-of-time turnover).
         self.broadcastGameState(includeLastPlay=False, eventMessage=frameEvent, isPossessionChange=True)
@@ -8497,7 +9251,9 @@ class Game:
                 self.otSecondPossComplete = True  # defensive score decides OT — let isGameOver() end it
                 self.broadcastGameState(includeLastPlay=True)
                 return
+            self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, 80)
             self.broadcastGameState(includeLastPlay=True)
+            self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, 80)
             self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
             self.turnover(self.defensiveTeam, self.offensiveTeam, 80)
             # ⚠️ THE SCORER KICKS OFF AFTER A DEFENSIVE SCORE TOO (owner, 2026-10-23, the BUF/NOR film: *"the first score in this
@@ -8505,6 +9261,8 @@ class Game:
             # handed the ball to the conceding team at its own 20 and never queued the kickoff the offensive branches do.
             self._pendingKickoff = True
         else:
+            self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam,
+                                        self.yardsToSafety - returnYards)
             self.broadcastGameState(includeLastPlay=True)
             self.turnover(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety - returnYards)
 
@@ -9539,6 +10297,7 @@ class Game:
 
     def _processPlayerPostgame(self):
         """Process player stats after game: sync dicts, update confidence/ratings, compute derived stats"""
+        self._clearMomentumEffect()
         # Sync optimized stat_tracker data to legacy dicts for all players
         for player in self.homeTeam.rosterDict.values():
             if player:
@@ -9559,6 +10318,7 @@ class Game:
                 self._accumulatePostgameStats(player)
 
     def postgame(self):
+        self._clearMomentumEffect()
         if self.isRegularSeasonGame:
             self._accumulateOffenseStats(self.homeTeam, self.homeScore)
             self._accumulateOffenseStats(self.awayTeam, self.awayScore)
@@ -9812,6 +10572,18 @@ class Game:
         self.preGameHomeWinProbability = self.homeTeamWinProbability / 100.0
         self.preGameAwayWinProbability = self.awayTeamWinProbability / 100.0
 
+        # ⚠️ ELO'S OWN ODDS, KEPT APART FROM THE DISPLAYED KICKOFF NUMBER (2026-10-07).
+        # In standard the two are identical (WP at kickoff is pure ELO), but a format may
+        # reshape the displayed WP — Frames reported 30% ELO + 70% coin flip at 0-0,
+        # Innings 35% + 65% — and the ELO update and the upset alert both read the
+        # displayed number. Measured on 322 season-9 Frames games, favorites won at ELO's
+        # rate (ELO 62%, actual 64%) against the squashed 54%, so the squash was simply
+        # wrong: every favorite's win paid ELO as if it were nearly a coin flip, which
+        # inflated the strong teams' ratings, and the upset alert (which needs a 35/65
+        # split) could never fire. Anything that asks "who was expected to win" reads this.
+        self.preGameEloHomeWinProbability = 1.0 / (1.0 + 10 ** (-((self.homeTeamElo or 1500) - (self.awayTeamElo or 1500)) / 400.0))
+        self.preGameEloAwayWinProbability = 1.0 - self.preGameEloHomeWinProbability
+
         # Track previous win probability for WPA (Win Probability Added) calculations
         self.previousHomeWinProbability = self.homeTeamWinProbability
         self.previousAwayWinProbability = self.awayTeamWinProbability
@@ -9859,9 +10631,6 @@ class Game:
         self._applyLeagueCompression(self.homeTeam)
         self._applyLeagueCompression(self.awayTeam)
 
-        # Apply funding morale modifiers (small pregame confidence/determination nudge)
-        self._applyFundingMorale(self.homeTeam)
-        self._applyFundingMorale(self.awayTeam)
 
         # Diagnostic snapshot at game start — captures the effective scaled
         # pressure modifier each team carries into this game. Regular-season
@@ -9927,6 +10696,11 @@ class Game:
         # same compounded stack and stay bounded by the soft floor below.
         self._applyFormOffset(self.homeTeam)
         self._applyFormOffset(self.awayTeam)
+
+        # Facilities the fans fund: the Locker Room's edge in every game and the
+        # Stadium's in home games, as a rating multiplier on the same stack as form.
+        self._applyFacilityEdge(self.homeTeam)
+        self._applyFacilityEdge(self.awayTeam)
 
         # Calibration only (POSITION_FORCE): boost one roster slot on half the
         # league and cut it on the other half, to measure that position's causal
@@ -10045,6 +10819,9 @@ class Game:
                         self.highlights.insert(0, {'play': self.play})
                         self.leagueHighlights.insert(0, {'play': self.play})
                     self.gameFeed.insert(0, {'play': self.play})
+                    if self.play.isFumbleLost or self.play.isInterception:
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam,
+                                                    max(1, self.yardsToSafety + self.play.yardage))
                     self.broadcastGameState(includeLastPlay=True)
                     lastPlayFormatted = True
                     # The play was executed inside playCaller() but the
@@ -10193,6 +10970,7 @@ class Game:
                         self._pendingPossessionChange = True
                         self._pendingKickoff = True
                         self._kickStartsHalf = True
+                    self._rebaseWinProbability()
 
                 elif oldQuarter == 5 and self.currentQuarter == 5:
                     # Additional OT period (still tied)
@@ -10232,6 +11010,7 @@ class Game:
                         self._pendingPossessionChange = True
                         self._pendingKickoff = True
                         self._kickStartsHalf = True
+                    self._rebaseWinProbability()
                 
                 # Quarter start messages
                 if self.currentQuarter == 2 and self.format.usesQuarterBreaks():
@@ -10441,7 +11220,7 @@ class Game:
                             self._inningsMarkerEvent = None
                             if not _marked:
                                 nextTryEvent = {
-                                    'text': f'{self.offensiveTeam.abbr} · next try',
+                                    'text': f'Next try: {self.offensiveTeam.abbr}',
                                     '_type': 'inning',
                                     'quarter': self.currentQuarter,
                                     'timeRemaining': '',
@@ -10607,6 +11386,10 @@ class Game:
                 # Drive Clock (plays unit): one snap spent (seconds unit drains via
                 # consumeGameTime). No-op unless the mechanic is on.
                 self._tickDriveClockPlays()
+                # A made sideline goal is a free snap (the hoop resolved inside the play
+                # call, before this tick, so the refund comes after it).
+                if getattr(self.play, 'hoopMade', False):
+                    self._refundDriveClockSnap()
                 # ⚠️ THESE TWO STATS ARE POSITIONAL, NOT LITERAL. "Third down" means the
                 # last chance to keep the series alive normally and "fourth down" means
                 # the one that ends it — but `downsPerSeries` is mutable (3 to 5), so the
@@ -10671,6 +11454,7 @@ class Game:
                         self.gameFeed.insert(0, {'play': self.play})
                         
                         # Broadcast comprehensive game state
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                         self.broadcastGameState(includeLastPlay=True)
                         
                         # Check if OT should end after score
@@ -10688,6 +11472,7 @@ class Game:
                         self.clockRunning = False  # Clock stops after turnover
                         self.formatPlayText()
                         self.gameFeed.insert(0, {'play': self.play})
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety)
                         self.broadcastGameState(includeLastPlay=True)
                         self.turnover(self.offensiveTeam, self.defensiveTeam, self.yardsToSafety)
                         self._pendingPossessionChange = True
@@ -10779,6 +11564,13 @@ class Game:
                                 returner.addAdvanced(_SCR3.RETURNING, 'fairCatches', 1, _rsr3)
                             elif action == 'muff':
                                 returner.addAdvanced(_SCR3.RETURNING, 'muffs', 1, _rsr3)
+                                # A muff the kicking team recovers is a lost fumble:
+                                # it goes on the returner's line and costs him the
+                                # same -2 a runner pays. A muff his own team falls on
+                                # is only a muff.
+                                if ret.get('muffRecoveredBy') == 'kicking':
+                                    returner.addAdvanced(_SCR3.RETURNING, 'muffsLost', 1, _rsr3)
+                                    returner.stat_tracker.add_fantasy_points(-2)
                             else:
                                 returner.addAdvanced(_SCR3.RETURNING, 'puntReturns', 1, _rsr3)
                                 returner.addAdvanced(_SCR3.RETURNING, 'puntReturnYards', puntReturn, _rsr3)
@@ -10810,8 +11602,22 @@ class Game:
                     #    single biggest swing on a punt, and it did not exist before. ──
                     if action == 'muff' and ret.get('muffRecoveredBy') == 'kicking':
                         self.play.playResult = PlayResult.Fumble
+                        self.play.isFumble = True
                         self.play.isFumbleLost = True
                         self._applyMomentumEvent(MOMENTUM_TURNOVER, self.offensiveTeam)
+                        # ⚠️ A LOST MUFF IS A TURNOVER, and this branch used to set
+                        # only the play flags, so the box score, `games.*_fum_rec`,
+                        # `games.team_stats`, season fumble recoveries and the turnover
+                        # totals all missed it. The same counters every other lost
+                        # fumble increments, with the sides flipped: on a punt the
+                        # OFFENSE is the kicking team, which is the side that recovers.
+                        # Before the broadcast, so the snapshot it sends includes them.
+                        self.offensiveTeam.gameDefenseStats['fumRec'] += 1
+                        self.offensiveTeam.gameDefenseStats['fantasyPoints'] += 2
+                        if self.defensiveTeam is self.homeTeam:
+                            self.homeTurnoversTotal += 1
+                        elif self.defensiveTeam is self.awayTeam:
+                            self.awayTurnoversTotal += 1
                         self.formatPlayText()
                         self.gameFeed.insert(0, {'play': self.play})
                         self.highlights.insert(0, {'play': self.play})
@@ -10822,6 +11628,20 @@ class Game:
                         # the RECEIVING team's goal, so in the punting team's own
                         # attacking coordinates that is `landing` yards out.
                         self.yardsToEndzone = max(1, landing)
+                        # ⚠️ BOTH SPOTS MOVE, AND THE RECOVERY IS A NEW DRIVE (fixed
+                        # 2026-10-28, prod game 5318). This branch set only
+                        # `yardsToEndzone`, and the play loop advances `yardsToSafety`
+                        # by `+=` yardage, so it stayed at the PUNT spot: STRANGERS
+                        # punted from their own 41 with the drive clock nearly out,
+                        # recovered the muff on the STL 3, the clock expired a snap
+                        # later and the Waffles took over at the NYS 41 (the expiry
+                        # hands over at `yardsToSafety`). The drive clock also carried
+                        # the punting drive's dregs into a possession that began with
+                        # the receiving team touching the ball.
+                        self.yardsToSafety = self.gameRules.fieldLength - self.yardsToEndzone
+                        self._resetDriveClock()
+                        self._hoopPairResult = {}
+                        self._driveTeam = None
                         self.down = 1
                         self.yardsToFirstDown = self._freshSeriesDistance()
                         lastPlayFormatted = True
@@ -10845,7 +11665,9 @@ class Game:
                             self.broadcastGameState(includeLastPlay=True)
                             lastPlayFormatted = True
                             break
+                        self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, 80)
                         self.broadcastGameState(includeLastPlay=True)
+                        self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, 80)
                         self._attemptConversion(self.defensiveTeam, self.offensiveTeam,
                                                 trackPtsAllowed=False)
                         self.turnover(self.defensiveTeam, self.offensiveTeam, 80)
@@ -10869,18 +11691,20 @@ class Game:
                     else:
                         newYards = 100 - min(99, max(1, landing + puntReturn))
                     
-                    # Consume time for punt (always stops clock)
-                    playDuration = self.calculatePlayDuration(PlayType.Punt, False)
-                    self.consumeGameTime(playDuration)
-                    self.play.stampClock()
-                    self.checkTwoMinuteWarning()
-                    self.clockRunning = False  # Clock stops after punt
+                    # ⚠️ NO SECOND CLOCK CHARGE HERE (fixed 2026-09-27). The kick, hang and
+                    # return were already charged above; this block was the old one-line
+                    # punt's own `calculatePlayDuration(Punt)` charge, left behind when the
+                    # return model arrived, so every ordinary punt paid the snap-and-kick
+                    # twice (4-6s) while a muff or a return TD, which break out earlier,
+                    # paid it once. The clock still stops: a punt changes possession.
+                    self.clockRunning = False
                     
                     self.formatPlayText()
                     if self.play.scoreChange or self.play.yardage >= 30:
                         self.highlights.insert(0, {'play': self.play})
                         self.leagueHighlights.insert(0, {'play': self.play})
                     self.gameFeed.insert(0, {'play': self.play})
+                    self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, newYards)
                     self.broadcastGameState(includeLastPlay=True)
                     self.turnover(self.offensiveTeam, self.defensiveTeam, newYards)
                     self._pendingPossessionChange = True
@@ -10931,7 +11755,13 @@ class Game:
 
                 # Determine if clock should run after play
                 self.clockRunning = self.shouldClockRun()
-                
+                # A timeout called after a kneel (above) stopped the clock, and nothing has
+                # been snapped since. Re-deriving the clock from the kneel restarted it, so the
+                # defense's next check called a SECOND timeout in the same dead ball (prod
+                # season 12 week 1: Bees, twice at 0:25).
+                if self.play.playType is PlayType.Kneel and self._timeoutCalled:
+                    self.clockRunning = False
+
                 # Check for two-minute warning
                 self.checkTwoMinuteWarning()
 
@@ -10968,6 +11798,7 @@ class Game:
                     self.gameFeed.insert(0, {'play': self.play})
 
                     if self.play.yardage >= self.yardsToEndzone:
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                         self.broadcastGameState(includeLastPlay=True)
                         self.turnover(self.offensiveTeam, self.defensiveTeam, possReset)
                     elif (self.yardsToSafety + self.play.yardage) <= 0:
@@ -10991,8 +11822,10 @@ class Game:
                             self.broadcastGameState(includeLastPlay=True)
                             break
 
+                        self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, possReset)
                         self.broadcastGameState(includeLastPlay=True)
                         await self._pauseBetweenBeats()
+                        self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, possReset)
                         self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
                         self.turnover(self.defensiveTeam, self.offensiveTeam, possReset)
                         # ⚠️ THE SCORER KICKS OFF AFTER A DEFENSIVE SCORE TOO (owner, 2026-10-23, the BUF/NOR film: *"the first score in this
@@ -11000,6 +11833,8 @@ class Game:
                         # handed the ball to the conceding team at its own 20 and never queued the kickoff the offensive branches do.
                         self._pendingKickoff = True
                     else:
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam,
+                                                    self.yardsToSafety + self.play.yardage)
                         self.broadcastGameState(includeLastPlay=True)
                         self.turnover(self.offensiveTeam, self.defensiveTeam, (self.yardsToSafety + self.play.yardage))
                     self._pendingPossessionChange = True
@@ -11037,6 +11872,7 @@ class Game:
                                 if self.checkOvertimeEnd():
                                     break
                                 await self._pauseBetweenBeats()
+                                self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                                 self._attemptConversion(self.offensiveTeam, self.defensiveTeam)
                                 self.turnover(self.offensiveTeam, self.defensiveTeam, possReset)
                                 self._pendingPossessionChange = True
@@ -11094,11 +11930,13 @@ class Game:
                             self.highlights.insert(0, {'play': self.play})
                             self.leagueHighlights.insert(0, {'play': self.play})
                         self.gameFeed.insert(0, {'play': self.play})
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                         self.broadcastGameState(includeLastPlay=True)
                         if self.checkOvertimeEnd():
                             break
 
                         await self._pauseBetweenBeats()
+                        self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                         self._attemptConversion(self.offensiveTeam, self.defensiveTeam)
 
                         self.turnover(self.offensiveTeam, self.defensiveTeam, possReset)
@@ -11176,6 +12014,7 @@ class Game:
                                 break
 
                             await self._pauseBetweenBeats()
+                            self._priceAtNextPossession(self.defensiveTeam, self.offensiveTeam, possReset)
                             self._attemptConversion(self.defensiveTeam, self.offensiveTeam, trackPtsAllowed=False)
 
                             self.turnover(self.defensiveTeam, self.offensiveTeam, possReset)
@@ -11204,6 +12043,7 @@ class Game:
                                 self.gameFeed.insert(0, {'play': self.play})
                             self.highlights.insert(0, {'play': self.play})
                             self.leagueHighlights.insert(0, {'play': self.play})
+                            self._priceAtNextPossession(self.offensiveTeam, self.defensiveTeam, possReset)
                             self.broadcastGameState(includeLastPlay=True)
 
                             # Broadcast score update
@@ -11767,17 +12607,7 @@ class Game:
         inOvertime = self.currentQuarter >= 5
         lateGameMultiplier = 1.3 if (inTwoMinute or inOvertime) else 1.0
 
-        # Comeback urgency: a team trailing by 10+ in Q3 or later plays
-        # with measurable desperation — momentum events for the trailing
-        # side hit 1.15x. Pairs with the asymmetric gap dampener to keep
-        # comeback narratives alive; underdogs were winning ~10pp below
-        # pre-game WP without this push.
-        benefitingScore = self.homeScore if benefitingTeam is self.homeTeam else self.awayScore
-        opposingScore = self.awayScore if benefitingTeam is self.homeTeam else self.homeScore
-        deficit = opposingScore - benefitingScore
-        comebackUrgency = 1.15 if (self.currentQuarter >= 3 and deficit >= self._oneScore() + self._fgValue()) else 1.0
-
-        finalDelta = rawDelta * cascadeMultiplier * gapDamp * mentalResist * streakInertia * lateGameMultiplier * comebackUrgency
+        finalDelta = rawDelta * cascadeMultiplier * gapDamp * mentalResist * streakInertia * lateGameMultiplier
 
         if benefitingTeam is self.homeTeam:
             self.momentum += finalDelta
@@ -11790,59 +12620,81 @@ class Game:
             self.play.isMomentumShift = True
 
     def _applyMomentumEffect(self):
-        """Apply small per-play confidence/determination nudges based on momentum."""
-        # Diagnostic sampling — once per play call, regardless of neutral zone
+        """Hold each player's momentum offset at the level CURRENT momentum calls for.
+
+        ⚠️ A LEVEL, NOT A RUNNING TOTAL (audited 2026-10-18). It used to ADD a nudge on
+        every play momentum was outside the neutral zone and never take it back, so
+        confidence gained while a team had momentum stayed after the momentum was gone,
+        and half of it carried into the next game through `postgameChanges`. The offset
+        is now `MOMENTUM_*_AT_50 x momentum / 50`, re-targeted every play (only the
+        difference from what is already applied is added), so it fades as momentum
+        decays and is removed before the game ends (`_clearMomentumEffect`).
+
+        ⚠️ SYMMETRIC: the team without momentum loses exactly what the team with it gains.
+        The drag used to be 0.3x the boost, a net confidence injection worth about 0.8
+        points a game league-wide that had nothing to do with momentum.
+
+        Sized to keep the effect as large as it was on an average play (0.039 confidence,
+        0.023 determination in force per player). Measured over 1,500 games a side: holding
+        one team at +50 for a whole game moved its win rate ~1.6 points, inside the noise,
+        and drive-to-drive streakiness matched the NFL (+0.010 beyond chance); the meter
+        mostly tracks who is winning. It is a narrative system with a light touch."""
         absMom = abs(self.momentum)
+        # Diagnostic sampling — once per play call, regardless of neutral zone
         if absMom > self._peakAbsMomentum:
             self._peakAbsMomentum = absMom
         if absMom >= 30.0:
             self._playsAbove30Mom += 1
 
-        if absMom < MOMENTUM_NEUTRAL_ZONE:
-            return
+        level = (self.momentum / 50.0) if absMom >= MOMENTUM_NEUTRAL_ZONE else 0.0
+        for team, sign in ((self.homeTeam, 1.0), (self.awayTeam, -1.0)):
+            confTarget = sign * level * MOMENTUM_CONFIDENCE_AT_50
+            detTarget = sign * level * MOMENTUM_DETERMINATION_AT_50
+            for player in team.rosterDict.values():
+                if player is not None:
+                    self._setMomentumOffset(player, confTarget, detTarget)
 
-        effectMagnitude = MOMENTUM_EFFECT_BASE * (abs(self.momentum) / 50.0)
-        effectMagnitude = min(effectMagnitude, MOMENTUM_EFFECT_CAP)
+    def _setMomentumOffset(self, player, confTarget, detTarget):
+        """Move a player's applied momentum offset to (confTarget, detTarget). No
+        `source`, so the confidence shock absorbers stay out of it and the offset can be
+        removed exactly."""
+        applied = self._momentumApplied.get(id(player))
+        conf0, det0 = (applied[1], applied[2]) if applied else (0.0, 0.0)
+        if abs(confTarget - conf0) > 1e-9:
+            player.updateInGameConfidence(confTarget - conf0)
+        if abs(detTarget - det0) > 1e-9:
+            player.updateInGameDetermination(detTarget - det0)
+        self._momentumApplied[id(player)] = (player, confTarget, detTarget)
 
-        if self.momentum > 0:
-            benefiting = self.homeTeam
-            suffering = self.awayTeam
-        else:
-            benefiting = self.awayTeam
-            suffering = self.homeTeam
-
-        # Boost benefiting team
-        for player in benefiting.rosterDict.values():
-            if player is not None:
-                player.updateInGameConfidence(effectMagnitude * 0.6)
-                player.updateInGameDetermination(effectMagnitude * 0.4)
-
-        # Slight drag on suffering team. Was 0.5x the benefiting team's
-        # boost, but post-instrumentation showed favorites winning at
-        # +13pp over pre-game WP and underdogs at -10pp — the drag was
-        # compounding the favorite's advantage into a death spiral. 0.3x
-        # leaves the drag detectable without crushing the trailing team.
-        dragMagnitude = effectMagnitude * 0.3
-        for player in suffering.rosterDict.values():
-            if player is not None:
-                player.updateInGameConfidence(-dragMagnitude * 0.6, source='scoreboard')
-                player.updateInGameDetermination(-dragMagnitude * 0.4)
+    def _clearMomentumEffect(self):
+        """Take every momentum offset back out before postgame folds in-game confidence
+        into the persistent value, so momentum never carries into the next game."""
+        for player, _, _ in list(self._momentumApplied.values()):
+            self._setMomentumOffset(player, 0.0, 0.0)
+        self._momentumApplied = {}
 
     # ─── End Momentum System ────────────────────────────────────────────────
 
     # ─── Funding Morale ───────────────────────────────────────────────────
 
-    def _applyFundingMorale(self, team):
-        """Apply a small pregame confidence/determination nudge based on the
-        team's Locker Room level (Markets→Facilities; migrated levels reproduce
-        the old market-tier morale modifier)."""
-        modifier = team.facilityEffect('morale') if hasattr(team, 'facilityEffect') else 0
-        if modifier == 0:
+    def _applyFacilityEdge(self, team):
+        """The Locker Room (`morale`) and, at home, the Stadium (`home_morale`), as a
+        rating multiplier on the team's game attributes.
+
+        ⚠️ A RATING EDGE, NOT A CONFIDENCE NUDGE (owner, 2026-10-03: facilities must make
+        "a noticeable impact"). The Locker Room used to add its value to pre-game
+        confidence and determination, which at 0.01 measured as nothing, and the Stadium
+        was read by nothing at all. A rating multiplier has a known price: about 0.45 wins
+        a season per 1% (`rating-multiplier -> win-probability transfer`, CLAUDE.md), which
+        is what the level tables in `FACILITY_CATALOG` are sized from."""
+        if not hasattr(team, 'facilityEffect'):
             return
-        for player in team.rosterDict.values():
-            if player is not None and player.gameAttributes is not None:
-                player.updateInGameConfidence(modifier * 0.6)
-                player.updateInGameDetermination(modifier * 0.4)
+        edge = float(team.facilityEffect('morale') or 0.0)
+        if team is self.homeTeam:
+            edge += float(team.facilityEffect('home_morale') or 0.0)
+        if edge:
+            team._facilityEdgeApplied = edge
+            self._applyTeamRatingMult(team, 1.0 + edge)
 
     def _snapshotBaselineRatings(self, team):
         """Record each rostered player's pre-modifier overallRating so the
@@ -13140,6 +13992,44 @@ class Game:
         self._sidelineCutawaysFired += 1
         return eventDict
 
+    def _rebaseWinProbability(self):
+        """Move the WP baseline to the current state without charging the move to any
+        play. For swings that are nobody's doing: the overtime coin toss and kickoff
+        (the receiving team wins ~46% of overtimes, so a tied 50 becomes ~42 for the
+        team receiving at its own 20). Without this the first OT snap carried it as WPA
+        and was tagged BIG PLAY. The last play is set aside while pricing, since its
+        flags (a score, an extra point) describe the previous possession."""
+        savedPlay = getattr(self, 'play', None)
+        self.play = None
+        try:
+            wp = self.calculateWinProbability()
+            credit = self.calculateWinProbability(forAttribution=True)
+        finally:
+            self.play = savedPlay
+        self.homeTeamWinProbability = self.previousHomeWinProbability = wp['home']
+        self.awayTeamWinProbability = self.previousAwayWinProbability = wp['away']
+        self.previousHomeWpCredit = credit['home']
+        self.previousAwayWpCredit = credit['away']
+
+    def _isBigPlay(self, homeWpa, awayWpa):
+        """Does the just-resolved play earn the BIG PLAY tag (|WPA| >= 7.0 either side)?
+
+        ⚠️ A KNEEL OR A SPIKE NEVER DOES. Neither moves the ball or changes the score;
+        all either one does is run or stop the clock. Two things still give them large
+        swings late in Q4. First, the leader-with-the-ball pull in
+        `calculateWinProbability` ramps toward 99 as the clock drains, so every kneel
+        under 2:00 banks a slice of it. Second, the bigger one: turnover branches
+        broadcast BEFORE `turnover()` switches possession, so a trailing team's failed
+        last drive (turnover on downs, a punt, a kickoff after a late score) is priced
+        on the leader's NEXT snap, which is usually the first kneel. Measured over 150
+        games: a kneel was tagged big in 10% of games, with swings up to 55 WP points.
+        The WP chart still moves on those snaps; only the tag (and the momentum bonus
+        the tag fires) is withheld, since a kneel cannot create momentum anyway.
+        """
+        if getattr(self.play, 'playType', None) in (PlayType.Kneel, PlayType.Spike):
+            return False
+        return bool(abs(homeWpa) >= BIG_PLAY_WPA_THRESHOLD or abs(awayWpa) >= BIG_PLAY_WPA_THRESHOLD)
+
     def _resolvePlayWpa(self):
         """Compute win-probability + WPA for the just-resolved play, store it on the
         play, fire the WPA-derived momentum/clutch effects, attribute the WPA to the
@@ -13151,7 +14041,9 @@ class Game:
             return (self.homeTeamWinProbability, self.awayTeamWinProbability,
                     getattr(self.play, 'homeWpa', 0.0), getattr(self.play, 'awayWpa', 0.0))
 
-        winProb = self.calculateWinProbability()
+        winProb, attribWp = self._withNextPossession(lambda: (
+            self.calculateWinProbability(),
+            self.calculateWinProbability(forAttribution=True)))
         newHomeWp = winProb['home']
         newAwayWp = winProb['away']
         homeWpa = float(newHomeWp - self.previousHomeWinProbability)
@@ -13163,7 +14055,6 @@ class Game:
         # inflated season WPA (measured 9.8x a QB per snap, 5.3x after) without touching
         # the WP the fans see or the momentum/clutch effects below, which are the only
         # path from WP back into play outcomes.
-        attribWp = self.calculateWinProbability(forAttribution=True)
         _prevHomeCredit = getattr(self, 'previousHomeWpCredit', self.previousHomeWinProbability)
         _prevAwayCredit = getattr(self, 'previousAwayWpCredit', self.previousAwayWinProbability)
         homeWpaCredit = float(attribWp['home'] - _prevHomeCredit)
@@ -13174,7 +14065,7 @@ class Game:
         self.play.awayWinProbability = newAwayWp
         self.play.homeWpa = round(homeWpa, 2)
         self.play.awayWpa = round(awayWpa, 2)
-        self.play.isBigPlay = bool(abs(homeWpa) >= 7.0 or abs(awayWpa) >= 7.0)
+        self.play.isBigPlay = self._isBigPlay(homeWpa, awayWpa)
 
         # Momentum: big-play bonus to the team that benefited from the swing
         if self.play.isBigPlay:
@@ -13244,8 +14135,18 @@ class Game:
                 creditOff(play.receiver, offenseWpa * WPA_DROP_RECEIVER_SHARE)
                 creditOff(getattr(play, 'passer', None),
                           offenseWpa * (1.0 - WPA_DROP_RECEIVER_SHARE))
+            elif getattr(play, 'receiver', None) is not None and not getattr(play, 'isSack', False):
+                # ⚠️ A TARGETED INCOMPLETION OR INTERCEPTION SPLITS LIKE A COMPLETION. It used to
+                # go all on the QB while a completion gave him only WPA_PASS_QB_SHARE, so he took
+                # 100% of a failed throw and 60% of a good one. While WP barely charged for a
+                # lost down that was invisible; once the fitted model priced an incompletion
+                # (-1.86) and a pick (-8.36) at what they cost, QBs averaged -7.4 WPA a game
+                # while passing as a whole netted +8.3 and their receivers sat well positive.
+                # The ball went to this receiver, so he shares the result either way.
+                creditOff(getattr(play, 'passer', None), offenseWpa * WPA_PASS_QB_SHARE)
+                creditOff(play.receiver, offenseWpa * (1.0 - WPA_PASS_QB_SHARE))
             else:
-                # incompletion / sack / throwaway → all on the QB
+                # sack / throwaway: no target, all on the QB
                 creditOff(getattr(play, 'passer', None), offenseWpa)
         elif pt in (PlayType.FieldGoal, PlayType.ExtraPoint):
             creditOff(getattr(play, 'kicker', None), offenseWpa)
@@ -13528,8 +14429,8 @@ class Game:
         eloHasSettled = bool(isPlayoff) or ((self.week or 0) + 1) >= UPSET_MIN_WEEK
 
         isUpsetAlert = False
-        if eloHasSettled and hasattr(self, 'preGameHomeWinProbability') and self.currentQuarter >= 2:
-            preGameHomeWp = self.preGameHomeWinProbability  # 0-1 decimal
+        if eloHasSettled and hasattr(self, 'preGameEloHomeWinProbability') and self.currentQuarter >= 2:
+            preGameHomeWp = self.preGameEloHomeWinProbability  # 0-1 decimal, ELO's own odds
             if preGameHomeWp < 0.35 and newHomeWp >= 65.0 and teamInPlayoffSpot(self.awayTeam):
                 isUpsetAlert = True
             elif preGameHomeWp > 0.65 and newAwayWp >= 65.0 and teamInPlayoffSpot(self.homeTeam):
@@ -13858,7 +14759,7 @@ class Game:
             if 'homeWpa' not in self.gameFeed[0]:
                 self.gameFeed[0]['homeWpa'] = round(homeWpa, 2)
                 self.gameFeed[0]['awayWpa'] = round(awayWpa, 2)
-                self.gameFeed[0]['isBigPlay'] = bool(abs(homeWpa) >= 7.0 or abs(awayWpa) >= 7.0)
+                self.gameFeed[0]['isBigPlay'] = self._isBigPlay(homeWpa, awayWpa)
                 self.gameFeed[0]['isClutchPlay'] = getattr(self.play, 'isClutchPlay', False)
                 self.gameFeed[0]['isCraftPlay'] = getattr(self.play, 'isCraftPlay', False)
                 self.gameFeed[0]['craftPlayerName'] = getattr(self.play, 'craftPlayerName', None)
@@ -13903,6 +14804,11 @@ class Game:
             # _offenseEffectiveSecs <= 60, so this drain is bounded to the current deadline.
             return ('setupFG', max(8, self._offenseEffectiveSecs() - target))
 
+        # In field-goal range, tied or within a kick, with 1:00-3:00 left: score LAST. A
+        # tied team bleeds the clock, a trailing one stops hurrying (`_isFgSecuredDrain`).
+        if self._isFgSecuredDrain():
+            return ('burnClock', 40) if self._clockMargin() == 0 else ('neutral', DEFAULT_BASE)
+
         # Target format: a score this possession WINS — push to finish (fast huddle)
         # instead of draining, UNLESS a conservative coach is protecting a comfortable
         # lead (then fall through to the burn-clock branches below). Aggressive coaches
@@ -13914,10 +14820,18 @@ class Game:
         # tempo REGARDLESS of the game clock or score: a fast huddle (visible hurry-up
         # in the feed) that also drains the drive clock far slower, so the offense
         # visibly races its own shot clock instead of turning it over.
+        # ⚠️ NOT FOR A LEADER AT THE END OF THE GAME ON A PLAYS CLOCK. A plays clock counts
+        # snaps, so a fast huddle saves none of it and only hands game time back, which
+        # is the one thing a leader late must not do. Prod game 5002: the Normals, up 5
+        # with 3:27 left, went no-huddle on the 7th snap of an 8-play drive. Everyone else
+        # keeps the hurry: dropping it league-wide slowed every drive's last two snaps
+        # and took ~4.6 points a game off scoring (3 seeds x 150 games).
         if self._driveClockActive():
             from constants import DRIVE_CLOCK_HURRY_FRAC
             _u = getattr(self.gameRules, 'driveClockUnit', 'seconds')
-            if (_u == 'plays' and self.driveClockRemaining <= 2) or \
+            _leaderLate = (self._periodEnd()[0] in ('game', 'overtime')
+                           and self._clockMargin() > 0)
+            if (_u == 'plays' and self.driveClockRemaining <= 2 and not _leaderLate) or \
                (_u == 'seconds' and self.driveClockRemaining <= DRIVE_CLOCK_HURRY_FRAC * self._driveClockLimitSecs()):
                 return ('hurryUp', 12)
 
@@ -13968,12 +14882,29 @@ class Game:
                 return ('burnClock', 40)              # ahead in the frame → run the frame out
             if not self._isGarbageTime(_fdiff):
                 return ('hurryUp', 12)                # behind/tied → race to win the frame
+        # ⚠️ BEHIND WITH 2:00-5:00 OF A FRAME LEFT, PICK UP THE PACE (fixed 2026-10-19), the
+        # standard Q4 "mid-late deficit" rule on the frame clock. The standard rule below is
+        # skipped in Frames, so nothing hurried a trailing team until 2:00: prod game 4691,
+        # Raccoons down 3 on total in the last frame (frames level), let 1:39 run off from
+        # 3:14 at a normal huddle. Not for a frame the side behind can no longer win (a
+        # 'half' ending) and not for the side ahead (the frame-leader rule).
+        if (_fdiff is not None and _fdiff < 0 and self._periodEnd()[0] == 'game'
+                and not self._isGarbageTime(_fdiff)):
+            return ('hurryUp', 15 if _fdiff <= -self._maxPossession() else 25)
 
         # About to score a go-ahead TD from the goal line: bleed the clock first so the
         # opponent has no time to answer. Must precede the trailing hurry-up below, which
         # would otherwise race to score early and hand the game back.
         if self._isTdDrainMode():
-            return ('burnClock', 40)
+            return ('burnClock', min(40, self._tdDrainBudget()))
+        # ⚠️ IN FRAMES THE RULES BELOW READ THE WRONG SCOREBOARD. They are the standard
+        # end-of-half and second-half rules, keyed on the quarter and the TOTAL score, so
+        # a team losing the frame but ahead on the total burned the clock on a Q4 lead,
+        # and one winning the frame but behind on the total hurried. The frame branch
+        # above is the tempo rule for Frames; overtime is past all frames and reads as
+        # standard.
+        if _fdiff is not None and q < 5:
+            return ('neutral', DEFAULT_BASE)
         if (q >= 4) and secs <= self.gameRules.timeoutClockThreshold and scoreDiff <= 0 and not garbageTime:
             return ('hurryUp', 12)  # Q4/OT trailing or tied under 2:00
         # ⚠️ END OF THE HALF IS URGENT AT ANY SCORE, and this is the lever that matters
@@ -14037,6 +14968,15 @@ class Game:
             'coachClockIQ': round(self._coachClockIQ(coach), 2),
         }
 
+    def _clampToFrameBuzzer(self, preSnapSecs: int) -> int:
+        """Frames: a huddle never runs into the frame's buzzer; the snap goes off with one
+        second left, whatever the play (the clock drain enforces the same cap, this keeps
+        the reported pre-snap time honest). Identity in every other format."""
+        toEnd = self._frameSecsRemaining()
+        if toEnd is not None and 0 < toEnd <= preSnapSecs:
+            return max(0, toEnd - 1)
+        return preSnapSecs
+
     def calculatePreSnapTime(self) -> int:
         """
         Calculate time consumed before snap (huddle, line up, snap count).
@@ -14058,6 +14998,7 @@ class Game:
             finalTime = self._noHuddlePreSnapSecs()
             if 0 < self.gameClockSeconds <= finalTime:
                 finalTime = max(0, self.gameClockSeconds - 1)
+            finalTime = self._clampToFrameBuzzer(finalTime)
             if hasattr(self, 'play') and self.play is not None and 'tempo' in self.play.insights:
                 self.play.insights['tempo']['noHuddle'] = True
                 self.play.insights['tempo']['finalSeconds'] = finalTime
@@ -14103,6 +15044,12 @@ class Game:
         if _wxPace != 1.0:
             finalTime = max(8, int(round(finalTime * _wxPace)))
 
+        # A goal-line drain never eats the downs it is holding the score for: the coach's
+        # IQ offset, the jitter and the weather can stretch the huddle, but not past the
+        # clock the remaining downs need (`_tdDrainBudget`).
+        if intent == 'burnClock' and self._isTdDrainMode():
+            finalTime = min(finalTime, max(0, self._tdDrainBudget()))
+
         # A play that MUST beat the clock this snap rushes to the line and snaps below the
         # normal huddle floor — a FG unit especially doesn't huddle. Without this the 8s
         # floor would burn a tight clock (e.g. 3s left) before the ball is ever snapped, so
@@ -14112,6 +15059,7 @@ class Game:
         if (self.play is not None and 0 < self.gameClockSeconds <= finalTime
                 and self.play.playType in (PlayType.FieldGoal, PlayType.Pass, PlayType.Run)):
             finalTime = max(0, self.gameClockSeconds - 1)
+        finalTime = self._clampToFrameBuzzer(finalTime)
 
         # Augment the tempo insight with the time math (recordTempoIntent
         # already set intent / baseTime / coachClockIQ).
@@ -14461,7 +15409,7 @@ class Game:
             if landing is not None and landing <= 10:
                 return '{}, downed at the {}'.format(base, landing)
             if retName and landing is not None:
-                text = '{}, fair catch by {} at the {}'.format(base, retName, landing)
+                text = '{}, fair catch by {} at {}'.format(base, retName, self._puntSpotText(landing))
             elif retName:
                 text = '{}, fair catch by {}'.format(base, retName)
             else:
@@ -14470,6 +15418,18 @@ class Game:
             text = base
 
         return text
+
+    def _puntSpotText(self, landing):
+        """Name a punt's landing spot the way a yard line reads. `landing` is yards from
+        the RECEIVING team's own goal (0-100), so a short punt can land past 50: that is
+        the KICKING team's side of the field. Printed raw it read "at the 60"."""
+        if landing < 50:
+            return 'the {}'.format(landing)
+        if landing == 50:
+            return 'midfield'
+        kicking = getattr(self.play, 'offense', None)
+        label = getattr(kicking, 'abbr', None) or getattr(kicking, 'name', None)
+        return 'the {} {}'.format(label, 100 - landing) if label else 'the {}'.format(100 - landing)
 
     def _shouldOnsideKick(self) -> bool:
         """
@@ -14492,20 +15452,30 @@ class Game:
         if deficit <= 0:  # Not trailing
             return False
 
-        # Coach aggressiveness: aggressive coaches try earlier and more consistently
+        # ⚠️ THE NFL RATE BY DEFICIT, CLOCK AND TIMEOUTS (2026-10-26). It used to onside-kick
+        # 75% of the time for any deficit inside 4:00 (8:00 down two scores) and never
+        # looked at timeouts, so a one-score team with three timeouts and 3:30 left gave a
+        # 50-yard field back instead of kicking deep and getting the ball again. See
+        # constants ONSIDE_RATE_TABLE; coach aggressiveness shifts it in log-odds, as the
+        # 4th-down model does.
+        from constants import (ONSIDE_TIME_EDGES, ONSIDE_RATE_TABLE, ONSIDE_AGGR_K,
+                               COACH_ATTR_NEUTRAL, COACH_ATTR_RANGE)
         coach = getattr(self.defensiveTeam, 'coach', None)
-        aggressNorm = (getattr(coach, 'aggressiveness', 80) - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE  # -1.0 to +1.0
-
-        # Time threshold: 4 min for any deficit, 8 min for large deficits (14+)
-        # Aggressive coaches extend the window by up to 60s; conservative coaches shrink it
-        baseThreshold = 480 if deficit >= 2 * self._oneScore() else 240
-        timeThreshold = baseThreshold + int(aggressNorm * 60)
-        if self.gameClockSeconds >= timeThreshold:
+        aggressNorm = ((getattr(coach, 'aggressiveness', COACH_ATTR_NEUTRAL) - COACH_ATTR_NEUTRAL)
+                       / COACH_ATTR_RANGE) if coach else 0.0
+        oneScore = self._maxPossession()
+        band = 'one' if deficit <= oneScore else 'two' if deficit <= 2 * oneScore else 'three'
+        secs = self.gameClockSeconds
+        row = next((i for i, edge in enumerate(ONSIDE_TIME_EDGES) if secs <= edge),
+                   len(ONSIDE_TIME_EDGES) - 1)
+        timeouts = (self.homeTimeoutsRemaining if self.defensiveTeam is self.homeTeam
+                    else self.awayTimeoutsRemaining)
+        base = ONSIDE_RATE_TABLE[band][row][max(0, min(3, int(timeouts)))]
+        if base <= 0.0:
             return False
-
-        # Base 75% → shifts to 60% (conservative) or 90% (aggressive)
-        pct = max(0.40, min(0.95, 0.75 + aggressNorm * 0.15))
-        return random.random() < pct
+        base = min(0.998, max(0.002, base))
+        logit = math.log(base / (1.0 - base)) + ONSIDE_AGGR_K * aggressNorm
+        return random.random() < 1.0 / (1.0 + math.exp(-logit))
 
     def _conversionOptions(self, scoringTeam: FloosTeam.Team, kickAllowed: bool, goRungs: list,
                            kick: dict) -> list:
@@ -14522,7 +15492,43 @@ class Game:
             opts.append((r, float(r['points']), self._estimateConversionProb(scoringTeam, r['distance'])))
         return opts
 
-    def _conversionWinChance(self, margin: float, drives: int, options: list) -> float:
+    def _opponentDriveOdds(self, scoringTeam: FloosTeam.Team) -> tuple:
+        """How the scoring team's coach expects the opponent's drives to go, as
+        (nothing, field goal, touchdown) per drive.
+
+        Two things move it off the league rates (`CONVERSION_DRIVE_ODDS`):
+          * **How the defense has played THIS game.** The opponent's points per drive so
+            far, shrunk toward the league rate by `CONVERSION_DEFENSE_PRIOR_DRIVES` drives
+            of prior, scales its chance of scoring. A defense that has been stopping them
+            makes a tie, or a lead that a field goal erases, worth more; one that has been
+            shredded makes the coach go for it now.
+          * **The coach's temperament.** A conservative coach trusts the defense to make the
+            stop, an aggressive one does not (`CONVERSION_DEFENSE_TRUST_SWING`).
+        """
+        from constants import (CONVERSION_DRIVE_ODDS, CONVERSION_DEFENSE_PRIOR_DRIVES,
+                               CONVERSION_DEFENSE_TRUST_SWING)
+        pNone, pFg, pTdKick, pTdTwo = CONVERSION_DRIVE_ODDS
+        pTd = pTdKick + pTdTwo
+        opp = self.awayTeam if scoringTeam is self.homeTeam else self.homeTeam
+        td = float(getattr(self.gameRules, 'touchdownPoints', 6))
+        xp = float(getattr(self.gameRules, 'extraPointPoints', 1))
+        priorPpd = pFg * float(self._fgValue()) + pTd * (td + xp)
+        drives = self._drivesBy.get(id(opp), 0)
+        points = self._offensePointsBy.get(id(opp), 0)
+        k = CONVERSION_DEFENSE_PRIOR_DRIVES
+        ratio = ((k * priorPpd + points) / (k + drives)) / priorPpd if priorPpd > 0 else 1.0
+        coach = getattr(scoringTeam, 'coach', None)
+        aggressNorm = (getattr(coach, 'aggressiveness', COACH_ATTR_NEUTRAL)
+                       - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE
+        ratio *= max(0.0, 1.0 + aggressNorm * CONVERSION_DEFENSE_TRUST_SWING)
+        scoring = pFg + pTd
+        scaled = min(0.95, scoring * ratio)
+        f = scaled / scoring if scoring > 0 else 0.0
+        return (1.0 - scaled, pFg * f, pTd * f)
+
+    def _conversionWinChance(self, margin: float, drives: int, options: list,
+                             oppOdds: tuple = None, overtime: bool = False,
+                             tieWorth: float = None) -> float:
         """Chance the scoring team wins from `margin` (negative = behind) with `drives`
         possessions left in regulation, the OPPONENT receiving first and the ball
         alternating after that.
@@ -14541,12 +15547,37 @@ class Game:
         fg = float(self._fgValue())
         pNone, pFg, pTdKick, pTdTwo = CONVERSION_DRIVE_ODDS
         pTd = pTdKick + pTdTwo
+        oNone, oFg, oTd = oppOdds if oppOdds is not None else (pNone, pFg, pTd)
         choices = [(pts, p) for _, pts, p in options]
         memo = {}
+        # ⚠️ A TIE IS SUDDEN DEATH, AND WHO GETS THE BALL FIRST MATTERS. The next score wins,
+        # so from a tie with us receiving we win with pUs / (1 - (1-pUs)(1-pThem)), and with
+        # them receiving (1-pThem) times that. In overtime the side due the next possession
+        # is known: the second team's tying try hands the ball to the first team, which is
+        # why a tie there is worth well under a coin flip unless the defense is trusted to
+        # get the stop. A tie at the end of regulation goes to an overtime that could start
+        # either way, so it takes the average, which is exactly 0.5 when the two sides
+        # score at the same rate.
+        pUs, pThem = pFg + pTd, oFg + oTd
+        _sdDenom = 1.0 - (1.0 - pUs) * (1.0 - pThem)
+        sdUsFirst = pUs / _sdDenom if _sdDenom > 0 else 0.5
+        sdThemFirst = (1.0 - pThem) * sdUsFirst
+
+        def tieValue(oursNext):
+            # ⚠️ A TIED FRAME IS HALF A FRAME, NOT OVERTIME. The sudden-death value below
+            # shrinks as the opponent's scoring rate grows, which is right for overtime and
+            # wrong for an earlier frame, where a tie is worth exactly half: valued as sudden
+            # death it read ~0.29 against a hot offense and a team down 1 in a frame went for
+            # two 56% of the time (NFL down 1 in Q4: 16%). Frames passes `tieWorth=0.5`.
+            if tieWorth is not None:
+                return tieWorth
+            if overtime:
+                return sdUsFirst if oursNext else sdThemFirst
+            return 0.5 * (sdUsFirst + sdThemFirst)
 
         def v(m, k, oursNext):
             if k <= 0:
-                return 1.0 if m > 0 else 0.5 if m == 0 else 0.0
+                return 1.0 if m > 0 else tieValue(oursNext) if m == 0 else 0.0
             key = (m, k, oursNext)
             if key in memo:
                 return memo[key]
@@ -14555,13 +15586,29 @@ class Game:
             afterTd = m + sign * td
             conv = [p * nxt(afterTd + sign * pts) + (1 - p) * nxt(afterTd) for pts, p in choices]
             best = (max(conv) if oursNext else min(conv)) if conv else nxt(afterTd)
-            out = pNone * nxt(m) + pFg * nxt(m + sign * fg) + pTd * best
+            if oursNext:
+                out = pNone * nxt(m) + pFg * nxt(m + sign * fg) + pTd * best
+            else:
+                out = oNone * nxt(m) + oFg * nxt(m + sign * fg) + oTd * best
             memo[key] = out
             return out
 
         return v(float(margin), int(drives), False)
 
-    def _chooseConversionByValue(self, scoringTeam: FloosTeam.Team, options: list) -> dict:
+    def _overtimeDrivesAfterTry(self, scoringTeam: FloosTeam.Team) -> int:
+        """Possessions left in the game after this overtime try, for the win-value model.
+        The first team's touchdown leaves the opponent its guaranteed possession (1); the
+        second team's try is the last word (0): a lead wins, a tie goes to sudden death,
+        which the model scores as a coin flip."""
+        if (getattr(self, 'otPeriod', 0) <= 1
+                and scoringTeam is getattr(self, 'otFirstPossTeam', None)
+                and not getattr(self, 'otFirstPossComplete', False)):
+            return 1
+        return 0
+
+    def _chooseConversionByValue(self, scoringTeam: FloosTeam.Team, options: list,
+                                 drives: int = None, margin: float = None,
+                                 secsLeft: float = None, tieWorth: float = None) -> dict:
         """Pick the conversion that leaves the best chance of winning.
 
         ⚠️ THE OLD CHART ONLY EVER LET A TRAILING TEAM GO, AND LET IT GO ALMOST
@@ -14585,36 +15632,71 @@ class Game:
         reaches for.
 
         The safest option is the default; another is taken only for a real edge, nearly
-        always for a clear one, with coach aggressiveness deciding the marginal ones."""
+        always for a clear one, with coach aggressiveness deciding the marginal ones.
+
+        `margin` / `secsLeft` override the scoreboard and the game clock: Frames passes the
+        margin that decides the frame or the match and the frame's own clock
+        (`_chooseFramesConversion`)."""
         from constants import (CONVERSION_SECS_PER_DRIVE, CONVERSION_VALUE_MIN_GAIN,
                                CONVERSION_VALUE_BASE, CONVERSION_VALUE_GAIN_SCALE)
         import random
         q = self.currentQuarter
-        quarterLen = float(getattr(self.gameRules, 'quarterLengthSeconds', 900))
-        secsLeft = max(0.0, float(self.gameClockSeconds)) + max(0, 4 - q) * quarterLen
-        drives = min(8, max(1, round(secsLeft / CONVERSION_SECS_PER_DRIVE)))
-        mine = self.homeScore if scoringTeam is self.homeTeam else self.awayScore
-        theirs = self.awayScore if scoringTeam is self.homeTeam else self.homeScore
-        margin = float(mine - theirs)
+        if secsLeft is None:
+            quarterLen = float(getattr(self.gameRules, 'quarterLengthSeconds', 900))
+            secsLeft = max(0.0, float(self.gameClockSeconds)) + max(0, 4 - q) * quarterLen
+        if margin is None:
+            mine = self.homeScore if scoringTeam is self.homeTeam else self.awayScore
+            theirs = self.awayScore if scoringTeam is self.homeTeam else self.homeScore
+            margin = float(mine - theirs)
+        margin = float(margin)
+        # `drives` given (overtime) is the exact count. Otherwise read it off the clock.
+        # ⚠️ A TRY WITH NO TIME LEFT IS THE LAST PLAY OF REGULATION. The clock split floors
+        # at one drive and the trailing branch at two, so a touchdown at 0:00 used to be
+        # valued as if the game went on, and a team that had just tied it took the 3 about
+        # half the time over the likelier 2.
+        # ⚠️ AND A FEW SECONDS IS NOT A DRIVE EITHER (2026-10-19). The split floored any time
+        # left at one full opponent drive (~36% to score), so a team up 2 with 0:01 left in
+        # a frame went for two to guard against a field goal that could not happen. Below
+        # CONVERSION_MIN_DRIVE_SECS the try is valued as the last word.
+        from constants import CONVERSION_MIN_DRIVE_SECS
+        if drives is None and secsLeft < CONVERSION_MIN_DRIVE_SECS:
+            drives = 0
+        fixedDrives = drives is not None
+        if not fixedDrives:
+            drives = min(8, max(1, round(secsLeft / CONVERSION_SECS_PER_DRIVE)))
         # ⚠️ A TEAM BEHIND PLAYS FOR THE POSSESSIONS IT NEEDS, clock permitting. The even
         # clock split gives a team down 18 with 5:49 left ONE more drive, from which no
         # conversion changes anything — so the model shrugged and kicked what is really a
         # free roll. A trailing side hurries and onside-kicks for more, so it plans on as
         # many own drives as the deficit needs, up to one per CONVERSION_TRAIL_SECS_PER_DRIVE
         # of clock (and always at least one: a stop, an onside kick). Opponent receives first.
-        if margin < 0:
+        if margin < 0 and not fixedDrives:
             from constants import CONVERSION_TRAIL_SECS_PER_DRIVE
             needed = math.ceil(-margin / (self._maxPossession() or 8.0))
             affordable = 1 + int(secsLeft // CONVERSION_TRAIL_SECS_PER_DRIVE)
             drives = max(drives, 2 * max(1, min(needed, affordable)))
-        stand = self._conversionWinChance(margin, drives, options)
+        oppOdds = self._opponentDriveOdds(scoringTeam)
+        overtime = self.currentQuarter >= 5
+        winChance = lambda m: self._conversionWinChance(m, drives, options,
+                                                        oppOdds=oppOdds, overtime=overtime,
+                                                        tieWorth=tieWorth)
+        stand = winChance(margin)
         valued = []
         for rung, pts, p in options:
-            win = p * self._conversionWinChance(margin + pts, drives, options) + (1 - p) * stand
+            win = p * winChance(margin + pts) + (1 - p) * stand
             valued.append((win, p, rung))
-        safest = max(valued, key=lambda t: t[1])          # the highest make chance
         best = max(valued, key=lambda t: (t[0], t[1]))
+        # ⚠️ THE CONSERVATIVE CALL IS THE BEST OF THE SAFER TRIES, NOT THE SAFEST TRY. It
+        # used to be the single most makeable option, which is right when that is the kick
+        # but not under the ladder: in overtime, down 3 after the touchdown, the most
+        # makeable try is the 2 and it loses even when made. A cautious coach there goes
+        # for the TIE (the 3), so the alternative is the most valuable try that is more
+        # likely to convert than the best one. With no such try the best one is the call.
+        saferTries = [t for t in valued if t[1] > best[1]]
+        safest = max(saferTries, key=lambda t: (t[0], t[1])) if saferTries else best
         gain = best[0] - safest[0]
+        coach = getattr(scoringTeam, 'coach', None)
+        aggressNorm = (getattr(coach, 'aggressiveness', 80) - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE
         # ⚠️ A CHASING TEAM MAXIMISES ITS CHANCES HOWEVER SMALL THEY ARE. Down 18 the win
         # chance is ~1% either way, so the absolute edge of a free roll is a rounding error
         # and a flat threshold kicked it — but 1% -> 2% doubles the team's chances. Behind,
@@ -14628,10 +15710,10 @@ class Game:
             gain = gain / max(0.02, 2.0 * safest[0])
         if best[2] is safest[2] or gain <= CONVERSION_VALUE_MIN_GAIN:
             return safest[2]
-        coach = getattr(scoringTeam, 'coach', None)
-        aggressNorm = (getattr(coach, 'aggressiveness', 80) - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE
         pct = CONVERSION_VALUE_BASE + gain * CONVERSION_VALUE_GAIN_SCALE + aggressNorm * 0.15
-        return best[2] if random.random() < max(0.05, min(0.97, pct)) else safest[2]
+        # A clear edge is taken every time. The cap used to be 0.97, so 3% of plainly
+        # decided calls (down 3 at 0:00 with the 4 to win) took the 2 and lost.
+        return best[2] if random.random() < max(0.05, min(1.0, pct)) else safest[2]
 
     def _chooseConversion(self, scoringTeam: FloosTeam.Team) -> dict:
         """Pick the post-TD conversion rung (Conversion-Ladder-aware). Returns a
@@ -14656,19 +15738,31 @@ class Game:
         # kick, byte-identical to the old kick-vs-go decision.
         ladderOn = bool(getattr(self.gameRules, 'conversionLadderEnabled', False))
         kickAllowed = bool(getattr(self.gameRules, 'conversionKickEnabled', True)) and not ladderOn
-        fallback = kick if (kickAllowed or not goRungs) else self._forcedGoRung(scoringTeam, goRungs)
+        # ⚠️ WITH THE KICK GONE, THE DEFAULT IS THE TWO-POINT TRY (owner, 2026-10-15: "the 2
+        # pt conversion should essentially be the default like the 1pt kick usually is"). It
+        # used to be `_forcedGoRung`, which reached up the ladder by coach aggressiveness off
+        # a make-rate estimate calibrated before the goal-line work (it assumes 70% for the
+        # two-pointer, measured 45%), so a 90+ coach took the 3 or the 4 on every touchdown
+        # from the first quarter on. The rungs above it are now taken only where the score
+        # calls for them: Q4 and overtime, on win value.
+        fallback = (kick if (kickAllowed or not goRungs)
+                    else min(goRungs, key=lambda r: r['distance']))
         # Innings: no game clock (quarter is always 1), so the standard Q3/Q4 comeback gate
         # never fires. Going for the TOP rung is the only way to CONTINUE the at-bat, which is
-        # worth far more than a clock game's points-only gamble — so innings has its own policy.
+        # worth far more than a clock game's points-only gamble — so innings has its own policy,
+        # and keeps the aggressiveness-picked rung as the try it settles for.
         from constants import INNINGS_CONTINUATION_ENABLED
         if (INNINGS_CONTINUATION_ENABLED and goRungs
                 and getattr(self.format, 'key', '') == 'innings'):
-            return self._chooseInningsConversion(scoringTeam, goRungs, fallback)
+            inningsFallback = (fallback if (kickAllowed or not goRungs)
+                               else self._forcedGoRung(scoringTeam, goRungs))
+            return self._chooseInningsConversion(scoringTeam, goRungs, inningsFallback)
         # Frames: when the frames finish LEVEL the match falls to the total-points
         # tiebreak, so in the final frame the exact points margin is the whole game.
         # Returns None to defer to the standard policy whenever points aren't decisive.
         if goRungs and getattr(self.format, 'key', '') == 'frames':
-            _framesPick = self._chooseFramesConversion(scoringTeam, goRungs, fallback)
+            _framesPick = self._chooseFramesConversion(
+                scoringTeam, self._conversionOptions(scoringTeam, kickAllowed, goRungs, kick), fallback)
             if _framesPick is not None:
                 return _framesPick
         # Darts: a rung that lands on the target wins outright, and one that overshoots
@@ -14691,6 +15785,18 @@ class Game:
         # this sim, so on expected points alone (1.4 vs 0.95) the model goes for two on
         # nearly every touchdown when there is a lot of game left — correct for the sim's
         # odds, and nothing like football. Other formats keep the desire chart below.
+        # ⚠️ OVERTIME DECIDES ON WIN VALUE TOO, OVER THE POSSESSIONS OVERTIME ACTUALLY HAS.
+        # It used to take the default here, blind to the score, so the second team, down 3
+        # after its touchdown, went for two and lost even when it made it (and down 2 under
+        # the kick rules, kicked one and lost). In the first overtime the second team's try
+        # is the last word (a lead wins, a tie goes on to sudden death), and the first
+        # team's try is followed by exactly one opponent possession. A touchdown in sudden
+        # death ends the game before the try, so that case never gets here.
+        if (goRungs and self.currentQuarter >= 5
+                and getattr(self.format, 'key', 'standard') == 'standard'):
+            return self._chooseConversionByValue(
+                scoringTeam, self._conversionOptions(scoringTeam, kickAllowed, goRungs, kick),
+                drives=self._overtimeDrivesAfterTry(scoringTeam))
         if goRungs and self.currentQuarter <= 4 and getattr(self.format, 'key', 'standard') == 'standard':
             from constants import CONVERSION_VALUE_QUARTERS
             if self.currentQuarter in CONVERSION_VALUE_QUARTERS:
@@ -14815,63 +15921,96 @@ class Game:
         floor = DARTS_LAND_MAKE_FLOOR - aggressNorm * DARTS_LAND_AGGR_SWING + jitter
         return None if pLand >= floor else bank
 
-    def _chooseFramesConversion(self, scoringTeam: FloosTeam.Team, goRungs: list, fallback: dict):
+    def _chooseFramesConversion(self, scoringTeam: FloosTeam.Team, options: list, fallback: dict):
         """Frames post-TD decision, or None to defer to the standard policy.
 
-        Frames is decided by FRAMES WON; total points only matter as the tiebreak when
-        the frames finish LEVEL (`FramesFormat.winnerSide`). So in the final frame, a
-        team that has just levelled the frames is playing a pure points game — and the
-        standard "you're within one score, take the kick" chart is exactly wrong there,
-        because there is no future possession to make the points up. It cost a real match:
-        a team levelled the frames 3-3 with a touchdown and lost the tiebreak by 1.8,
-        when the 4-point rung would have won it.
+        ⚠️ DECIDED ON WIN VALUE OVER THE MARGIN THAT DECIDES THE FRAME OR THE MATCH (fixed
+        2026-10-19). Reported from prod game 4675 (Midnights 48, Raccoons 47): last frame,
+        Raccoons a frame behind, a touchdown with 1:08 left put them ahead IN the frame, so
+        the frames would finish level and the total decide it, where they trailed 48-46.
+        This picked the try with the most EXPECTED POINTS (kick 0.95, two-pointer 0.94),
+        kicked, and lost by one, when only the two-pointer could tie. A tiebreak is a
+        threshold, not a points race. And when the frames would NOT finish level it
+        deferred to the comeback chart below, which reads the TOTAL: a team a frame behind,
+        down 1 in the last frame after its touchdown but ahead on aggregate, kicked to tie
+        the frame and lost the match.
 
-        Only decisive when the frames actually finish level. If either side is ahead on
-        frames the points are irrelevant (defer), and if the scoring team is already
-        ahead on the tiebreak the safe points are the right call (defer)."""
+        Now the standard engine's win-value model (`_chooseConversionByValue`) decides, fed
+        the margin that matters:
+          * the FINAL frame, any time left: the match standing as a points margin
+            (`_framesMatchMargin`), on the game clock;
+          * an earlier frame in its last `FRAMES_END_WINDOW_SECS` (`_periodEnd` 'game'): the
+            frame margin, on the frame clock (a tied frame is worth half, like overtime);
+          * the rest of a frame, and a frame the side behind can no longer win: the default
+            try, as a standard game kicks before Q4. Points there only matter as a distant
+            tiebreak."""
         fmt = self.format
         try:
             n = fmt._frames(self)
         except Exception:
             return None
-        # Only the LAST frame settles the tiebreak — earlier frames still have frames
-        # to win, and points there can be made up later.
-        if int(getattr(self, '_frameIndex', 0)) < n - 1:
-            return None
-
-        fh = float(getattr(self, '_framesWonHome', 0.0))
-        fa = float(getattr(self, '_framesWonAway', 0.0))
+        if self.currentQuarter >= 5:
+            return None          # overtime is past all frames: the standard policy
+        if int(getattr(self, '_frameIndex', 0)) >= n - 1:
+            margin = self._framesMatchMargin(scoringTeam)
+            if margin is None:   # decided whatever the try does
+                return fallback
+            return self._chooseConversionByValue(scoringTeam, options, margin=margin)
+        kind, frameSecs = self._periodEnd()
+        if kind != 'game':
+            return fallback
         from game_formats import framePoints
         curH, curA = framePoints(self)
-        if curH > curA:
-            fh += 1
-        elif curA > curH:
-            fa += 1
-        else:
-            fh += 0.5
-            fa += 0.5
-        if fh != fa:
-            return None      # frames decide the match — points don't come into it
+        frameMargin = (curH - curA) if scoringTeam is self.homeTeam else (curA - curH)
+        return self._chooseConversionByValue(scoringTeam, options, margin=frameMargin,
+                                             secsLeft=frameSecs, tieWorth=0.5)
 
-        # Frames finish LEVEL, so the match is decided by a RAW POINTS COMPARISON.
-        # Every point carries equal weight toward that total and there is no "safe
-        # enough" margin, so the right objective is EXPECTED POINTS rather than the
-        # standard chart's "am I behind, do I need to catch up". That chart returns the
-        # safe kick whenever the team is level or ahead — which is how a side that
-        # levelled the frames 3-3 settled for 1 point and lost the tiebreak by 1.8.
-        cands = list(goRungs) + ([fallback] if fallback not in goRungs else [])
+    def _framesMatchMargin(self, scoringTeam: FloosTeam.Team):
+        """FINAL frame: the scoring team's match standing, as a points margin the win-value
+        model can read (positive = winning, 0 = tied and headed to overtime, negative =
+        losing), or None when no score can change the result.
 
-        def prob(r):
-            if r.get('kind') == 'kick':
-                return self._estimateKickConversionProb(scoringTeam)
-            return self._estimateConversionProb(scoringTeam, r.get('distance', 2))
+        The final frame and the total move together (every point counts in both), and the
+        result is a step function of the total: frames won decide it, and with the frames
+        level the total does, a dead-level total going to overtime. So the standing is the
+        distance from the point where it flips. With a tie point (always total 0, frames
+        level) the margin IS the total margin; without one it sits half a point on the
+        losing side of the first winning total, so 0 is never reached and a make that
+        crosses it wins outright."""
+        from game_formats import framePoints
+        isHome = scoringTeam is self.homeTeam
+        mine = self.homeScore if isHome else self.awayScore
+        theirs = self.awayScore if isHome else self.homeScore
+        total = mine - theirs
+        curH, curA = framePoints(self)
+        offset = ((curH - curA) if isHome else (curA - curH)) - total   # frame = total + offset
+        fh = float(getattr(self, '_framesWonHome', 0.0))
+        fa = float(getattr(self, '_framesWonAway', 0.0))
+        usFrames, themFrames = (fh, fa) if isHome else (fa, fh)
 
-        def expected(r):
-            return float(r.get('points', 0)) * prob(r)
+        def outcome(t):
+            fm = t + offset
+            us = usFrames + (1.0 if fm > 0 else 0.5 if fm == 0 else 0.0)
+            them = themFrames + (1.0 if fm < 0 else 0.5 if fm == 0 else 0.0)
+            if us != them:
+                return 1 if us > them else -1
+            return 1 if t > 0 else 0 if t == 0 else -1
 
-        # Tie-break toward the SAFER (more makeable) option so a coin-flip between two
-        # equal-EV rungs doesn't reach for the long one.
-        return max(cands, key=lambda r: (round(expected(r), 3), prob(r)))
+        # The result can only change where the frame lean or the total crosses zero, so
+        # those two totals (and either side of them) are all that need testing. Scores
+        # are not always whole numbers (voted scoring rules), so nothing here assumes it.
+        eps = 1e-3
+        crit = sorted({0.0, float(-offset)})
+        probes = [crit[0] - 1000.0, crit[-1] + 1000.0]
+        for c in crit:
+            probes += [c - eps, c, c + eps]
+        if len({outcome(t) for t in probes}) == 1:
+            return None
+        if outcome(0.0) == 0:
+            return float(total)
+        winStart = min(c for c in crit if outcome(c + eps) == 1)
+        # Winning AT the threshold reads just above 0; winning only past it, just below.
+        return float(total - winStart) + (eps if outcome(winStart) == 1 else -eps)
 
     def _forcedGoRung(self, scoringTeam: FloosTeam.Team, goRungs: list) -> dict:
         """No-kick mode, NON-comeback pick: with the safe kick gone, a team going for it
@@ -15607,6 +16746,9 @@ class Game:
         """Consume game time. The game-clock effect is format-owned: standard drains
         the clock; play_limit no-ops (its clock is play-count driven); chess_clock
         drains the possessing team's budget and recomputes its synthetic clock."""
+        # Frames: nothing crosses the current frame's buzzer (FramesFormat.clampConsumption).
+        seconds = self.format.clampConsumption(self, seconds)
+        seconds = self._clampToTwoMinuteWarning(seconds)
         self.format.consumeTime(self, seconds)
         # Drive Clock (seconds unit): the possession budget drains with the game clock,
         # so it naturally pauses whenever the game clock is stopped. Only for formats
@@ -15618,6 +16760,24 @@ class Game:
             if self.driveClockRemaining <= 0:
                 self.driveClockRemaining = 0
                 self.driveClockExpiredThisPlay = True
+
+    def _clampToTwoMinuteWarning(self, seconds: int) -> int:
+        """Between plays the clock stops AT the two-minute warning, so the pre-snap window
+        (dead-ball administration and the huddle) may not run it past 2:00. A play in
+        progress still runs through it, as in the NFL; the warning then follows the play.
+
+        ⚠️ FIXED 2026-10-26: the huddle was charged in full and the warning only checked
+        after it, so on prod (season 12 week 1) it fired at 1:23-2:00 in all 32 halves,
+        19.5 seconds late on average and up to 37. That is time the trailing team was
+        meant to keep: `_twoMinuteWarningPending` tells both sides to hold their timeouts
+        for a free stop at 2:00, and the stop came 40 seconds later."""
+        if seconds <= 0 or not getattr(self, '_inPreSnap', False):
+            return seconds
+        if (not self.format.usesQuarterBreaks() or self.twoMinuteWarningShown
+                or self.currentQuarter not in (2, 4)):
+            return seconds
+        room = self.gameClockSeconds - self.gameRules.timeoutClockThreshold
+        return max(0, min(seconds, room))
 
     def checkTwoMinuteWarning(self):
         """Check and trigger two-minute warning"""
@@ -15733,9 +16893,11 @@ class Game:
             self.currentQuarter = 3
             self.gameClockSeconds = self.gameRules.quarterLengthSeconds
             self.isHalftime = False
-            # Reset timeouts for second half
-            self.homeTimeoutsRemaining = 3
-            self.awayTimeoutsRemaining = 3
+            # Reset timeouts for second half (Frames resets per frame instead)
+            _halfTos = self.format.halftimeTimeouts()
+            if _halfTos is not None:
+                self.homeTimeoutsRemaining = _halfTos
+                self.awayTimeoutsRemaining = _halfTos
             self.twoMinuteWarningShown = False
         elif self.currentQuarter == 3:
             self.currentQuarter = 4
@@ -15898,6 +17060,78 @@ class Game:
         if currentPlay is not None and getattr(currentPlay, 'playType', None) == PlayType.ExtraPoint:
             expectedPoints = 0
 
+        # The clock formats (standard, play limit) use the model fitted to the
+        # sim's own outcomes; formats where the score ends the game, and overtime, keep
+        # the earlier hand-built core (overtime then replaces it with its measured model).
+        if getattr(self.format, 'clockWinProbability', False) and self.currentQuarter <= 4:
+            homeWinProb = self._clockModelHomeWp(scoreDiff, total_seconds, eloHomeWp)
+        else:
+            homeWinProb = self._legacyCoreHomeWp(total_seconds, gameProgress, eloWeight, eloHomeWp,
+                                                 scoreDiff, expectedPoints, forAttribution)
+        awayWinProb = 100 - homeWinProb
+
+        # Format-specific win-condition possession pull (e.g. target's match point: a
+        # team on offense that can reach X this possession is pulled toward winning,
+        # ramped by how reachable X is). Regulation only; OT below handles the tie.
+        homeWinProb, awayWinProb = self.format.adjustWinProbability(
+            self, homeWinProb, awayWinProb, expectedPoints)
+
+        # ⚠️ REGULATION HAS ENDED TIED: overtime is next and nobody has the ball yet, so
+        # the honest number is the coin flip (the ELO prior at its end-of-regulation
+        # floor), not whatever field position the final snap left behind. It used to
+        # read 31-79% here and then snap to the overtime model on the first OT play,
+        # which tagged that play BIG PLAY in 3 of 4 overtimes. `scoreDiff` carries the
+        # expected PAT, so a tying touchdown with its try still to come is not caught.
+        if (self.currentQuarter == 4 and self.gameClockSeconds <= 0
+                and scoreDiff == 0 and not self.isGameOver()):
+            homeWinProb = 50.0 + eloWeight * (eloHomeWp - 50.0)
+            awayWinProb = 100 - homeWinProb
+
+        # Overtime win probability — replaces generic formula above. The measured model
+        # covers every overtime state the sim reaches; anything it does not recognize
+        # keeps the generic number.
+        if self.currentQuarter >= 5:
+            otHomeWp = self._overtimeHomeWp()
+            if otHomeWp is not None:
+                # Team strength tilts it by the ELO prior at its end-of-regulation floor
+                # weight, the same tilt the tied 0:00 handoff carries, so the move into
+                # overtime is continuous and equally rated teams read the measured rate.
+                homeWinProb = otHomeWp + eloWeight * (eloHomeWp - 50.0)
+            homeWinProb = max(0.1, min(99.9, homeWinProb))
+            awayWinProb = 100 - homeWinProb
+
+        # Clamp to 0.1% - 99.9% (never show 0% or 100% unless game is actually over).
+        # ⚠️ A TOUCHDOWN WITH ITS TRY STILL OWED IS NOT FINAL, whatever `isGameOver()` says
+        # about the scores in between: down 7 at 0:00 (or in overtime's answering
+        # possession), the touchdown leaves the scorer down 1 and the try decides it.
+        if not self.isGameOver() or self._tryStillOwed():
+            homeWinProb = max(0.1, min(99.9, homeWinProb))
+            awayWinProb = max(0.1, min(99.9, awayWinProb))
+        else:
+            if self.homeScore > self.awayScore:
+                homeWinProb = 100
+                awayWinProb = 0
+            elif self.awayScore > self.homeScore:
+                homeWinProb = 0
+                awayWinProb = 100
+            else:
+                homeWinProb = 50
+                awayWinProb = 50
+
+        return {
+            'home': round(homeWinProb, 1),
+            'away': round(awayWinProb, 1)
+        }
+    
+    def _legacyCoreHomeWp(self, total_seconds, gameProgress, eloWeight, eloHomeWp,
+                          scoreDiff, expectedPoints, forAttribution):
+        """The hand-built WP core: a logistic in (score + damped expected points) whose
+        steepness grows with game progress, blended with the ELO prior on a linear
+        schedule, plus a late-game possession pull. Kept for the formats where the
+        score ends the game (target, darts, frames' blend, innings' fallback) and as
+        overtime's fallback. Audited 2026-10-18 for the clock formats and replaced
+        there by `_clockModelHomeWp`: underconfident (75% won 84%), field position
+        nearly ignored, the ELO prior faded too fast, the first quarter inert."""
         # Adjust expected points based on who has possession
         if self.offensiveTeam == self.homeTeam:
             homeExpected = expectedPoints
@@ -16016,94 +17250,210 @@ class Game:
                 targetWp = 99 if homeLeading else 1
                 homeWinProb = homeWinProb + (targetWp - homeWinProb) * pull
                 awayWinProb = 100 - homeWinProb
+        return homeWinProb
 
-        # Format-specific win-condition possession pull (e.g. target's match point: a
-        # team on offense that can reach X this possession is pulled toward winning,
-        # ramped by how reachable X is). Regulation only; OT below handles the tie.
-        homeWinProb, awayWinProb = self.format.adjustWinProbability(
-            self, homeWinProb, awayWinProb, expectedPoints)
+    def _scoreEndsPossession(self) -> bool:
+        """The play just scored and the ball goes back with a kick: every score but a
+        made sideline goal, after which the scorer keeps the ball and plays on. Win
+        probability prices a scoring play at the possession after it, so reading a hoop
+        as a kickoff handed the ball to the other team for one play: in prod game 4983
+        every make moved win probability against the team that made it (3-8 points),
+        and the next snap swung it back."""
+        play = getattr(self, 'play', None)
+        return (play is not None and bool(getattr(play, 'scoreChange', False))
+                and not getattr(play, 'hoopMade', False))
 
-        # Overtime win probability — replaces generic formula above
-        if self.currentQuarter >= 5:
-            # Match checkOvertimeEnd: 2nd+ OT is sudden death outright; 1st OT becomes
-            # sudden death once both guaranteed possessions are done.
-            isSuddenDeath = self.otPeriod >= 2 or self.otSecondPossComplete
-            homeHasBall = self.offensiveTeam == self.homeTeam
+    def _wpClockFeatures(self, scoreDiff, total_seconds, eloHomeWp) -> dict:
+        """The state the fitted clock model reads, from the home team's side. `wp_fit.py`
+        records exactly this, so the fit and the engine cannot read the game differently.
 
-            if isSuddenDeath and scoreDiff != 0:
-                # Sudden death + someone is leading → game ends on next score or turnover on downs.
-                # Leading team is overwhelmingly likely to win (they can kneel it out or score).
-                leadBonus = min(40, abs(scoreDiff) * 10)  # wider lead = more certain
-                if scoreDiff > 0:
-                    # Home leads
-                    homeWinProb = 85 + leadBonus * 0.3
-                    if homeHasBall:
-                        homeWinProb += 5  # has possession too
-                else:
-                    # Away leads
-                    homeWinProb = 15 - leadBonus * 0.3
-                    if not homeHasBall:
-                        homeWinProb -= 5  # away has possession too
-            elif scoreDiff == 0:
-                # Tied in OT — next score wins (or will win after both possess).
-                # In FG range, WP should reflect the near-certainty of a made kick.
-                yte = self.yardsToEndzone
-                fgDist = yte + 17
-                # Shared with the kick the engine will actually roll — see
-                # Game.fgMakeProbability. These used to carry their own copy of the
-                # curve and silently drifted when the model changed.
-                kicker = self.offensiveTeam.rosterDict.get('k')
-                fgProb = self.fgMakeProbability(kicker, fgDist)
-                # Continuous scoring probability: union of two paths —
-                # FG probability (viable when in range, drops smoothly to
-                # ~0 outside of kicker range) and drive-TD probability
-                # (declines exponentially with yards-to-endzone). Using a
-                # smooth function here avoids large WP swings when the
-                # offense gains a few yards across an arbitrary threshold.
-                tdDriveProb = max(0.02, 0.25 * math.exp(-yte / 40.0))
-                scoringProb = (1 - (1 - fgProb) * (1 - tdDriveProb)) * 100
-
-                if isSuddenDeath:
-                    # Next score wins outright — scoring prob maps directly to WP
-                    offenseWp = max(52, scoringProb)
-                else:
-                    # First/second possession — both teams will get a drive, so
-                    # the current offense's drive position alone shouldn't swing
-                    # WP much. Keep the swing tight (~±8% off 50) so the first
-                    # OT play doesn't create a massive discontinuous jump from
-                    # end-of-regulation 50/50.
-                    offenseWp = 50 + (scoringProb - 50) * 0.15
-
-                if homeHasBall:
-                    homeWinProb = offenseWp
-                else:
-                    homeWinProb = 100 - offenseWp
-            # else: non-sudden-death with score diff — first possession scored,
-            # second team still gets a chance. Use the generic formula from above.
-
-            homeWinProb = max(0.1, min(99.9, homeWinProb))
-            awayWinProb = 100 - homeWinProb
-
-        # Clamp to 0.1% - 99.9% (never show 0% or 100% unless game is actually over)
-        if not self.isGameOver():
-            homeWinProb = max(0.1, min(99.9, homeWinProb))
-            awayWinProb = max(0.1, min(99.9, awayWinProb))
-        else:
-            if self.homeScore > self.awayScore:
-                homeWinProb = 100
-                awayWinProb = 0
-            elif self.awayScore > self.homeScore:
-                homeWinProb = 0
-                awayWinProb = 100
-            else:
-                homeWinProb = 50
-                awayWinProb = 50
-
+        ⚠️ A play that has just SCORED is priced for the possession after it. Every
+        scoring site notes the kickoff with `_priceAtNextPossession`, so the offense is
+        normally the receiving team already; if it is still the scorer (a path that did
+        not note it), the receiver is placed at its own 20 here. After a safety the team
+        that scored receives the free kick."""
+        offense = self.offensiveTeam
+        yte = float(self.yardsToEndzone)
+        down = int(self.down or 1)
+        ytg = float(self.yardsToFirstDown or 10)
+        play = getattr(self, 'play', None)
+        if self._scoreEndsPossession():
+            scorer = getattr(play, 'scoringTeam', None)
+            if scorer is not None:
+                receiver = (scorer if getattr(play, 'isSafety', False)
+                            else (self.awayTeam if scorer is self.homeTeam else self.homeTeam))
+                if receiver is not offense:
+                    offense = receiver
+                    yte = float(self.gameRules.fieldLength - 20)
+                    down = 1
+                    ytg = float(min(self.gameRules.firstDownDistance, yte))
+        p = min(99.5, max(0.5, float(eloHomeWp)))
         return {
-            'home': round(homeWinProb, 1),
-            'away': round(awayWinProb, 1)
+            'homeLead': float(scoreDiff),
+            # Before the opening kickoff nobody has the ball (`offensiveTeam` is None and
+            # the spot reads 0), so no side gets a possession's value. Reading it as the
+            # away team on the goal line put every kickoff about a touchdown toward the
+            # away team; the first snap then booked the correction as a 4-15 point home
+            # swing, often a BIG PLAY with its momentum bonus (prod week 22, all 16 games).
+            'hasBall': offense is not None,
+            'offenseIsHome': offense is self.homeTeam,
+            'yte': yte,
+            'downsLeft': max(0, int(self.gameRules.downsPerSeries) - down),
+            'ytg': ytg,
+            'timeLeft': max(0.0, float(total_seconds)) / 3600.0,
+            'strengthLogit': math.log(p / (100.0 - p)),
         }
-    
+
+    @staticmethod
+    def clockModelWp(features: dict) -> float:
+        """Home win chance (0-100) from `_wpClockFeatures`: the expected final margin
+        (lead + what the current possession is worth + team strength over the time
+        left) over a spread that shrinks with the square root of the time left. The
+        constants are fitted by `wp_fit.py` to the sim's own outcomes."""
+        value = float(np.interp(features['yte'], WP_FIELD_VALUE_YTE, WP_FIELD_VALUE))
+        left = features['downsLeft']
+        if left < len(WP_DOWN_PENALTY):
+            value += WP_DOWN_PENALTY[left] * min(features['ytg'], 15.0) / 10.0
+        if not features.get('hasBall', True):
+            value = 0.0
+        margin = (features['homeLead'] + (value if features['offenseIsHome'] else -value)
+                  + WP_STRENGTH_PER_LOGIT * features['strengthLogit'] * features['timeLeft'])
+        spread = WP_MARGIN_SIGMA * math.sqrt(features['timeLeft'] + WP_TIME_FLOOR)
+        return 50.0 * (1.0 + math.erf(margin / (spread * math.sqrt(2.0))))
+
+    def _clockModelHomeWp(self, scoreDiff, total_seconds, eloHomeWp) -> float:
+        """The fitted model, plus the one state it cannot see: a leader who can kneel the
+        clock out has already won (`_kneelOutDetail`, the same test the play caller uses
+        to take the kneel)."""
+        if not self._scoreEndsPossession():
+            offenseIsHome = self.offensiveTeam is self.homeTeam
+            try:
+                if self._kneelOutDetail(offenseIsHome) is not None:
+                    return 99.9 if offenseIsHome else 0.1
+            except Exception:
+                pass
+        return self.clockModelWp(self._wpClockFeatures(scoreDiff, total_seconds, eloHomeWp))
+
+    def _otTieValue(self) -> float:
+        """Chance (0-1) that a team which has just TIED an overtime goes on to win: it
+        kicks off, and the other team starts sudden death at its own 20."""
+        fresh = self.gameRules.fieldLength - 20
+        return 1.0 - float(np.interp(fresh, OT_NEXT_SCORE_WP_YTE, OT_NEXT_SCORE_WP)) / 100.0
+
+    def _otConversionValue(self, team, margin: float) -> float:
+        """Chance (0-1) that `team` wins after a touchdown that leaves it `margin` points
+        behind (negative = ahead) on a possession whose result is final once the try is
+        taken, unless it ties. The best of the tries the rules allow, at the engine's own
+        make rates; a tie is worth `_otTieValue`."""
+        if margin < 0:
+            return 1.0
+        tie = self._otTieValue()
+
+        def result(m):
+            return 1.0 if m < 0 else (tie if m == 0 else 0.0)
+
+        rungs = self._conversionRungs()
+        kick = next(r for r in rungs if r['kind'] == 'kick')
+        goRungs = [r for r in rungs if r['kind'] == 'go']
+        ladderOn = bool(getattr(self.gameRules, 'conversionLadderEnabled', False))
+        kickAllowed = bool(getattr(self.gameRules, 'conversionKickEnabled', True)) and not ladderOn
+        best = result(margin)
+        for _, points, make in self._conversionOptions(team, kickAllowed, goRungs, kick):
+            best = max(best, make * result(margin - points) + (1 - make) * result(margin))
+        return best
+
+    def _overtimeAnswerWp(self, team, deficit: float, yte: float) -> float:
+        """Chance (0-100) that `team`, on its one guaranteed overtime possession and
+        trailing by `deficit`, wins from `yte` yards out. If the possession fails it loses.
+
+        The drive rates are measured (`OT_ANSWER_*`); what each score is worth follows
+        from the rules. Trailing by a field goal or less, the team kicks when it can: a
+        touchdown is valued through the try, a field goal wins outright or ties (then
+        sudden death with the other team receiving). Trailing by more, only a touchdown
+        keeps it alive. Measured over ~8,100 answering possessions; the model it replaced
+        read down 7 on the 5 at 14% against a measured 32%."""
+        tdPoints = float(getattr(self.gameRules, 'touchdownPoints', 6))
+        fg = self._fgValue()
+        touchdownValue = self._otConversionValue(team, deficit - tdPoints)
+        if deficit <= fg:
+            pTd = float(np.interp(yte, OT_ANSWER_WP_YTE, OT_ANSWER_FG_DRIVE_TD))
+            pScore = float(np.interp(yte, OT_ANSWER_WP_YTE, OT_ANSWER_FG_DRIVE_SCORE))
+            fgValue = 1.0 if deficit < fg else self._otTieValue()
+            return pTd * touchdownValue + max(0.0, pScore - pTd) * fgValue
+        return float(np.interp(yte, OT_ANSWER_WP_YTE, OT_ANSWER_TD_DRIVE_TD)) * touchdownValue
+
+    def _overtimeStateHomeWp(self, offenseIsHome: bool, yte: float, homeScore: float,
+                             awayScore: float, firstComplete: bool, secondComplete: bool):
+        """Home win chance (0-100) for an overtime state with no try pending, or None for
+        one the measured model does not cover."""
+        diff = homeScore - awayScore
+        suddenDeath = self.otPeriod >= 2 or secondComplete
+        if diff != 0 and suddenDeath:
+            # Both guaranteed possessions are done (or it is sudden death) and someone
+            # leads: that is the result.
+            return 100.0 if diff > 0 else 0.0
+        if diff == 0:
+            # "Next score wins" once the first team's possession has ended without a
+            # score (the second team's guaranteed possession, then sudden death); before
+            # that the other team is still owed a possession.
+            nextScoreWins = suddenDeath or firstComplete
+            xs, ys = ((OT_NEXT_SCORE_WP_YTE, OT_NEXT_SCORE_WP) if nextScoreWins
+                      else (OT_FIRST_POSS_WP_YTE, OT_FIRST_POSS_WP))
+            offenseWp = float(np.interp(yte, xs, ys))
+            return offenseWp if offenseIsHome else 100.0 - offenseWp
+        offenseTrails = (diff < 0) == offenseIsHome
+        if firstComplete and offenseTrails:
+            team = self.homeTeam if offenseIsHome else self.awayTeam
+            offenseWp = self._overtimeAnswerWp(team, abs(diff), yte)
+            return offenseWp if offenseIsHome else 100.0 - offenseWp
+        return None
+
+    def _overtimeHomeWp(self):
+        """Home win chance (0-100) in overtime before the team-strength tilt, or None to
+        keep the generic formula.
+
+        A touchdown whose try is still owed is valued as the scorer's best try over the
+        states it leads to: the other team receiving at its own 20, the scorer's
+        possession over. Without this the answering team's touchdown, still a point down
+        with the try to come, read as a finished game: both guaranteed possessions look
+        done and the scores differ."""
+        if not self._tryStillOwed():
+            return self._overtimeStateHomeWp(self.offensiveTeam is self.homeTeam,
+                                             self.yardsToEndzone, self.homeScore,
+                                             self.awayScore, self.otFirstPossComplete,
+                                             self.otSecondPossComplete)
+        scorer = self.play.scoringTeam
+        other = self.awayTeam if scorer is self.homeTeam else self.homeTeam
+        if self.offensiveTeam is scorer:
+            first, _, second = self._otFlagsAfterPossessionEnds(scorer)
+        else:
+            # Already priced at the next possession (`_priceAtNextPossession`).
+            first, second = self.otFirstPossComplete, self.otSecondPossComplete
+        fresh = self.gameRules.fieldLength - 20
+
+        def scorerWpAfter(points):
+            hs = self.homeScore + (points if scorer is self.homeTeam else 0)
+            aw = self.awayScore + (points if scorer is self.awayTeam else 0)
+            homeWp = self._overtimeStateHomeWp(other is self.homeTeam, fresh, hs, aw, first, second)
+            if homeWp is None:
+                return None
+            return homeWp if scorer is self.homeTeam else 100.0 - homeWp
+
+        noTry = scorerWpAfter(0)
+        if noTry is None:
+            return None
+        rungs = self._conversionRungs()
+        kick = next(r for r in rungs if r['kind'] == 'kick')
+        goRungs = [r for r in rungs if r['kind'] == 'go']
+        ladderOn = bool(getattr(self.gameRules, 'conversionLadderEnabled', False))
+        kickAllowed = bool(getattr(self.gameRules, 'conversionKickEnabled', True)) and not ladderOn
+        best = noTry
+        for _, points, make in self._conversionOptions(scorer, kickAllowed, goRungs, kick):
+            made = scorerWpAfter(points)
+            if made is not None:
+                best = max(best, make * made + (1 - make) * noTry)
+        return best if scorer is self.homeTeam else 100.0 - best
+
     def calculateExpectedPoints(self) -> float:
         """
         Calculate expected points from current field position and down/distance.
@@ -16112,7 +17462,7 @@ class Game:
         """
         # After any scoring play, field position is stale (ball is about to be
         # placed for a kickoff). Return neutral EP so it doesn't inflate the WP.
-        if hasattr(self, 'play') and self.play and getattr(self.play, 'scoreChange', False):
+        if self._scoreEndsPossession() or self.offensiveTeam is None:
             return 0.0
 
         # Field position value (0 = own goal line, 100 = opponent goal line)
@@ -16216,6 +17566,10 @@ class Game:
         # makes a missed XP show as a real negative WPA event).
         if hasattr(self, 'play') and self.play is not None:
             self.play.scoringTeam = team
+        # Points the OFFENSE put up (a return touchdown or a safety belongs to the defense
+        # and says nothing about how the other side's defense played).
+        if team is self.offensiveTeam:
+            self._offensePointsBy[id(team)] = self._offensePointsBy.get(id(team), 0) + points
         # Points can be fractional (rule-vote float FG/TD values); round the running
         # totals so float summation never leaves noise (24.000000000000004) on the
         # scoreboard, box score, standings, or a frame's points.
@@ -16711,7 +18065,7 @@ class Play():
         self.homeAbbr = game.homeTeam.abbr
         self.awayAbbr = game.awayTeam.abbr
         self.quarter = game.currentQuarter
-        # Innings: stamp the at-bat context so the play row can show "Top 2 · Try 1"
+        # Innings: stamp the at-bat context so the play row can show "Top 2, Try 1"
         # instead of the meaningless quarter/clock (the clock loop is inert). None off
         # innings, so no effect on other formats.
         if getattr(game.format, 'key', '') == 'innings':
@@ -16724,23 +18078,26 @@ class Play():
             self.inningHalf = None
             self.inningTry = None
         # Frames: stamp the frame number + time remaining IN the frame (10-min frames don't
-        # line up with 15-min quarters), so the play row shows "Frame 2 · 7:30" not a
+        # line up with 15-min quarters), so the play row shows "Frame 2 7:30" not a
         # quarter. None off frames — and None in OT, which is standard points-decided
         # overtime, not a frame (elapsed caps at regulation there, so this would otherwise
-        # stamp every OT play as "Frame 6 · 10:00"). OT plays fall back to the quarter/OT row.
+        # stamp every OT play as "Frame 6 10:00"). OT plays fall back to the quarter/OT row.
         if getattr(game.format, 'key', '') == 'frames' and game.currentQuarter < 5:
             try:
                 fmt = game.format
                 n = fmt._frames(game)
                 frameLen = fmt._regSeconds(game) / n if n else 0
                 elapsed = fmt._elapsed(game)
-                self.frame = min(n, int(elapsed / frameLen) + 1) if frameLen else 1
+                # The frame the game is IN (`_frameIndex`), not the one elapsed time points
+                # at: a conversion after a touchdown on the frame's buzzer belongs to the
+                # frame that touchdown ended, and read "Frame 2 10:00" by elapsed time.
+                self.frame = min(n, int(getattr(game, '_frameIndex', 0)) + 1) if frameLen else 1
                 # Elapsed at which THIS frame ends — lets stampFrameClock recompute the time
                 # LEFT in the frame the play occurred in after the play burns the clock, so the
                 # feed's frame time is post-play like timeRemaining (a play that runs the frame
                 # out reads 0:00; the frame NUMBER stays the one the play happened in).
                 self._frameEndElapsed = self.frame * frameLen if frameLen else None
-                self.frameClock = game.formatTime(int(max(0, frameLen - (elapsed % frameLen)))) if frameLen else '0:00'
+                self.frameClock = game.formatTime(int(max(0, self._frameEndElapsed - elapsed))) if frameLen else '0:00'
             except Exception:
                 self.frame = None
                 self.frameClock = None
@@ -17431,10 +18788,13 @@ class Play():
         elif GAMEPLAN_AVAILABLE and defGameplan is not None:
             offScoreDiff = (self.game.homeScore - self.game.awayScore if isHomePossession
                             else self.game.awayScore - self.game.homeScore)
+            # Frames: the defense reads the frame's ending and margin, as the play caller
+            # does (`_situationalClock`; the real quarter, clock and score elsewhere).
+            _sq, _ss, _sm = self.game._situationalClock()
             scheme = getDefensiveScheme(
                 defGameplan, self.game.down, self.game.yardsToFirstDown,
-                100 - self.game.yardsToEndzone, offScoreDiff,
-                self.game.currentQuarter, self.game.gameClockSeconds,
+                100 - self.game.yardsToEndzone, offScoreDiff if _sm is None else _sm,
+                _sq, _ss,
             )
         else:
             scheme = {'runDefMult': 1.0, 'passDefMult': 1.0, 'passRushMult': 1.0}
@@ -17595,6 +18955,8 @@ class Play():
             else:
                 # Stuffed in the pile. Rarely a loss — bodies stop it where it started.
                 self.yardage = max(-1, min(1, int(round(np.random.normal(QB_SNEAK_STUFF_MEAN, 0.7)))))
+                # Stuffed means he did not get the surge, so he did not cross the plane.
+                self.yardage = min(self.yardage, int(math.ceil(self.yardsToEndzone)) - 1)
             self.insights['sneak'] = {'converted': self.sneakConverted,
                                       'chance': round(chance, 1)}
         elif RUN_GATE_MODEL_V2:
@@ -17657,10 +19019,16 @@ class Play():
         coverageAssignments = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
         passRusherRun = getattr(defGameplanObj, 'passRusher', None) if defGameplanObj else None
         lbPlayer = coverageAssignments.get('te')  # LB = defense team's RB, assigned to cover TE
-        if gapType in ('A-gap', 'B-gap'):
-            self.tackledBy = lbPlayer  # Inside runs: LB is primary tackler
-        else:
-            self.tackledBy = passRusherRun  # Edge runs: DE is primary tackler
+        # ⚠️ THE LEVEL MODEL ALREADY NAMED THE TACKLER, AND THIS USED TO OVERWRITE HIM.
+        # `_resolveRunGates` sets the defender who stopped the carrier at the line, the
+        # second level or in the secondary; reassigning the LB / DE here on every run gave
+        # them every run tackle wherever the carrier was brought down. The gap pick is
+        # only for runs the level model did not resolve (the sneak, the flat cascade).
+        if getattr(self, '_gateOutcome', None) is None:
+            if gapType in ('A-gap', 'B-gap'):
+                self.tackledBy = lbPlayer  # Inside runs: LB is primary tackler
+            else:
+                self.tackledBy = passRusherRun  # Edge runs: DE is primary tackler
         # Derived here rather than read from _defFire, which is assigned further
         # down (below the fumble check) — this block moved above it.
         _defFireEarly = bool(self.awakenedFire and self.awakenedFire.get('situation') == 'strip')
@@ -17803,15 +19171,7 @@ class Play():
 
         # Per-player defensive stats for run plays
         isReg = self.game.isRegularSeasonGame
-        if self.tackledBy and hasattr(self.tackledBy, 'stat_tracker'):
-            self.tackledBy.stat_tracker.add_tackle(isReg)
-            if self.yardage <= 0:
-                self.tackledBy.stat_tracker.add_tfl(isReg)
-        # Safety (QB on defense) gets tackle on runs that break into secondary (10+ yards)
-        # or assist tackle on moderate gains (5+ yards)
-        safetyPlayer = coverageAssignments.get('rb')  # Safety = defense team's QB
-        if safetyPlayer and hasattr(safetyPlayer, 'stat_tracker') and self.yardage >= 5:
-            safetyPlayer.stat_tracker.add_tackle(isReg)
+        self._creditTackle(self.tackledBy, tfl=True)
         if self.forcedFumbleBy and hasattr(self.forcedFumbleBy, 'stat_tracker'):
             self.forcedFumbleBy.stat_tracker.add_forced_fumble(isReg)
 
@@ -18173,8 +19533,7 @@ class Play():
             self.passer.gameStatsDict['rushing']['20+'] += 1
         if yds > self.passer.gameStatsDict['rushing']['longest']:
             self.passer.gameStatsDict['rushing']['longest'] = yds
-        if tackler and hasattr(tackler, 'stat_tracker'):
-            tackler.stat_tracker.add_tackle(isReg)
+        self._creditTackle(tackler, gain=yds)
 
         # Small fumble chance on the scramble (credit the tackler if lost) — never on an awakened fire.
         # Never once he has broken the plane — a scoring scramble is a dead ball (see runPlay).
@@ -18243,8 +19602,10 @@ class Play():
             rb.gameStatsDict['receiving']['longest'] = yards
         self.defense.gameDefenseStats['passYardsAlwd'] += yards
         self.defense.gameDefenseStats['totalYardsAlwd'] += yards
-        if tackler and hasattr(tackler, 'stat_tracker'):
-            tackler.stat_tracker.add_tackle(isReg)
+        # Name him on the play, as every other tackle does (text, defensive WPA, the
+        # tackler's confidence); the checkdown credited the stat and left this unset.
+        self.tackledBy = tackler
+        self._creditTackle(tackler, gain=yards)
         return True
 
     def calculatePressureImpact(self, rushDifferential: float) -> float:
@@ -18453,11 +19814,18 @@ class Play():
         attempts = 0
         firstContactYards = None
         moves = []
+        # The yards before each level arrives shrink near the end zone, where the
+        # defense has no depth to stand in (`_fieldCompression`). 1.0 elsewhere.
+        squeeze1 = self._fieldCompression('first')
+        squeeze2 = self._fieldCompression('second')
+        squeeze3 = self._fieldCompression('third')
+        squeezeDeep = self._fieldCompression('deep')
 
         # ── GATE 1: the line ────────────────────────────────────────────────
         if gapQuality >= RUN_GAP_OPEN:
             # Wide open — nobody to beat. Straight through at full speed.
-            self.yardage = max(2, min(7, _rnd(np.random.normal(3.25, 1.0))))
+            # ...as far as the second level, which the goal line pulls up toward the line.
+            self.yardage = _rnd(max(2, min(7, np.random.normal(3.25, 1.0))) * squeeze2)
         else:
             plugged = gapQuality < RUN_GAP_PLUGGED
             base = RUN_CONTACT_PLUGGED if plugged else RUN_CONTACT_BASE
@@ -18470,14 +19838,17 @@ class Play():
                 moves.append(mv)
             if not broke:
                 self.tackledBy = tackler
-                self.yardage = (max(-3, min(2, _rnd(np.random.normal(0.2, 1.2)))) if plugged
-                                else max(-2, min(3, _rnd(np.random.normal(1.1, 1.3)))))
+                # Stopped by the front. A loss is a loss anywhere; a gain is how far the
+                # front's back row stands off the ball, which the goal line pulls in.
+                _stop = (max(-3, min(2, np.random.normal(0.2, 1.2))) if plugged
+                         else max(-2, min(3, np.random.normal(1.1, 1.3))))
+                self.yardage = self._shortOfPlane(_stop * squeeze1 if _stop > 0 else _stop)
                 return {'level': 1, 'attempts': attempts, 'breaks': breaks, 'lineWins': lineWins,
                         'state': state, 'moves': moves,
                         'firstContactYards': firstContactYards}
             lineWins += 1   # got through the front — NOT a broken tackle
             state = 'fought' if plugged else 'contacted'
-            self.yardage = max(1, min(7, _rnd(np.random.normal(3.05, 1.1))))
+            self.yardage = _rnd(max(1, min(7, np.random.normal(3.05, 1.1))) * squeeze2)
 
         # ── GATE 2: second level ────────────────────────────────────────────
         # A blitzing linebacker is out of the run fit, which makes a clean second
@@ -18502,7 +19873,7 @@ class Play():
                     broke = False
                 if not broke:
                     self.tackledBy = tackler
-                    self.yardage += max(1, min(5, _rnd(np.random.normal(2.4, 1.2))))
+                    self.yardage += _rnd(max(1, min(5, np.random.normal(2.4, 1.2))) * squeeze3)
                     return {'level': 2, 'attempts': attempts, 'breaks': breaks, 'lineWins': lineWins,
                             'state': state, 'moves': moves,
                             'firstContactYards': firstContactYards}
@@ -18510,9 +19881,9 @@ class Play():
                 state = 'contacted'
                 # Broke it, but he is not running clean — a smaller gain than the
                 # back who came through the second level untouched.
-                self.yardage += max(2, min(9, _rnd(np.random.normal(3.9, 1.6))))
+                self.yardage += _rnd(max(2, min(9, np.random.normal(3.9, 1.6))) * squeeze3)
             else:
-                self.yardage += max(4, min(12, _rnd(np.random.normal(6.7, 2.0))))
+                self.yardage += _rnd(max(4, min(12, np.random.normal(6.7, 2.0))) * squeeze3)
 
         # ── GATE 3: open field ──────────────────────────────────────────────
         tackler = self._levelDefender(3, gapType)
@@ -18531,15 +19902,94 @@ class Play():
                     moves.append(mv)
             if not broke:
                 self.tackledBy = tackler
-                self.yardage += max(4, min(16, _rnd(np.random.normal(7.6, 3.0))))
+                self.yardage += _rnd(max(4, min(16, np.random.normal(7.6, 3.0))) * squeezeDeep)
                 return {'level': 3, 'attempts': attempts, 'breaks': breaks, 'lineWins': lineWins,
                         'state': state, 'moves': moves,
                         'firstContactYards': firstContactYards}
             breaks += 1
+        # Past every level: the secondary defender he beat is the one chasing him down.
+        # (On a touchdown nobody tackled him; `_creditTackle` books nothing then.)
+        self.tackledBy = tackler
         remaining = self.yardsToEndzone - self.yardage
         self.yardage += min(remaining, max(10, _rnd(np.random.exponential(12))))
         return {'level': 4, 'attempts': attempts, 'breaks': breaks, 'lineWins': lineWins, 'state': state,
                 'moves': moves, 'firstContactYards': firstContactYards}
+
+    def _creditTackle(self, defender, gain=None, tfl: bool = False) -> None:
+        """Book ONE tackle for the defender who brought the carrier down.
+
+        ⚠️ THE TACKLE STAT USED TO BE CREDITED BY WHAT THE DEFENSE GAVE UP (fixed
+        2026-10-22): the safety got a tackle on every run of 5+ yards and every
+        completion of 15+ on top of the real tackler, the covering defender one on
+        every completion including touchdowns, and every run tackle went to the LB or
+        DE (see `runPlay`). Now a tackled carrier credits exactly one defender, and a
+        carrier who scores credits nobody. `gain` defaults to this play's yardage."""
+        if defender is None or not hasattr(defender, 'stat_tracker'):
+            return
+        gain = self.yardage if gain is None else gain
+        if gain >= self.yardsToEndzone:
+            return
+        isReg = self.game.isRegularSeasonGame
+        defender.stat_tracker.add_tackle(isReg)
+        if tfl and gain <= 0:
+            defender.stat_tracker.add_tfl(isReg)
+
+    def _shortOfPlane(self, gain: float) -> int:
+        """Whole yards for a carrier stopped `gain` yards downfield, never rounded across
+        the goal line.
+
+        ⚠️ ROUNDING SCORED STOPPED RUNS. At the 1 the front's back row stands 0.3-0.9
+        yards off the ball (`GOAL_LINE_DEPTH_RATIO`), all short of the plane, but the stop
+        distance was rounded to whole yards and anything from 0.5 up became a touchdown:
+        RB runs stopped by the front at the 1 still scored about two times in three.
+        A carrier stopped short of the goal line is short of it."""
+        yards = _rnd(gain)
+        if gain < self.yardsToEndzone:
+            yards = min(yards, int(math.ceil(self.yardsToEndzone)) - 1)
+        return yards
+
+    def _fieldCompression(self, level: str) -> float:
+        """How deep a defensive level stands at this snap's distance from the end zone,
+        as a fraction of where it stands at midfield (`GOAL_LINE_DEPTH_RATIO`, measured
+        from NFL tracking). 1.0 away from the goal line or with the flag off.
+
+        ⚠️ THE END ZONE IS TEN YARDS DEEP AND THE DEFENSE CANNOT STAND BEHIND IT. On the
+        2, the deepest defender is 4 yards off the line instead of 15, and the second
+        level is on the goal line rather than 3-5 yards downfield, so a back who gets
+        through the front meets the next man almost at once. Without this a run from
+        the 2 resolved like a 2-to-go run at midfield and scored 62% against 39%."""
+        from constants import GOAL_LINE_COMPRESSION_ENABLED, GOAL_LINE_DEPTH_RATIO
+        if not GOAL_LINE_COMPRESSION_ENABLED:
+            return 1.0
+        table = GOAL_LINE_DEPTH_RATIO[level]
+        yte = int(round(self.yardsToEndzone))
+        return table[yte] if 1 <= yte < len(table) else 1.0
+
+    def _compressOpenness(self, openness: float) -> float:
+        """A receiver's openness after the goal line takes its share of his space.
+
+        Openness is the sim's own 0-100 scale, so the measured change (separation at
+        the catch shrinks to 0.64 of midfield inside the 8, `GOAL_LINE_SEPARATION_RATIO`)
+        is applied in YARDS: map openness to separation through the matched quantile
+        tables, shrink it, map it back. A wide-open man stays more open than a covered
+        one; everyone loses the space the end line takes away.
+
+        ⚠️ IT REACHES THE QUARTERBACK'S READ: these defenders are standing in the end
+        zone at the snap, so the QB sees them."""
+        from constants import (GOAL_LINE_COMPRESSION_ENABLED, GOAL_LINE_SEPARATION_RATIO,
+                               OPENNESS_QUANTILES_SIM, SEPARATION_QUANTILES_NFL)
+        if not GOAL_LINE_COMPRESSION_ENABLED:
+            return openness
+        yte = int(round(self.yardsToEndzone))
+        if not 1 <= yte < len(GOAL_LINE_SEPARATION_RATIO):
+            return openness
+        ratio = GOAL_LINE_SEPARATION_RATIO[yte]
+        if ratio >= 1.0:
+            return openness
+        qs = np.linspace(0.0, 1.0, len(OPENNESS_QUANTILES_SIM))
+        sep = _opennessToSeparation(openness)
+        q = np.interp(sep * ratio, SEPARATION_QUANTILES_NFL, qs)
+        return float(np.interp(q, qs, OPENNESS_QUANTILES_SIM))
 
     def _runnerMove(self, carrier, tackler):
         """A carrier about to be brought down tries to beat the tackler.
@@ -18668,11 +20118,15 @@ class Play():
         risk a tackle in bounds (which leaves the clock running). Outside a
         late-game clock situation, it's the original play-type chance."""
         g = self.game
-        late = (g.currentQuarter >= 4) and g.gameClockSeconds <= 120
+        # Frames: a frame's ending and the frame margin (`_situationalClock`).
+        _sq, _ss, _sm = g._situationalClock()
+        late = (_sq >= 4) and _ss <= 120
         if not late or carrier is None:
             return (batched_randint(1, 100) > baseOobChance, None, 0)
         offHome = self.offense is g.homeTeam
         scoreDiff = (g.homeScore - g.awayScore) if offHome else (g.awayScore - g.homeScore)
+        if _sm is not None:
+            scoreDiff = _sm
         nearSideline = batched_randint(1, 100) <= baseOobChance  # could the play reach the sideline?
         iq = max(0.0, min(1.0, (getattr(carrier.gameAttributes, 'instinct', 80) - 60) / 40.0))
         aware = batched_randint(1, 100) <= 40 + iq * 60          # IQ gates situational awareness
@@ -18706,9 +20160,23 @@ class Play():
         Tentative carriers (C <= 0) just take the spot."""
         if getattr(self, 'isTd', False) or carrier is None:
             return (0, None, 0)
+        # A sneak IS the lunge for the line. Stuffed means buried under the pile, and a
+        # second reach would count the same push twice.
+        if getattr(self, 'sneakConverted', None) is False:
+            return (0, None, 0)
         target = min(self.game.yardsToFirstDown, self.yardsToEndzone)  # marker or goal, whichever is live
         short = target - self.yardage
-        if short < 1 or short > 2:           # only when within a reach
+        # ⚠️ AT THE GOAL LINE THE FRONT IS STANDING WHERE HE WOULD LAND. Two yards of reach
+        # is right at the marker (short-yardage conversion matches the NFL with it), but
+        # near the end zone the front's back row stands a fraction of its midfield depth
+        # off the ball (`GOAL_LINE_DEPTH_RATIO`), on the very spot a two-yard lunge needs.
+        # The window scales by the same ratio the stop does: 2 yards at midfield, 1 inside
+        # the 4. With 2 everywhere, RB runs from the 2 scored 50% against the NFL's 38%,
+        # and the NFL's missing share is exactly the runs that end at the 1.
+        maxReach = 2
+        if target == self.yardsToEndzone:
+            maxReach = max(1, int(round(2 * self._fieldCompression('first'))))
+        if short < 1 or short > maxReach:    # only when within a reach
             return (0, None, 0)
         # ⚠️ FORWARD PROGRESS, OR THERE IS NOTHING TO REACH FROM. The window is measured
         # off where the play ENDED, so a carrier driven BACKWARDS could still be within
@@ -18783,13 +20251,12 @@ class Play():
         defensive coverage intensity, receiver mental state, and natural variance.
         Disciplined receivers are more consistent; frustrated or pressured ones slip.
 
-        ⚠️ THIS IS SEPARATION AT THE BREAK, NOT AT THE CATCH, and it carries no depth term
-        on purpose. The defender closes while the ball is in the air, which happens AFTER
-        the QB has read the field — so that decay belongs to the contest, and is applied
-        once in `calculateCatchProbability` via `_depthClosing`. Subtracting it here
-        instead makes the quarterback clairvoyant about a defender who has not closed yet:
-        measured, deep retention fell 72% -> 53%, undoing what PASS_CALLED_DEPTH_READ_BONUS
-        exists to fix. Reading this value is reading what the QB sees.
+        ⚠️ IT CARRIES NO DEPTH TERM on purpose: it reads "how open for his route", and the
+        contest maps it to yards through per-depth tables (`_opennessToSeparation`), so a
+        deeper route reads the same openness as fewer yards. A depth penalty here instead
+        reaches the quarterback's read: measured, deep retention fell 72% -> 53%, undoing
+        what PASS_CALLED_DEPTH_READ_BONUS exists to fix. Reading this value is reading what
+        the QB sees.
         """
         baseRouteRunning = receiver.gameAttributes.routeRunning
 
@@ -18857,7 +20324,7 @@ class Play():
             # OPPOSITE ways — see routes.coverageEdge — so this is the term that lets a
             # concept beat a coverage and lets the defense be wrong about what it called.
             openness *= _rtsep.coverageEdge(route, coverage)
-        return max(0, min(100, openness)), round(effectiveRouteRunning)
+        return self._compressOpenness(max(0, min(100, openness))), round(effectiveRouteRunning)
     
     def selectPassTarget(self, targetList: list, qbVision: int, qbDiscipline: int, mustThrow: bool = False, aggression: float = 0.0):
         """
@@ -19083,23 +20550,18 @@ class Play():
         actually slow mature offenses, instead of being zeroed out whenever the
         receiver is open.
         """
-        # ⚠️ THE CATCH IS CONTESTED AT THE ARRIVAL GAP, NOT THE GAP AT THE BREAK. A
-        # defender closes for as long as the ball is in the air and flight time scales
-        # with air yards, so the separation a receiver had when the QB decided is not the
-        # separation he has when it gets there. `calculateReceiverOpenness` deliberately
-        # carries no depth term (that is the read's view, taken before any of this), so
-        # the decay is applied HERE, once, to both openness inputs — the completion side
-        # (`coverageDisruption`, `contestPenalty`) and the pick side (`openGap`,
-        # `proximity`) must contest the same gap or they describe different plays.
-        # ⚠️ Applying it in `calculateReceiverOpenness` instead was tried and reverted: it
-        # reaches the QB's read through `selectPassTarget` and took deep retention 72% ->
-        # 53%. Adding it back for the read was worse — it couples every caller to having
-        # come through that one function, and a hand-built target list then reads as
-        # wildly open. One subtraction, at the contest.
-        _closing = _depthClosing(passType)
-        receiverOpenness = max(0.0, receiverOpenness - _closing)
-        if receiverActualOpenness is not None:
-            receiverActualOpenness = max(0.0, receiverActualOpenness - _closing)
+        # ⚠️ THE CATCH IS CONTESTED AT THE REAL GAP, NOT THE ONE THE QB SAW. `openness`
+        # is the PERCEIVED value: vision error plus the called-depth, awakened and
+        # no-huddle-TE read bonuses, each of which is documented as perception only ("the
+        # throw is still resolved against how open the receiver really is"). The catch
+        # read it anyway, and the QB throws to the HIGHEST perceived openness, so a
+        # blanketed receiver who gets the ball was usually chosen because the noise made
+        # him look open, and was then scored as if he were. The defender is where he is.
+        # Both the catch and the pick are contested at the ACTUAL separation in yards, read
+        # through the per-depth tables (`_opennessToSeparation`): the tables are NFL
+        # separation AT ARRIVAL, so the little a defender closes in the air (0.3-0.8 yd at
+        # every depth) is already in them and nothing is subtracted here.
+        _rawActual = receiverActualOpenness if receiverActualOpenness is not None else receiverOpenness
 
         adjustedHands = receiverHands + receiverPressureMod
 
@@ -19124,28 +20586,23 @@ class Play():
             * max(0.0, min(1.0, (100.0 - throwQuality) / 100.0))
         reachFactor = (receiverReach - 60) * _reachW
 
-        # Tier-scaled coverage disruption: short throws are quick-release, so
-        # defenders have little time to make a play; deep throws give DBs more
-        # window to converge. This is the lever that keeps trailing-team offenses
-        # viable — short passes should be reliable even against tight coverage,
-        # so teams can sustain drives in catch-up mode.
-        # Per-tier values live in constants.PASS_TIER_DISRUPTION.
-        from constants import PASS_TIER_DISRUPTION
-        tierMult = PASS_TIER_DISRUPTION.get(getattr(passType, 'name', None), 1.0)
-        coverageDisruption = max(0, (100 - receiverOpenness) / 100) * (defensePassCoverage / 100) * PASS_COVERAGE_DISRUPTION_K * tierMult
         # Baseline coverage pressure: always applies, scales modestly with
-        # defensive rating. Anchored at 70 (league-average) so elite defenses
-        # cost a couple contact points; weak defenses refund a bit. Light touch
-        # to keep the structural lever without crushing baseline completion.
+        # defensive rating. Anchored at the league baseline so elite defenses
+        # cost a couple contact points; weak defenses refund a bit.
         coverageBaseline = (defensePassCoverage - LEAGUE_COVERAGE_BASELINE) * PASS_COVERAGE_BASELINE_SLOPE
-        contactProb = min(96, max(5, baseContact + reachFactor - coverageDisruption - coverageBaseline))
+        contactProb = min(96, max(5, baseContact + reachFactor - coverageBaseline))
 
-        # PHASE 2: Secure — given contact, do they catch it?
-        baseSecure = adjustedHands * 0.95 + 8
-
-        if receiverOpenness < 40:
-            contestPenalty = (40 - receiverOpenness) * 0.35
-            baseSecure -= contestPenalty
+        # PHASE 2: Secure — given contact and nobody on him, does he hold on?
+        # ⚠️ THIS WAS `hands * 0.95 + 8`, ~88% at a league-average 84, so one ball in eight
+        # that reached a WIDE-OPEN receiver fell incomplete with no defender involved, and
+        # completion topped out near 75% at any separation against the NFL's 88% (BDB 2021,
+        # short throws, 3+ yards of separation). An uncontested secure is the drop rate, a
+        # few percent, and it spans receivers by single digits rather than forty points.
+        # Breakups by a defender are no longer charged here; they are the contest below.
+        from constants import (PASS_SECURE_AT_MEAN, PASS_SECURE_HANDS_SLOPE, LEAGUE_COMPRESSION_MEAN,
+                               PASS_BREAKUP_BASE, PASS_BREAKUP_PER_AIR_YARD, PASS_BREAKUP_CAP,
+                               PASS_DEPTH_MEANS)
+        baseSecure = PASS_SECURE_AT_MEAN + (adjustedHands - LEAGUE_COMPRESSION_MEAN) * PASS_SECURE_HANDS_SLOPE
 
         if throwQuality < 50:
             throwDifficulty = (50 - throwQuality) * 0.35
@@ -19153,8 +20610,39 @@ class Play():
 
         secureProb = min(96, max(15, baseSecure))
 
-        # COMBINED: catch = contact AND secure
-        catchProb = (contactProb * secureProb) / 100
+        # PHASE 3: Contest — a defender in reach of the catch point breaks it up.
+        # ⚠️ THIS WAS LINEAR IN OPENNESS ACROSS THE WHOLE SCALE, scaled by a per-tier ladder
+        # (short 0.40 … deep 1.15), so a receiver at openness 80 still paid for a defender
+        # who was not there and a blanketed one on a short throw lost only ~13 points.
+        # Measured on short throws at midfield, completion ran 63% blanketed to 75% wide
+        # open against the NFL's 41% to 88%. Real completion rises steeply over the first
+        # 2-3 yards of separation and is FLAT beyond, because past arm's length the defender
+        # cannot reach the ball (BDB 2021, every depth). So the contest is a logistic in
+        # YARDS of separation at arrival (openness mapped through the matched quantile
+        # tables), one shape fitted across all four depths. The depth ladder is gone: the
+        # per-depth tables already read the same openness as fewer yards on a deeper route,
+        # so a ladder on top charged depth twice — the error its own comments warned about.
+        # What depth DOES change is how well a defender in reach plays the ball: a ball
+        # that hangs gives him time to find it (`PASS_BREAKUP_PER_AIR_YARD`).
+        _depthName = 'deep' if passType is PassType.hailMary else getattr(passType, 'name', 'short')
+        sepYards = _opennessToSeparation(_rawActual, _depthName)
+        from constants import GOAL_LINE_CONTEST_MID_YARDS, GOAL_LINE_CONTEST_MAX_YTE, GOAL_LINE_COMPRESSION_ENABLED
+        _mid = PASS_CONTEST_MID_YARDS
+        if GOAL_LINE_COMPRESSION_ENABLED and 0 < self.yardsToEndzone <= GOAL_LINE_CONTEST_MAX_YTE:
+            _mid = GOAL_LINE_CONTEST_MID_YARDS
+        contest = 1.0 / (1.0 + math.exp((sepYards - _mid) / PASS_CONTEST_WIDTH_YARDS))
+        # A heave hangs longest of all; a throw with no tier (a checkdown) is a flick.
+        _air = 40.0 if passType is PassType.hailMary else \
+            PASS_DEPTH_MEANS.get(getattr(passType, 'name', None), PASS_DEPTH_MEANS['short'])
+        strength = min(1.0, PASS_BREAKUP_BASE + PASS_BREAKUP_PER_AIR_YARD * _air)
+        breakup = min(PASS_BREAKUP_CAP,
+                      contest * strength * defensePassCoverage / LEAGUE_COVERAGE_BASELINE)
+
+        # COMBINED: catch = contact AND secure AND not broken up
+        catchProb = (contactProb * secureProb) / 100 * (1.0 - breakup)
+        from constants import GOAL_LINE_CATCH_CEILING_RATIO, GOAL_LINE_CATCH_CEILING_MAX_YTE
+        if GOAL_LINE_COMPRESSION_ENABLED and 0 < self.yardsToEndzone <= GOAL_LINE_CATCH_CEILING_MAX_YTE:
+            catchProb *= GOAL_LINE_CATCH_CEILING_RATIO
 
         # Hail mary: a contested end-zone heave should connect only as a rare
         # miracle. Scale the catch probability down to the hail-mary target rate
@@ -19163,75 +20651,45 @@ class Play():
         if passType is PassType.hailMary:
             catchProb *= HAIL_MARY_COMPLETION_SCALE
 
-        # INT probability — three independent paths, any of which can pick a
-        # pass (they don't have to co-occur the way the old single-gate model
-        # required):
-        #   1. Bad read — QB throws into coverage. Scales with how covered the
-        #      receiver ACTUALLY is (not how open the QB thought they were), so
-        #      low-vision QBs who target covered receivers get punished here.
-        #   2. Bad throw — an errant ball sails into traffic. The trigger is
-        #      throw quality (independent of the read), but a defender still has
-        #      to be near the target to capitalize: a bad throw to a wide-open
-        #      receiver falls incomplete (and reach may still bail it out), it
-        #      doesn't get picked out of empty space.
-        #   3. Defender's play — an above-average DB jumps a contested throw on
-        #      his own, even when the read and throw were fine.
-        # Combined as independent risks (probabilistic OR) so they stack but
-        # stay bounded. No per-tier multiplier: deep throws already pick more
-        # because their throw quality runs lower.
-        intOpenness = receiverActualOpenness if receiverActualOpenness is not None else receiverOpenness
-        cov = defensePassCoverage
-        # Soft-cap the coverage factor around an 80 baseline (half-slope) instead of reading absolute
-        # coverage (the old cov/100). An evolved league's elevated coverage (mean ~83 vs a young league's
-        # ~75) otherwise compounds the pick rate every season; centering on 80 keeps the INT contribution
-        # league-relative so the rate holds as attributes climb. Feeds pBadRead + pBadThrow below.
-        covFactor = 0.80 + (cov - 80) / 100 * 0.5
-        # ⚠️ THESE WERE HARD KNEES SITTING IN THE MIDDLE OF THEIR OWN DISTRIBUTIONS. They
-        # read `max(0, 50 - openness)/50` and `max(0, 55 - throwQuality)/55`, so risk
-        # switched off COMPLETELY above those points — and the thrown population lives
-        # above them. Measured: the ball goes to the most open man 88% of the time at a
-        # mean openness of 65.4, so the openness gate opened on 23% of short and 25% of
-        # medium throws and the throw gate on 2% and 8%. Interceptions came out
-        # 0.7 / 0.8 / 2.1 / 6.1 by tier against the NFL's 1.2 / 2.5 / 4.2 / 5.5 — nearly
-        # flat below the deep tier, because for three throws in four the model had already
-        # decided a pick was impossible.
-        # Continuous decay instead: risk falls smoothly with separation and with placement
-        # and never reaches zero, because no receiver is so open and no ball so perfectly
-        # placed that a defender cannot make a play on it. The decay constants are set so
-        # a BLANKETED receiver keeps roughly the risk he had before — this lengthens the
-        # tail, it does not re-level the floor.
-        openGap = math.exp(-max(0.0, intOpenness) / INT_OPEN_DECAY)      # ~0 open … 1 blanketed
-        throwGap = math.exp(-max(0.0, throwQuality) / INT_THROW_DECAY)   # ~0 sharp … 1 errant
-        # Proximity: how reachable the ball is for a defender. Full effect when
-        # the receiver is blanketed, fades toward zero once he's wide open
-        # (≥75). The floor is tier-dependent: a short throw can be genuinely
-        # uncontested, but a deep ball always has a safety in the area, so even
-        # an "open" deep receiver leaves a pickable window. This restores the
-        # deep > short INT gradient without a blanket per-tier multiplier.
-        proximityFloor = {
-            PassType.short:    0.00,
-            PassType.medium:   0.05,
-            PassType.long:     0.20,
-            PassType.deep:     0.35,
-            PassType.hailMary: 0.50,
-        }.get(passType, 0.10) if passType is not None else 0.0
-        proximity = max(proximityFloor, min(1.0, (75 - intOpenness) / 55))
-
-        pBadRead = openGap * covFactor * INT_BAD_READ_K
-        pBadThrow = throwGap * (0.4 + 0.6 * covFactor) * proximity * INT_BAD_THROW_K
-        # DB-jumps-the-throw path — the worst attribute over-scaler. Anchored on
-        # LEAGUE_COVERAGE_BASELINE (80, was a fixed 72) so a league-average defender
-        # contributes ~0 here every season and only above-baseline coverage jumps
-        # the throw — keeps an aging league's rising coverage from compounding this
-        # term in the 80-92 band where evolved DBs live.
-        pDefPlay = max(0.0, (cov - LEAGUE_COVERAGE_BASELINE) / 50) * openGap * INT_DEF_PLAY_K
-
-        intFrac = 1 - (1 - pBadRead) * (1 - pBadThrow) * (1 - pDefPlay)
+        # INT probability — a defender in reach of the ball catches it. Two ways to be in
+        # reach, measured on NFL tracking (BDB 2021, see INT_COVER_MAX): the COVERING
+        # defender, by the same reach logistic as a breakup (a pick and a breakup are two
+        # endings of one event), and a HELP defender getting under a ball that hangs, which
+        # grows with flight time and is independent of the covering defender until the
+        # receiver is clear of everyone.
+        # ⚠️ THE OLD MODEL HAD THE WRONG SHAPE, not the wrong level. It read openness less a
+        # per-air-yard closing through three tuned paths, so a blanketed short receiver
+        # picked 10.6% (NFL 4.8%) and an open medium one never (NFL 1.8% at 3+ yards).
+        # Downfield the NFL pick rate is nearly flat in separation — the covering defender
+        # is rarely the one who catches it.
+        # Read at the ACTUAL separation: a QB who misreads coverage throws to a receiver
+        # who is really blanketed, and pays here.
+        from constants import (INT_COVER_MAX, INT_HELP_MAX, INT_HELP_AIR_SCALE, INT_HELP_CLEAR_YARDS,
+                               INT_HELP_CLEAR_WIDTH, INT_PLACEMENT_REF, INT_PLACEMENT_REF_DEFAULT,
+                               INT_COVERAGE_SPAN, PASS_TYPE_DIFFICULTY)
+        pCover = INT_COVER_MAX * contest
+        pHelp = INT_HELP_MAX * (1.0 - math.exp(-_air / INT_HELP_AIR_SCALE)) \
+            / (1.0 + math.exp((sepYards - INT_HELP_CLEAR_YARDS) / INT_HELP_CLEAR_WIDTH))
+        # Modifiers redistribute the measured rate between players; at league average both
+        # are 1. Placement is read FOR A THROW OF THIS KIND (as the YAC multiplier reads it),
+        # centred at INT_PLACEMENT_REF so the league's average throw leaves the rate alone.
+        # The same difficulty `calculateThrowQuality` applied (0.85 for a throw with no tier).
+        _difficulty = PASS_TYPE_DIFFICULTY.get(getattr(passType, 'name', None), 0.85) or 1.0
+        _ref = INT_PLACEMENT_REF.get(_depthName, INT_PLACEMENT_REF_DEFAULT) if passType is not None \
+            else INT_PLACEMENT_REF_DEFAULT
+        throwMult = math.exp((_ref - throwQuality / _difficulty) / INT_THROW_DECAY)
+        # Coverage at half-slope around the baseline, so an evolved league's rising
+        # coverage does not compound the pick rate every season.
+        covFactor = 1.0 + (defensePassCoverage - LEAGUE_COVERAGE_BASELINE) / INT_COVERAGE_SPAN
+        intFrac = 1 - (1 - min(0.9, pCover * throwMult * covFactor)) \
+            * (1 - min(0.9, pHelp * throwMult * covFactor))
         intProb = intFrac * 100
 
         # Drop probability — receiver gets hands on it but doesn't secure
-        nonsecuredContact = (contactProb / 100) * (100 - secureProb)
-        dropProb = nonsecuredContact * 0.3
+        # Breakups no longer live in the secure phase, so an unsecured contact that was
+        # not broken up is the receiver's own drop.
+        nonsecuredContact = (contactProb / 100) * (100 - secureProb) * (1.0 - breakup)
+        dropProb = nonsecuredContact
 
         # ── Weather on the throw ──
         # ⚠️ APPLIED TO THE COMPLETION, NOT TO THROW QUALITY, and that is deliberate.
@@ -19264,11 +20722,7 @@ class Play():
         # (a touchdown); if the end zone is out of the QB's range the ball falls
         # short of it (and is almost certainly incomplete / caught short).
         if passType is PassType.hailMary:
-            arm = 75
-            if self.passer is not None:
-                arm = getattr(getattr(self.passer, 'gameAttributes', None), 'armStrength', 75)
-            maxHeave = 50 + (arm - 70) * 0.4   # ~46 yds (weak arm) → ~62 yds (elite)
-            return max(0, int(min(self.yardsToEndzone, maxHeave)))
+            return max(0, int(min(self.yardsToEndzone, hailMaryReach(self.passer))))
 
         from constants import PASS_DEPTH_MEANS as _PDM
         passTypeParams = {
@@ -19455,10 +20909,13 @@ class Play():
         elif GAMEPLAN_AVAILABLE and defGameplan is not None:
             offScoreDiff = (self.game.homeScore - self.game.awayScore if isHomePossession
                             else self.game.awayScore - self.game.homeScore)
+            # Frames: the defense reads the frame's ending and margin, as the play caller
+            # does (`_situationalClock`; the real quarter, clock and score elsewhere).
+            _sq, _ss, _sm = self.game._situationalClock()
             scheme = getDefensiveScheme(
                 defGameplan, self.game.down, self.game.yardsToFirstDown,
-                100 - self.game.yardsToEndzone, offScoreDiff,
-                self.game.currentQuarter, self.game.gameClockSeconds,
+                100 - self.game.yardsToEndzone, offScoreDiff if _sm is None else _sm,
+                _sq, _ss,
             )
         else:
             scheme = {'runDefMult': 1.0, 'passDefMult': 1.0, 'passRushMult': 1.0}
@@ -19945,7 +21402,10 @@ class Play():
             rbDumps = (self._pocketDecision['decision'] is _qd2.Decision.CHECKDOWN
                        and RB_CHECKDOWN_ENABLED and hasRb)
         # Designed screen: a called play on a clean dropback (no would-be sack).
+        # Never on a Hail Mary: the play IS the heave (prod season 12 week 1, DET's last
+        # snap of the half from the KCS 42 went as a 1-yard screen).
         screenCalled = (not wouldBeSacked and RB_SCREEN_ENABLED and hasRb
+                        and not getattr(self, '_isHailMaryPlay', False)
                         and batched_random() * 100 < RB_SCREEN_CHANCE)
         if screenCalled:
             screenCov = getattr(defGameplanObj, 'coverageAssignments', {}) if defGameplanObj else {}
@@ -19961,12 +21421,20 @@ class Play():
             # STAGE 2: QB selects target based on vision and discipline
             # Desperation: QB must force a throw when throwing away would end the drive
             # or the game unfavorably (4th down while trailing, time expiring while trailing)
-            isTrailing = (self.offense == self.game.homeTeam and self.game.homeScore < self.game.awayScore) or \
-                         (self.offense == self.game.awayTeam and self.game.awayScore < self.game.homeScore)
-            isTied = self.game.homeScore == self.game.awayScore
+            # ⚠️ FRAMES: TRAILING MEANS IN THE FRAME, AND LATE MEANS THE FRAME'S END (fixed
+            # 2026-10-20). This read the TOTAL score and the Q4 clock, so a team behind in
+            # the frame but ahead overall threw it away on fourth down. Prod game 4759: the
+            # Beans, down 4-8 in frame 3 with 0:43 left but up 19-17 overall, went for it
+            # on 4th & 9 and the QB threw it away. `_situationalClock` is the real quarter,
+            # clock and score in every other format.
+            _sq, _ss, _sm = self.game._situationalClock()
+            if _sm is None:
+                _sm = (self.game.homeScore - self.game.awayScore) * (1 if self.offense == self.game.homeTeam else -1)
+            isTrailing = _sm < 0
+            isTied = _sm == 0
             isFourthDown = self.game.down == self.game.gameRules.downsPerSeries
-            isTimeExpiring = self.game.gameClockSeconds <= 30
-            isLateGame = self.game.currentQuarter >= 4
+            isTimeExpiring = _ss <= 30
+            isLateGame = _sq >= 4
             mustThrow = isFourthDown and (isTrailing or (isTied and self.game.currentQuarter >= 5))
             if not mustThrow and isLateGame and isTimeExpiring and isTrailing:
                 mustThrow = True
@@ -20400,8 +21868,12 @@ class Play():
                 # and because the next outcome added would otherwise have to remember.
                 self.receiver.addRcvPassTarget(self.game.isRegularSeasonGame)
 
-                # Roll for outcome
-                outcomeRoll = batched_randint(1, 100)
+                # Roll for outcome. ⚠️ CONTINUOUS, NOT `randint(1, 100)`: the probabilities are
+                # percents with decimals, and an integer roll fires `roll <= 2.7` only 2% of
+                # the time, so every interception chance lost its fractional point (the league
+                # pick rate read ~60% of what the model said) and the lost share fell through
+                # to incompletions. The same truncation `_rnd` exists to stop on yardage.
+                outcomeRoll = batched_random() * 100.0
 
                 # ── The receiver's save ──
                 # ⚠️ AFTER THE BALL IS RESOLVED, NOT BEFORE. The same rule the run game
@@ -20456,7 +21928,7 @@ class Play():
                 self.insights['pass']['catchProbability'] = round(catchProbs['catchProb'])
                 self.insights['pass']['intProbability'] = round(catchProbs['intProb'])
                 self.insights['pass']['dropProbability'] = round(catchProbs['dropProb'])
-                self.insights['pass']['outcomeRoll'] = outcomeRoll
+                self.insights['pass']['outcomeRoll'] = round(outcomeRoll, 1)
 
                 # Check for interception first (bad throw to covered receiver)
                 if outcomeRoll <= catchProbs['intProb']:
@@ -20770,21 +22242,17 @@ class Play():
                     self.defense.updateInGameConfidence(-confBoost)
                     self.isPassCompletion = True
                     
-                    # Per-player defensive stat: covering defender gets tackle on completion
+                    # The covering defender makes the tackle, or the safety on a deep
+                    # completion. ONE tackle: both used to be credited on a 15+ yard catch,
+                    # and the covering defender got one even on a touchdown.
                     isReg = self.game.isRegularSeasonGame
-                    if coveringDefender and hasattr(coveringDefender, 'stat_tracker'):
-                        coveringDefender.stat_tracker.add_tackle(isReg)
-                    # Safety gets tackle on longer completions (deep help / last line)
                     safetyPlayer = coverageAssignments.get('rb')
-                    if safetyPlayer and hasattr(safetyPlayer, 'stat_tracker') and self.yardage >= 15:
-                        safetyPlayer.stat_tracker.add_tackle(isReg)
-
-                    # Fumble on catch — defender strips the ball on the tackle
                     primaryTackler = coveringDefender
                     if safetyPlayer and self.yardage >= 15:
                         primaryTackler = safetyPlayer  # Safety made the tackle on deep plays
                     # Surface tackler so play text can credit the defender
                     self.tackledBy = primaryTackler
+                    self._creditTackle(primaryTackler)
                     # The strip check is the receiving half of the same ball-security
                     # question the run game asks, so it takes the same weather key —
                     # otherwise a wet ball is only wet when a back is holding it.

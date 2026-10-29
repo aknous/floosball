@@ -14,6 +14,9 @@ import json
 from datetime import datetime, timezone
 
 import os
+import secrets
+import threading
+import time
 from logger_config import get_logger
 from api.websocket_manager import manager as ws_manager
 from api.event_models import GameEvent, SeasonEvent, StandingsEvent, SystemEvent, PlayerOffDayEvent
@@ -764,6 +767,8 @@ async def get_team(team_id: int, response: Response):
                     'defensiveRatingStars': PlayerResponseBuilder.calculateStarRating(player.defensiveRating),
                     'defensivePosition': player.defensivePosition.value if player.defensivePosition else None,
                     'termRemaining': player.termRemaining,
+                    # Promoted prospect on his promotion contract: rostered or traded, never cut.
+                    'protectedProspect': bool(getattr(player, 'onProspectContract', False)),
                     'tier': player.playerTier.name if hasattr(player.playerTier, 'name') else str(player.playerTier),
                     'serviceTime': player.serviceTime.value if hasattr(player.serviceTime, 'value') else str(player.serviceTime),
                     'fatigue': round((getattr(player.attributes, 'fatigue', 0.0) or 0.0) * 100, 1),
@@ -1201,16 +1206,7 @@ async def get_players(
 
 
 def _viewingClubFor(user):
-    """Which club's SCOUTING READ a request is served through.
-
-    ⚠️ A SCOUTED VIEW IS PER (CLUB, PROSPECT), SO THERE IS NO SINGLE "THE CLASS" VIEW.
-    Two fans of different clubs looking at the same prospect must see different ranges —
-    that is the feature working, not an inconsistency. A team page shows that club's
-    read; everywhere else shows the viewing user's favourite club's.
-
-    Returns None for a signed-out or club-less user, which reads as a neutral median
-    band rather than as perfect vision.
-    """
+    """The signed-in user's favourite club, or None. Used to accent the viewer's own team."""
     if user is None:
         return None
     favId = getattr(user, 'favorite_team_id', None)
@@ -1223,64 +1219,35 @@ def _viewingClubFor(user):
         return None
 
 
-# A club-less viewer sees the middle of the road: not the truth, and not the worst
-# scout in the league either.
-_NEUTRAL_SCOUT_VISION = 0.5
+def _prospectProjection(player):
+    """A player's TRUE projection for fans: `{expected, ceiling}`, or None.
 
+    expected = overall at trueSkill (natural development)
+    ceiling  = overall at potential (perfect development)
 
-def _scoutedCeiling(player, club):
-    """The potential band this club is shown for this prospect, or None if the player
-    is not a prospect at all.
-
-    ⚠️ THE BAND IS APPLIED SERVER-SIDE. Sending true potential to the client and hiding
-    it in the UI leaks it to anyone who opens the network tab — and potential is the
-    ONE number this whole feature is built on not knowing.
+    ⚠️ FANS SEE THE TRUTH; ONLY THE CLUBS GUESS (owner, 2026-09-27). Each club's scouted
+    read (the scouting model) is what its GM acts on, and it is never presented anywhere.
+    Blurred bands made sense when fans voted on prospects as the GM; the front office is
+    autonomous now, so a fan is watching, not deciding. Serving per-club bands is also
+    what made the same prospect read 81/88 on his team page and 72/74 on his profile.
     """
-    from managers.frontOfficeBrain import isScoutable
-    if not isScoutable(player):
-        return None
     try:
-        from prospect_scouting import scoutedView
-        from managers.frontOfficeBrain import FrontOfficeBrain
-        sm = getattr(floosball_app, 'seasonManager', None)
-        season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
-        week = (sm.currentSeason.currentWeek if sm and sm.currentSeason else 1) or 1
-        if club is None:
-            vision, viewerId = _NEUTRAL_SCOUT_VISION, 0
-        else:
-            brain = FrontOfficeBrain(floosball_app.playerManager)
-            vision = brain.scoutingVision(getattr(club, 'coach', None), club)
-            viewerId = getattr(club, 'id', None) or 0
-        return scoutedView(player, viewerId, season, vision, week)
-    except Exception as e:
-        logger.warning(f"Scouted view failed for player {getattr(player, 'id', '?')}: {e}")
+        return {"expected": round(float(player.computeExpectedRating()), 1),
+                "ceiling": round(float(player.computeCeilingRating()), 1)}
+    except Exception:
         return None
-
-
-def _isUndraftedProspect(p) -> bool:
-    """An upcoming-rookie / prospect that no team has drafted yet. Their projected
-    Expected/Ceiling are hidden from the profile so the only signal is the scouting-
-    blurred range on the rookie ballot (no fog-of-war loophole). Reveals the moment a
-    team drafts them (drafting_team_id set)."""
-    return (getattr(p, 'drafting_team_id', None) is None
-            and (getattr(p, 'is_upcoming_rookie', False) or getattr(p, 'is_prospect', False)))
 
 
 @app.get("/api/players/{player_id}", response_model=Dict[str, Any])
-async def get_player(player_id: int, response: Response,
-                    user: Optional[_User] = Depends(_getOptionalUser)):
+async def get_player(player_id: int, response: Response):
     """
     Get detailed information about a specific player
 
     Returns:
         Full player object with attributes, stats, and history
     """
-    # ⚠️ THE BODY NOW CHANGES WHEN A USER IS ATTACHED — a prospect's potential band is
-    # read through the caller's own club, so two fans see different ranges for the same
-    # player. `public, max-age=120` on that is the documented double fault: a shared
-    # cache can hand one user's view to the next caller, and the browser can answer a
-    # refetch out of a body captured for somebody else.
-    response.headers["Cache-Control"] = _perUserCacheControl(user, "public, max-age=120")
+    # The same body for every caller (no per-club prospect reads any more).
+    response.headers["Cache-Control"] = "public, max-age=120"
     if floosball_app is None:
         raise HTTPException(status_code=503, detail="Application not initialized")
     
@@ -1306,33 +1273,11 @@ async def get_player(player_id: int, response: Response,
         player_dict['number'] = player.currentNumber
         player_dict['ratingValue'] = player.playerRating
         # Projected Expected (overall at trueSkill — natural development) and Ceiling
-        # (overall at potential — perfect development) — drawn as markers on the
-        # overall rating gauge. Both >= current when there's headroom. Hidden for
-        # undrafted prospects (scouting-blurred range on the ballot is the only signal).
-        scouted = _scoutedCeiling(player, _viewingClubFor(user))
-        if scouted is not None:
-            # ⚠️ A BAND, NOT A BLANK. This used to null the projection outright for an
-            # undrafted prospect, which is airtight and tells a fan nothing — and it
-            # LEAKED THE MOMENT HE WAS DRAFTED, because `drafting_team_id` being set
-            # flipped him back onto the exact-number branch. A prospect has still
-            # played nothing after the draft; his ceiling is a scouted opinion either
-            # way, and showing the range is what makes a pick worth arguing about.
-            player_dict['expected'] = None
-            player_dict['ceiling'] = None
-            player_dict['ceilingRange'] = scouted
-            # The per-attribute potential star markers are a coarser reveal of the same
-            # number the band blurs. (Currently unrendered, but stripped here so a
-            # future consumer cannot reopen the fog-of-war leak from the side.)
-            for _k in ('att1PotStars', 'att2PotStars', 'att3PotStars'):
-                if _k in player_dict:
-                    player_dict[_k] = None
-        else:
-            try:
-                player_dict['expected'] = player.computeExpectedRating()
-                player_dict['ceiling'] = player.computeCeilingRating()
-            except Exception:
-                player_dict['expected'] = None
-                player_dict['ceiling'] = None
+        # (overall at potential — perfect development). The TRUE values for every
+        # player, prospects included: see `_prospectProjection`.
+        projection = _prospectProjection(player) or {}
+        player_dict['expected'] = projection.get('expected')
+        player_dict['ceiling'] = projection.get('ceiling')
         player_dict['championships'] = player.leagueChampionships
         player_dict['mvpAwards'] = getattr(player, 'mvpAwards', [])
         player_dict['allProSeasons'] = getattr(player, 'allProSeasons', [])
@@ -1858,6 +1803,19 @@ def _ruleVoteOptions(window, gameRules) -> List[Dict[str, Any]]:
     return out
 
 
+def _openRuleVote(repo, season, session=None):
+    """The season's open rule-change ballot, or None while rule votes are switched off.
+
+    ⚠️ Every reader of the open ballot goes through here (status, ballot, cast, withdraw,
+    the Discord reminder list), so switching votes off on the Admin panel hides an
+    already-open ballot at once instead of at the next resolve, when the sim closes it.
+    """
+    from constants import ruleVotesEnabled
+    if not ruleVotesEnabled(session):
+        return None
+    return repo.getOpenWindow(season)
+
+
 @app.get("/api/rules/vote/status")
 def get_rule_vote_status():
     """Is a Cores rule-change vote open? Drives the nav badge + the dashboard popup."""
@@ -1868,7 +1826,7 @@ def get_rule_vote_status():
     from database.repositories.rule_vote_repository import RuleVoteRepository
     session = get_session()
     try:
-        w = RuleVoteRepository(session).getOpenWindow(season)
+        w = _openRuleVote(RuleVoteRepository(session), season, session)
         if not w:
             return build_success_response({"open": False, "season": season})
         return build_success_response({
@@ -1897,7 +1855,7 @@ def get_rule_vote_ballot(user: Optional[_User] = Depends(_getOptionalUser)):
     session = get_session()
     try:
         repo = RuleVoteRepository(session)
-        w = repo.getOpenWindow(season)
+        w = _openRuleVote(repo, season, session)
         if not w:
             return build_success_response({"open": False, "season": season})
         options = _ruleVoteOptions(w, _liveGameRules())
@@ -1945,7 +1903,7 @@ def cast_rule_vote(req: _RuleVoteRequest, user: _User = Depends(_getCurrentUser)
     session = get_session()
     try:
         repo = RuleVoteRepository(session)
-        w = repo.getOpenWindow(season)
+        w = _openRuleVote(repo, season, session)
         if not w:
             raise HTTPException(400, "No rule-change vote is open right now")
         if not _isVotingOpen(w):
@@ -1996,7 +1954,7 @@ def withdraw_rule_vote(user: _User = Depends(_getCurrentUser)):
     session = get_session()
     try:
         repo = RuleVoteRepository(session)
-        w = repo.getOpenWindow(season)
+        w = _openRuleVote(repo, season, session)
         if not w:
             raise HTTPException(400, "No rule-change vote is open right now")
         if not _isVotingOpen(w):
@@ -3449,6 +3407,8 @@ async def get_league_news_recent(
         session = get_session()
         try:
             q = session.query(LeagueNewsItem)
+            if _tradesHidden():
+                q = q.filter(LeagueNewsItem.category != 'trade')
             seasonMgr = floosball_app.seasonManager
             cs = seasonMgr.currentSeason
             if season is not None:
@@ -3674,6 +3634,16 @@ async def get_season_info(response: Response):
         except Exception:
             bracketAvailable = False
 
+        # Transactions page: hidden until the in-season trade window opens (owner,
+        # 2026-09-27). Before then the market cannot fire and the page is a draft order
+        # built off a table that has not separated yet. Same predicate the market gates
+        # on (`contentionRamp >= TRADE_MIN_CERTAINTY`), so the page and the market open
+        # together. ⚠️ Deliberately NOT `tradeWindowState`: the page stays up past the
+        # deadline, through the playoffs and the offseason, and does not vanish when the
+        # admin kill switch stops the market. ⚠️ The week is floored by the games table,
+        # since `currentWeek` reads 0 after a restart on production.
+        transactionsAvailable = _transactionsAvailable(current_season)
+
         return build_success_response({
             'season_number': current_season.seasonNumber,
             'current_week': current_season.currentWeek,
@@ -3689,6 +3659,7 @@ async def get_season_info(response: Response):
             'offseason_phase': offseasonPhase,
             'offseason_phase_target_time': offseasonPhaseTargetTime,
             'bracket_available': bracketAvailable,
+            'transactions_available': transactionsAvailable,
             # ⚠️ ONE SOURCE. This used to repeat the week arithmetic inline, which made it
             # the FOURTH place deciding whether the regular season is over — and it read
             # `currentWeek`, which is 0 on production while 28 weeks of games are final,
@@ -4338,11 +4309,12 @@ def get_season_recap(response: Response = None):
 
         events = (session.query(SeasonRecapEvent)
                   .filter_by(season=target).order_by(SeasonRecapEvent.id).all())
+        hideTrades = _tradesHidden()
         transactions = [{
             "type": e.event_type, "teamId": e.team_id, "teamAbbr": e.team_abbr,
             "teamName": e.team_name, "playerId": e.player_id, "playerName": e.player_name,
             "position": e.position, "rating": e.rating, "tier": e.tier, "detail": e.detail,
-        } for e in events]
+        } for e in events if not (hideTrades and e.event_type == 'trade')]
 
         ftCache: dict = {}
         def _enrich(board):
@@ -4909,17 +4881,21 @@ async def get_reigning_champion(response: Response):
             if champTeam:
                 return build_success_response(TeamResponseBuilder.buildBasicTeamDict(champTeam))
 
-        # Otherwise look at the previous season
+        # Otherwise read the database: THIS season's champion once the Bowl has been
+        # played, else last season's. ⚠️ The current season comes first because a restart
+        # in the offseason rebuilds the in-memory season without its champion, and reading
+        # only the previous season then crowned last year's winner in the header.
         seasonNum = currentSeason.seasonNumber
-        if seasonNum < 2:
-            return build_success_response(None)
-        prevSeason = session.query(DBSeason).filter_by(season_number=seasonNum - 1).first()
-        if not prevSeason or not prevSeason.champion_team_id:
-            return build_success_response(None)
-        champTeam = teamManager.getTeamById(prevSeason.champion_team_id) if teamManager else None
-        if not champTeam:
-            return build_success_response(None)
-        return build_success_response(TeamResponseBuilder.buildBasicTeamDict(champTeam))
+        for num in (seasonNum, seasonNum - 1):
+            if num < 1:
+                continue
+            row = session.query(DBSeason).filter_by(season_number=num).first()
+            if row and row.champion_team_id:
+                champTeam = teamManager.getTeamById(row.champion_team_id) if teamManager else None
+                if champTeam:
+                    return build_success_response(TeamResponseBuilder.buildBasicTeamDict(champTeam))
+                break
+        return build_success_response(None)
     except Exception as e:
         logger.error(f"Error getting reigning champion: {e}")
         return build_success_response(None)
@@ -6027,13 +6003,26 @@ def _acceptNamesIntoPool(pm, names: list, source: str = "admin") -> dict:
         seen.add(n)
         deduped.append(n)
 
+    # ⚠️ ONE FORM OF A LINEAGE AT A TIME (see `connection._normalizeNamePool`): a name
+    # whose base form is already pooled, held, or worn by a live player or coach would
+    # fork that lineage, so it is refused here rather than cleaned up at the next boot.
+    from name_similarity import normalizeName
+    pooled = {normalizeName(x) for x in (getattr(pm, 'unusedNames', None) or [])}
+    pooled |= {normalizeName(x[0]) for x in (getattr(pm, 'pendingNames', None) or [])}
+    live = {normalizeName(x) for x, source in _leagueNames(pm) if source in ('player', 'coach')}
+
     rejectedInUse: list = []
+    rejectedInPool: list = []
     accepted: list = []
     for n in deduped:
-        if hasattr(pm, 'isNameInUse') and pm.isNameInUse(n):
+        norm = normalizeName(n)
+        if norm in pooled:
+            rejectedInPool.append(n)
+        elif (hasattr(pm, 'isNameInUse') and pm.isNameInUse(n)) or norm in live:
             rejectedInUse.append(n)
         else:
             accepted.append(n)
+            pooled.add(norm)
 
     if accepted:
         pm.unusedNames.extend(accepted)
@@ -6043,7 +6032,49 @@ def _acceptNamesIntoPool(pm, names: list, source: str = "admin") -> dict:
         _recordCuratedNames(pm, accepted, source)
 
     return {"accepted": accepted, "rejectedInUse": rejectedInUse,
-            "duplicatesInBatch": duplicatesInBatch}
+            "rejectedInPool": rejectedInPool, "duplicatesInBatch": duplicatesInBatch}
+
+
+def _leagueNames(pm, includeSuggested: bool = False) -> list:
+    """Every name a new one could collide with, as (name, source): the unused pool
+    ('pool'), names serving their reuse hold ('held'), players on a roster or in free
+    agency ('player'), retired players ('retired'), coaches ('coach'), and optionally
+    Discord suggestions awaiting review ('suggested')."""
+    out = [(n, 'pool') for n in (getattr(pm, 'unusedNames', None) or [])]
+    out += [(n[0], 'held') for n in (getattr(pm, 'pendingNames', None) or [])]
+    from database.connection import get_session
+    from database.models import Player as DBPlayer, Coach as DBCoach, NameSubmission
+    session = get_session()
+    try:
+        for name, serviceTime in session.query(DBPlayer.name, DBPlayer.service_time).all():
+            out.append((name, 'retired' if serviceTime == 'Retired' else 'player'))
+        out += [(r[0], 'coach') for r in session.query(DBCoach.name).all()]
+        if includeSuggested:
+            out += [(r[0], 'suggested') for r in session.query(NameSubmission.name)
+                    .filter(NameSubmission.status == 'pending').all()]
+    except Exception as e:
+        logger.warning(f"Could not read league names: {e}")
+    finally:
+        session.close()
+    return out
+
+
+def _nameCheck(pm, index, name: str, batchPeers=()) -> dict:
+    """How a candidate name sits against the league: 'blocked' (adding it would be
+    refused: same name or lineage as one pooled, held, or worn by a live player or coach),
+    'similar' (close to an existing name), or 'clear'."""
+    from name_similarity import NameIndex
+    matches = index.similarTo(name)
+    peers = [p for p in batchPeers if p != name]
+    if peers:
+        matches = sorted(matches + NameIndex([(p, 'batch') for p in peers]).similarTo(name),
+                         key=lambda m: (-m['score'], m['name']))[:5]
+    blocked = any(m['sameLineage'] and m['source'] in ('pool', 'held', 'player', 'coach')
+                  for m in matches)
+    if not blocked and hasattr(pm, 'isNameInUse') and pm.isNameInUse(name):
+        blocked = True
+    status = 'blocked' if blocked else ('similar' if matches else 'clear')
+    return {"name": name, "status": status, "matches": matches}
 
 
 def _recordCuratedNames(pm, names: list, source: str = "admin") -> None:
@@ -6101,8 +6132,42 @@ async def admin_add_names(payload: Dict[str, Any], _auth: None = Depends(_checkA
         "added": len(result["accepted"]),
         "total": len(pm.unusedNames),
         "rejectedInUse": result["rejectedInUse"],
+        "rejectedInPool": result["rejectedInPool"],
         "duplicatesInBatch": result["duplicatesInBatch"],
     }
+
+
+@app.get("/api/admin/names/pool")
+async def admin_name_pool(_auth: None = Depends(_checkAdminAuth)):
+    """The unused name pool, alphabetical, plus the names serving their reuse hold."""
+    if floosball_app is None:
+        raise HTTPException(status_code=503, detail="Application not initialized")
+    pm = floosball_app.playerManager
+    names = sorted(set(pm.unusedNames or []), key=str.lower)
+    held = sorted(({"name": n, "availableSeason": season}
+                   for n, season in (getattr(pm, 'pendingNames', None) or [])),
+                  key=lambda h: h["name"].lower())
+    return {"names": names, "total": len(names), "held": held}
+
+
+@app.post("/api/admin/names/check")
+async def admin_check_names(payload: Dict[str, Any], _auth: None = Depends(_checkAdminAuth)):
+    """Before adding names: for each, the existing names it reads too close to
+    (`name_similarity`), across the pool, held names, players, retirees, coaches, pending
+    Discord suggestions and the rest of the batch. Adds nothing."""
+    if floosball_app is None:
+        raise HTTPException(status_code=503, detail="Application not initialized")
+    names = payload.get("names", [])
+    if not isinstance(names, list) or not names:
+        raise HTTPException(400, "'names' must be a non-empty list of strings")
+    if len(names) > 500:
+        raise HTTPException(400, "Too many names; maximum 500 per request")
+    from name_similarity import NameIndex
+    names = list(dict.fromkeys(' '.join(n.split()) for n in names
+                               if isinstance(n, str) and n.strip()))
+    pm = floosball_app.playerManager
+    index = NameIndex(_leagueNames(pm, includeSuggested=True))
+    return {"results": [_nameCheck(pm, index, n, names) for n in names]}
 
 
 @app.get("/api/app-settings")
@@ -6143,6 +6208,10 @@ async def get_app_settings():
         # same convention: absent means the constant (`constants.physicalResolverEnabled`, read at each kickoff)
         from constants import PHYSICAL_RESOLVER_ENABLED as _physicalDefault
         settings.setdefault('physical_resolver_enabled', bool(_physicalDefault))
+        # Same rule (an absent row means the constant), read through the one function the
+        # sim uses so the admin toggle shows exactly what is in force.
+        from constants import ruleVotesEnabled
+        settings['rule_votes_enabled'] = ruleVotesEnabled(session)
         return settings
     finally:
         session.close()
@@ -6159,7 +6228,7 @@ async def admin_update_app_settings(payload: Dict[str, Any], _auth: None = Depen
     allowed = {'feedback_url', 'feedback_visible', 'survey_url', 'survey_visible', 'survey_text',
                'halftime_show_url', 'halftime_show_pause_seconds',
                'anomalies_enabled', 'criticality_enabled', 'awakened_powers_enabled', 'anomaly_intensity',
-               'trading_enabled', 'physical_resolver_enabled',
+               'trading_enabled', 'physical_resolver_enabled', 'rule_votes_enabled',
                'awakened_involve_qb', 'awakened_involve_rb', 'awakened_involve_wr', 'awakened_involve_te',
                'awakened_involve_k', 'awakened_def_fire_chance'}
     session = get_session()
@@ -6186,6 +6255,135 @@ async def admin_update_app_settings(payload: Dict[str, Any], _auth: None = Depen
         return {"updated": updated}
     finally:
         session.close()
+
+
+def _seasonRolloverStatus() -> Dict[str, Any]:
+    """Where the league is in its yearly cycle, for the admin's early rollover.
+
+    `phase`:
+      - `season`: the current season has already rolled over (cards minted, shop open),
+        whether or not its games have started. Nothing to roll over.
+      - `offseason`: the offseason is still running. A rollover request is held and
+        happens the moment the offseason finishes.
+      - `waiting`: the offseason is done and the league is waiting for the usual
+        rollover time. A request rolls it over at the next poll (about 30 seconds).
+    """
+    from managers.timingManager import TimingManager
+    phase, mode, requested, seasonNumber = 'season', None, False, None
+    if floosball_app is not None:
+        try:
+            simState = floosball_app._loadSimulationState() or {}
+            seasonsPlayed = floosball_app.serviceContainer.getService('game_state').getState('seasonsPlayed', 0)
+            current = getattr(floosball_app.seasonManager, 'currentSeason', None)
+            mode = floosball_app.getTimingMode()
+            requested = bool(getattr(floosball_app.seasonManager.timingManager, 'rolloverRequested', False))
+            seasonNumber = getattr(current, 'seasonNumber', None)
+            if simState.get('in_offseason'):
+                phase = 'offseason'
+            elif current is None or current.seasonNumber <= seasonsPlayed:
+                phase = 'waiting'
+        except Exception as e:
+            logger.warning(f"Season rollover status: could not read the sim state: {e}")
+    return {
+        'phase': phase,
+        'seasonNumber': seasonNumber,
+        'timingMode': mode,
+        'rolloverRequested': requested and phase != 'season',
+        # When the next season would roll over on its own (scheduled mode).
+        'usualRollover': TimingManager._nextSeasonAnchorUtc().isoformat() + 'Z',
+    }
+
+
+class _AdminRuleRequest(BaseModel):
+    key: str
+    value: Optional[Any] = None
+    preset: Optional[str] = None
+
+
+def _adminRulesPayload() -> Dict[str, Any]:
+    import rule_admin
+    from constants import ruleVotesEnabled
+    sm = floosball_app.seasonManager if floosball_app else None
+    season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else None
+    return {
+        "season": season,
+        "rules": rule_admin.describeRules(_liveGameRules()),
+        "ruleVotesEnabled": ruleVotesEnabled(),
+        "gamesLive": _gamesLive(),
+    }
+
+
+def _gamesLive() -> bool:
+    """A game is being played right now. Every game holds a reference to the season's
+    shared ruleset, so a change now would land mid-game."""
+    sm = floosball_app.seasonManager if floosball_app else None
+    games = (sm.currentSeason.activeGames if sm and sm.currentSeason else None) or []
+    return any(getattr(g, 'status', None) == FloosGame.GameStatus.Active for g in games)
+
+
+@app.get("/api/admin/rules")
+def admin_get_rules(_auth: None = Depends(_checkAdminAuth)):
+    """Admin: the league's rule slate (the Rulebook's rules), live value against standard."""
+    return build_success_response(_adminRulesPayload())
+
+
+@app.put("/api/admin/rules")
+def admin_set_rule(req: _AdminRuleRequest, _auth: None = Depends(_checkAdminAuth)):
+    """Admin: set one rule (scalar `value`, or `preset` for Game Format / Drive Clock).
+    Setting a rule to standard reverts it. Refused while a game is being played. Lasts
+    until the next season starts, like a voted rule; publishes no news."""
+    import rule_admin
+    if _gamesLive():
+        raise HTTPException(409, "Games are being played. Change rules between slates.")
+    try:
+        touched = rule_admin.setRule(_liveGameRules(), req.key, value=req.value, preset=req.preset)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    logger.info(f"Admin rule change: {req.key} -> {req.preset if req.preset is not None else req.value!r} "
+                f"(fields {touched})")
+    return build_success_response({**_adminRulesPayload(), "touched": touched})
+
+
+@app.post("/api/admin/rules/reset")
+def admin_reset_rules(_auth: None = Depends(_checkAdminAuth)):
+    """Admin: every rule back to standard. Refused while a game is being played."""
+    import rule_admin
+    if _gamesLive():
+        raise HTTPException(409, "Games are being played. Change rules between slates.")
+    reverted = rule_admin.resetAllRules(_liveGameRules())
+    logger.info(f"Admin rule reset: reverted {reverted}")
+    return build_success_response({**_adminRulesPayload(), "touched": reverted})
+
+
+@app.get("/api/admin/season-rollover")
+async def admin_get_season_rollover(_auth: None = Depends(_checkAdminAuth)):
+    """Admin: whether the next season can be rolled over early, and if it has been asked."""
+    return _seasonRolloverStatus()
+
+
+@app.post("/api/admin/season-rollover")
+async def admin_request_season_rollover(_auth: None = Depends(_checkAdminAuth)):
+    """Admin: roll the next season over now instead of at the usual time.
+
+    Rolling over is what creates the season: card templates mint, the shop sells packs
+    and singles again, lineups and pick-em open for week 1. Games still start at the
+    usual time (the season's schedule is anchored exactly as it would have been). If the
+    offseason is still running, the rollover happens as soon as it finishes.
+    """
+    status = _seasonRolloverStatus()
+    if status['phase'] == 'season':
+        raise HTTPException(status_code=409, detail="The current season has already rolled over")
+    floosball_app.seasonManager.timingManager.rolloverRequested = True
+    logger.info(f"Admin requested an early season rollover (phase: {status['phase']})")
+    return _seasonRolloverStatus()
+
+
+@app.delete("/api/admin/season-rollover")
+async def admin_cancel_season_rollover(_auth: None = Depends(_checkAdminAuth)):
+    """Admin: cancel a rollover request that has not happened yet."""
+    if floosball_app is not None:
+        floosball_app.seasonManager.timingManager.rolloverRequested = False
+    return _seasonRolloverStatus()
 
 
 @app.post("/api/admin/personality/reload")
@@ -7070,9 +7268,21 @@ async def admin_monitor(_auth: None = Depends(_checkAdminAuth)):
             "totalPlaysInMemory": totalPlays,
             "pid": os.getpid(),
         },
+        "disk": _adminDiskStatus(),
         "websockets": ws_manager.get_stats(),
         "personality": personality,
     })
+
+
+def _adminDiskStatus():
+    """The DB volume for the admin monitor. None if it cannot be read, so a disk
+    hiccup never takes the dashboard down with it."""
+    try:
+        from backup_manager import diskStatus
+        return diskStatus()
+    except Exception as e:
+        logger.warning(f"admin monitor: disk status unavailable: {e}")
+        return None
 
 
 @app.get("/api/admin/analytics")
@@ -7520,6 +7730,90 @@ async def admin_achievements(_auth: None = Depends(_checkAdminAuth)):
 from api.auth import getOptionalUser as _getOptionalUser
 from database.models import User as _User
 
+def _withFrontOfficeMoves(sm, transactions: list) -> list:
+    """The offseason transaction list with each team's re-signings and departures
+    taken from the recap log (`seasonManager.frontOfficeMovesByTeam`).
+
+    ⚠️ READ HERE, NOT ONLY WHEN THE PRE-DRAFT PASS RUNS. The transaction list lives in
+    memory, so a restart mid-offseason drops every entry made before it, and an
+    offseason whose pass ran under the old code holds empty re-sign lists (production
+    season 9). The recap log has both, so the board reads it every time. A team's
+    existing entry keeps its place in the list; a team with moves but no entry gets one
+    at the front, where the pre-draft pass would have put it."""
+    try:
+        moves = sm.frontOfficeMovesByTeam()
+    except Exception:
+        return transactions
+    teamManager = getattr(floosball_app, 'teamManager', None)
+    abbrByName = {t.name: getattr(t, 'abbr', '') for t in (getattr(teamManager, 'teams', None) or [])}
+    out, seen = [], set()
+    for t in transactions:
+        if t.get('type') == 'team_setup':
+            tid = t.get('teamId')
+            m = moves.get(tid)
+            if m is not None:
+                t = {**t, 'resigns': m['resigns'], 'cuts': m['cuts']}
+            seen.add(tid)
+        elif not t.get('teamAbbr') and t.get('team') in abbrByName:
+            t = {**t, 'teamAbbr': abbrByName[t.get('team')]}
+        out.append(t)
+    missing = [{'type': 'team_setup', 'team': m['team'], 'teamAbbr': m['teamAbbr'], 'teamId': tid,
+                'resigns': m['resigns'], 'cuts': m['cuts'], 'promotions': []}
+               for tid, m in moves.items() if tid not in seen and tid is not None]
+    return missing + out
+
+
+def _offseasonDraftClass() -> list:
+    """This offseason's rookie class for the Prospects board, at every phase: the
+    players still to be drafted, the ones taken (with the team that took them) and the
+    ones nobody took.
+
+    ⚠️ THE DRAFT CLEARS THE FLAG THAT IDENTIFIES THE CLASS. `is_upcoming_rookie` goes the
+    moment a player is picked (or released undrafted), so `/api/draft/class` comes back
+    empty after the draft. The picks are read from this season's `rookie_pick` recap
+    events, which are durable across a restart; the undrafted are the players released
+    undrafted who have not yet played a season.
+    """
+    sm = floosball_app.seasonManager
+    pm = floosball_app.playerManager
+    seasonNum = sm.currentSeason.seasonNumber if sm and sm.currentSeason else None
+    takenBy = {}
+    if seasonNum is not None:
+        from database.connection import get_session
+        from database.models import SeasonRecapEvent
+        session = get_session()
+        try:
+            rows = (session.query(SeasonRecapEvent.player_id, SeasonRecapEvent.team_abbr)
+                    .filter(SeasonRecapEvent.season == seasonNum,
+                            SeasonRecapEvent.event_type == 'rookie_pick').all())
+            takenBy = {pid: abbr for pid, abbr in rows if pid is not None}
+        except Exception:
+            takenBy = {}
+        finally:
+            session.close()
+    entries = []
+    for p in pm.activePlayers:
+        pid = getattr(p, 'id', None)
+        upcoming = bool(getattr(p, 'is_upcoming_rookie', False))
+        undrafted = (bool(getattr(p, 'is_undrafted', False))
+                     and (getattr(p, 'seasonsPlayed', 0) or 0) == 0
+                     and (getattr(p, 'prospect_seasons', 0) or 0) == 0
+                     and pid not in takenBy)
+        if not (upcoming or pid in takenBy or undrafted):
+            continue
+        entries.append({
+            "id": pid,
+            "name": p.name,
+            "position": p.position.name,
+            "rating": round(getattr(p, 'playerRating', 0), 1),
+            "tier": p.playerTier.name if hasattr(p, 'playerTier') else None,
+            "draftedBy": takenBy.get(pid),
+            "undrafted": undrafted,
+        })
+    entries.sort(key=lambda e: -e["rating"])
+    return entries
+
+
 @app.get("/api/offseason")
 async def get_offseason_info(user: _User = Depends(_getOptionalUser)):
     """Offseason state: free agents, draft order, user's ballot"""
@@ -7541,9 +7835,6 @@ async def get_offseason_info(user: _User = Depends(_getOptionalUser)):
                 "position": p.position.name,
                 "rating": round(p.playerRating, 1),
                 "tier": p.playerTier.name,
-                # New to the league: no pro season played. With the rookie draft
-                # gone this is the only way in, so it's worth calling out.
-                "isNewcomer": (getattr(p, 'seasonsPlayed', 0) or 0) == 0,
             }
             for p in sorted(pm.freeAgents, key=lambda p: -p.playerRating)
             if isinstance(getattr(p, 'team', None), str)
@@ -7598,14 +7889,20 @@ async def get_offseason_info(user: _User = Depends(_getOptionalUser)):
             }
         draftOrder.append(row)
     transactions = getattr(sm, '_offseasonTransactions', [])
+    if _tradesHidden():
+        transactions = [t for t in transactions if t.get('type') != 'trade']
+    # The pool cull is never shown (its names return to the name pool); an offseason
+    # that ran under older code still holds the entries in memory.
+    transactions = [t for t in transactions if t.get('type') != 'pool_cull']
+    if isOffseason:
+        transactions = _withFrontOfficeMoves(sm, transactions)
     faWindowOpen = getattr(sm, '_faWindowOpen', False)
     faWindowEnd = getattr(sm, '_faWindowEnd', None)
     # Always include FA pool during offseason so ballot rank markers work after window closes
     # Defensive: only include players whose .team is actually 'Free Agent' (not a team object)
     faPool = [
         {"id": p.id, "name": p.name, "position": p.position.name,
-         "rating": round(p.playerRating, 1), "tier": p.playerTier.name,
-         "isNewcomer": (getattr(p, 'seasonsPlayed', 0) or 0) == 0}
+         "rating": round(p.playerRating, 1), "tier": p.playerTier.name}
         for p in pm.freeAgents
         if isinstance(getattr(p, 'team', None), str)
     ] if isOffseason else []
@@ -7663,7 +7960,8 @@ async def get_offseason_info(user: _User = Depends(_getOptionalUser)):
         "gmResolutions": gmResolutions,
         "faVoteResults": faVoteResults,
         "faPositionPriority": getattr(sm, '_offseasonFaPositionPriority', {}) or {},
-        "rookies": [],   # no rookie draft; kept so older clients still parse
+        # This offseason's draft class, with who took each player (the Prospects board).
+        "rookies": _offseasonDraftClass() if isOffseason else [],
         "phase": phase,
         "draftComplete": draftComplete,
     }
@@ -8391,6 +8689,8 @@ def get_recent_transactions(response: Response):
     happen". It empties itself at the rollover with no state to track and nothing to mark
     as read.
     """
+    if _tradesHidden():
+        return build_success_response({"trades": 0})
     if floosball_app is None:
         raise HTTPException(503, "Application not initialized")
     from database.connection import get_session
@@ -8439,6 +8739,12 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
     ⚠️ THE BLOCK AND THE WALK-YEAR LIST ARE THE SECTIONS WITH EDITORIAL WEIGHT, and the
     ones that make the page worth visiting outside the trade window. "These 33 players are
     leaving for nothing unless someone moves" is a story every week of the season.
+
+    ⚠️ WITH TRADING OFF THE PAGE STAYS, ITS TRADE SECTIONS GO (owner, 2026-10-16). The draft
+    order, the class, the walk-years and the moves feed have nothing to do with the market,
+    so `_tradesHidden()` empties `trades` and `block`, reports every pick as its own team's
+    (rookie drafts ignore pick ownership while trading is off), and drops the roster moves a
+    trade forced (recap rows carrying a trade id).
     """
     if floosball_app is None:
         raise HTTPException(503, "Application not initialized")
@@ -8451,6 +8757,7 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
     season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
     week = (sm.currentSeason.currentWeek if sm and sm.currentSeason else 0) or 0
     teamsById = {getattr(t, 'id', None): t for t in (getattr(tm, 'teams', None) or [])}
+    tradesHidden = _tradesHidden()
 
     def teamBlob(teamId):
         team = teamsById.get(teamId)
@@ -8464,13 +8771,20 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
     order = []
     session = get_session()
     try:
-        ranked = sorted((getattr(t, 'id', None) for t in (getattr(tm, 'teams', None) or [])),
-                        key=lambda tid: _teamWinPct(teamsById.get(tid)))
-        ownerByOrigin = {r.original_team_id: r.current_owner_id for r in
-                         session.query(DraftPick).filter_by(season=season, used=False).all()}
+        ranked, orderFinal, playoffSlotsFrom = _rookieDraftOrder()
+        # With trading off each team drafts in its own slot (`_rookieDraftSlots`), so a
+        # leftover ownership row would show a trade the draft will not honor.
+        ownerByOrigin = {} if tradesHidden else {
+            r.original_team_id: r.current_owner_id for r in
+            session.query(DraftPick).filter_by(season=season, used=False).all()}
+        def recordOf(teamId):
+            st = getattr(teamsById.get(teamId), 'seasonTeamStats', None) or {}
+            return {"wins": int(st.get('wins', 0) or 0),
+                    "losses": int(st.get('losses', 0) or 0),
+                    "ties": int(st.get('ties', 0) or 0)}
+
         for slot, originId in enumerate(ranked, start=1):
             ownerId = ownerByOrigin.get(originId, originId)
-            originStats = getattr(teamsById.get(originId), 'seasonTeamStats', None) or {}
             order.append({
                 "slot": slot,
                 "originalTeam": teamBlob(originId),
@@ -8482,16 +8796,18 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
                 # where THAT club finishes, so the owner's record explains nothing about
                 # why the pick sits here. Without it the order is a list of names in an
                 # order a reader cannot account for.
-                "record": {
-                    "wins": int(originStats.get('wins', 0) or 0),
-                    "losses": int(originStats.get('losses', 0) or 0),
-                    "ties": int(originStats.get('ties', 0) or 0),
-                },
+                "record": recordOf(originId),
+                # The PICKING club's own record, shown beside its name (owner, 2026-09-30):
+                # with only the original club's record in that spot, a traded pick read as
+                # the owner's record. The page shows this in the Rec column and moves
+                # `record` next to the "via" tag. Equal to `record` when not traded.
+                "ownerRecord": recordOf(ownerId),
             })
 
-        trades = (session.query(Trade)
-                  .filter(Trade.season == season)
-                  .order_by(Trade.id.desc()).limit(limit).all())
+        trades = [] if tradesHidden else (
+            session.query(Trade)
+            .filter(Trade.season == season)
+            .order_by(Trade.id.desc()).limit(limit).all())
         # ⚠️ RATINGS ARE RESOLVED AT READ TIME, NOT STORED IN THE MANIFEST. The manifest
         # records WHAT changed hands — kind, id, name, detail — and adding a rating to it
         # would only ever help trades settled after the change, while every trade already
@@ -8502,40 +8818,35 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
         # rating per trade, so this cannot be the latter; for a trade from the current week
         # they are the same number, and further back it reads as how the deal has aged. Do
         # not relabel it "rating at trade" without actually storing one.
-        ratingById = {}
-        for p in (getattr(floosball_app.playerManager, 'activePlayers', None) or []):
-            pid = getattr(p, 'id', None)
-            if pid is not None:
-                ratingById[pid] = round(getattr(p, 'playerRating', 0) or 0, 1)
+        ratingById = _ratingsByPlayerId()
+        pickOrigins = _pickOriginsFor(session, trades, teamBlob)
 
         def withRatings(assets):
-            out = []
-            for a in (assets or []):
-                a = dict(a)
-                if a.get('kind') in ('player', 'prospect'):
-                    rating = ratingById.get(a.get('id'))
-                    if rating:
-                        a['rating'] = rating
-                out.append(a)
-            return out
+            return _tradeAssetsWithRatings(assets, ratingById, pickOrigins)
 
         tradeRows = [{
             "id": t.id, "week": t.week, "phase": t.phase,
             "teamA": teamBlob(t.team_a_id), "teamB": teamBlob(t.team_b_id),
             "aGave": withRatings((t.assets_json or {}).get('aGave', [])),
             "bGave": withRatings((t.assets_json or {}).get('bGave', [])),
+            # The roster moves the trade forced (the buyer's cut, the seller's signing or
+            # promotion). Empty for trades settled before they were recorded, and for swaps.
+            "moves": _tradeMoves(t, teamBlob, ratingById),
             # Why each side did it. Null on trades settled before the columns existed.
             "trigger": getattr(t, 'trigger', None),
             "sellerWhy": getattr(t, 'seller_why', None),
             "buyerWhy": getattr(t, 'buyer_why', None),
         } for t in trades]
 
-        moves = (session.query(SeasonRecapEvent)
-                 .filter(SeasonRecapEvent.season == season,
-                         SeasonRecapEvent.event_type.in_(
-                             ('fa_pick', 'cut', 'resign', 'walked', 'promotion',
-                              'rookie_pick', 'retirement')))
-                 .order_by(SeasonRecapEvent.id.desc()).limit(limit).all())
+        movesQuery = (session.query(SeasonRecapEvent)
+                      .filter(SeasonRecapEvent.season == season,
+                              SeasonRecapEvent.event_type.in_(
+                                  ('fa_pick', 'cut', 'resign', 'walked', 'promotion',
+                                   'rookie_pick', 'retirement'))))
+        if tradesHidden:
+            # A cut, signing or promotion a trade forced carries the trade's id.
+            movesQuery = movesQuery.filter(SeasonRecapEvent.trade_id.is_(None))
+        moves = movesQuery.order_by(SeasonRecapEvent.id.desc()).limit(limit).all()
         moveRows = [{
             "type": m.event_type, "team": teamBlob(m.team_id) or {"name": m.team_name},
             "playerId": m.player_id, "player": m.player_name,
@@ -8544,29 +8855,38 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
     finally:
         session.close()
 
-    # ---- walk-year players, and who cannot be kept ----
+    # ---- walk-year players, and who may leave ----
+    # ⚠️ THE GM'S OWN RE-SIGN DECISION, PROJECTED (`SeasonManager.projectedResigns`, owner
+    # 2026-10-22). This used to keep each team's two highest-rated walk-year players,
+    # which ignores position: the Strangers showed their 91 kicker as kept over an 80
+    # receiver the GM values at nearly twice as much. It is a projection, so a player
+    # the GM is not expected to re-sign MAY leave (`mayLeave`); the decision is made at
+    # the start of the offseason. Falls back to the rating guess only if the projection
+    # is unavailable.
+    projected = {}
+    try:
+        projected = sm.projectedResigns() if sm is not None else {}
+    except Exception as e:
+        logger.debug(f"re-sign projection unavailable: {e}")
     expiring = []
     for team in getattr(tm, 'teams', None) or []:
         walkers = [p for p in (getattr(team, 'rosterDict', None) or {}).values()
                    if p is not None and (getattr(p, 'termRemaining', 99) or 99) <= 1
                    and not getattr(p, 'willRetire', False)]
-        # ⚠️ THE STORY IS WHO THE CLUB CANNOT KEEP. `RESIGN_LIMIT_PER_OFFSEASON` is 2, so
-        # a club with three expiring players is losing one for nothing whatever it wants.
         overLimit = max(0, len(walkers) - int(RESIGN_LIMIT_PER_OFFSEASON))
-        # ⚠️ ENUMERATE THE SORTED LIST. This iterated the sorted order and then asked
-        # `walkers.index(p)` — the position in the UNSORTED list — so `cannotKeep` landed on
-        # whoever happened to sit first in the roster dict rather than on the weakest, which
-        # is the one thing the flag claims to mean.
         for rank, p in enumerate(sorted(walkers,
                                         key=lambda x: getattr(x, 'playerRating', 0))):
+            pid = getattr(p, 'id', None)
+            mayLeave = ((not projected[pid]) if pid in projected
+                        else overLimit > 0 and rank < overLimit)
             expiring.append({
-                "playerId": getattr(p, 'id', None), "name": p.name,
+                "playerId": pid, "name": p.name,
                 "position": p.position.name,
                 "rating": round(getattr(p, 'playerRating', 0), 1),
                 "team": teamBlob(getattr(team, 'id', None)),
-                # True for the WEAKEST of an over-limit club's walk-years — the ones the
-                # re-sign slots will not stretch to.
-                "cannotKeep": overLimit > 0 and rank < overLimit,
+                "mayLeave": mayLeave,
+                # The old name, for clients that still read it. Same value.
+                "cannotKeep": mayLeave,
             })
 
     # ---- the block ----
@@ -8586,12 +8906,14 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
 
     block = []
     tradingOn = tradingEnabled()
-    if windowState == TRADE_WINDOW_OPEN and sm and sm.currentSeason:
+    if not tradesHidden and windowState == TRADE_WINDOW_OPEN and sm and sm.currentSeason:
         try:
             from managers.tradeManager import TradeMarket
             brain = sm._foBrainForOffseason()
             brain.season, brain.week = season, week or 1
-            market = TradeMarket(floosball_app.playerManager, tm, brain, season, windowWeek)
+            orderIds, _final, _from = _rookieDraftOrder()
+            market = TradeMarket(floosball_app.playerManager, tm, brain, season, windowWeek,
+                                 draftOrder=orderIds)
             for team in getattr(tm, 'teams', None) or []:
                 for listing in market.listingsFor(team):
                     block.append({
@@ -8617,6 +8939,10 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
                         "state": windowState,
                         "deadlineWeek": int(GM_ACTIVE_WEEK)},
         "draftOrder": order,
+        # False until the Floos Bowl is played. The slots from `draftPlayoffSlotsFrom` on
+        # belong to playoff teams and keep moving until then; the page says so.
+        "draftOrderFinal": orderFinal,
+        "draftPlayoffSlotsFrom": playoffSlotsFrom,
         "expiring": expiring,
         "block": block,
         "trades": tradeRows,
@@ -8624,36 +8950,93 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
     })
 
 
-def _teamWinPct(team) -> float:
-    """Worst-first ordering key. Missing clubs sort last rather than crashing the page.
+def _ratingsByPlayerId() -> dict:
+    """Every active player's CURRENT rating by id, for decorating trade manifests.
 
-    ⚠️ THE RECORD LIVES IN `seasonTeamStats`. THERE IS NO `team.wins`, AND READING IT
-    RETURNS 0 FOR ALL 32 CLUBS FOREVER. This did exactly that: every club came back at the
-    `played == 0` fallback of 0.5, `sorted` is stable, and the draft order silently became
-    **team-id order** rather than worst-first — so the fan-facing order, and every "traded"
-    flag hanging off it, named the wrong clubs. Nothing raises, because a missing attribute
-    through `getattr` is indistinguishable from a club that has not played yet.
-
-    ⚠️ THIS IS THE SECOND TIME THE SAME ATTRIBUTE HAS BITTEN. `tradeManager` read it once
-    and it flattened the entire contention gradient the market runs on — 0 expiring-surplus
-    listings out of 1,468 — which is why the comment there names it in capitals. Read it
-    through the same shape that fix landed on, and count TIES, which a two-term reading
-    silently drops.
+    ⚠️ Current, not at the time of the trade: nothing snapshots a rating per trade, so
+    further back the figure reads as how the deal has aged. See `get_transactions`.
     """
-    if team is None:
-        return 2.0
-    stats = getattr(team, 'seasonTeamStats', None) or {}
-    wins = float(stats.get('wins', 0) or 0)
-    losses = float(stats.get('losses', 0) or 0)
-    ties = float(stats.get('ties', 0) or 0)
-    played = wins + losses + ties
-    return (wins / played) if played else 0.5
+    out = {}
+    pm = floosball_app.playerManager if floosball_app else None
+    for p in (getattr(pm, 'activePlayers', None) or []):
+        pid = getattr(p, 'id', None)
+        if pid is not None:
+            out[pid] = round(getattr(p, 'playerRating', 0) or 0, 1)
+    return out
+
+
+def _tradeAssetsWithRatings(assets, ratingById, pickOrigins=None) -> list:
+    """A trade manifest side with each player/prospect's current rating attached, and each
+    pick's ORIGINAL team (`pickOrigins`, from `_pickOriginsFor`).
+
+    ⚠️ A PICK IS NAMED BY WHOSE PICK IT IS. The manifest names every pick "S8 R1 pick",
+    which cannot say whether it is the seller's own or one it acquired: reported on prod as
+    the Melons appearing to receive a pick the Strangers never sent, when it was the Rocks'
+    pick the Strangers had bought a season earlier. Read from `draft_picks` at serve time,
+    so every trade already in the table is labeled too."""
+    out = []
+    for a in (assets or []):
+        a = dict(a)
+        if a.get('kind') in ('player', 'prospect'):
+            rating = ratingById.get(a.get('id'))
+            if rating:
+                a['rating'] = rating
+        elif a.get('kind') == 'pick' and pickOrigins:
+            origin = pickOrigins.get(a.get('id'))
+            if origin:
+                a['originalTeam'] = origin
+        out.append(a)
+    return out
+
+
+def _pickOriginsFor(session, trades, teamBlob) -> dict:
+    """{pickId: original team blob} for every pick piece in these trades, in one query."""
+    from database.models import DraftPick
+    ids = set()
+    for t in trades:
+        for side in ('aGave', 'bGave'):
+            for a in ((t.assets_json or {}).get(side) or []):
+                if a.get('kind') == 'pick' and a.get('id') is not None:
+                    ids.add(a.get('id'))
+    if not ids:
+        return {}
+    try:
+        rows = session.query(DraftPick.id, DraftPick.original_team_id).filter(
+            DraftPick.id.in_(ids)).all()
+    except Exception:
+        return {}
+    return {pid: teamBlob(orig) for pid, orig in rows if orig is not None}
+
+
+def _rookieDraftOrder() -> tuple:
+    """(teamIds worst-first, final, playoffSlotsFrom) for the rookie draft.
+
+    ⚠️ THE REAL ORDER WHERE IT EXISTS. From the end of the regular season the sim builds
+    `freeAgencyOrder` itself — the non-playoff teams, then each playoff round's losers as
+    they go out, then the Floos Bowl runner-up and champion — and that is what the draft
+    walks. This used to re-sort the whole league by win% alone (ties by team id), which
+    ignored the playoffs entirely and disagreed with the draft the moment it ran.
+
+    Teams the real order has not reached yet (still alive in the playoffs, or the whole
+    league during the regular season) are PROJECTED with the same rules: the projected
+    non-qualifiers (`standings_view.seedLeague`) before the qualifiers, each group by
+    `seeding.draftOrderKey`. `final` is True once every team is in the real order.
+    """
+    from standings_view import projectedDraftOrder
+    sm = floosball_app.seasonManager if floosball_app else None
+    tm = floosball_app.teamManager if floosball_app else None
+    teams = [t for t in (getattr(tm, 'teams', None) or []) if getattr(t, 'id', None) is not None]
+    playoffSlotsFrom = len(teams) - len(teams) // 2 + 1
+    ids, final = projectedDraftOrder(
+        teams, getattr(getattr(floosball_app, 'leagueManager', None), 'leagues', None),
+        getattr(getattr(sm, 'currentSeason', None), 'freeAgencyOrder', None))
+    return ids, final, playoffSlotsFrom
 
 
 @app.get("/api/draft/class")
 def get_draft_class(response: Response,
                     user: Optional[_User] = Depends(_getOptionalUser)):
-    """This season's rookie class, through the viewing club's own scouting.
+    """This season's rookie class, with each player's TRUE projection.
 
     The class is generated at SEASON START and drafted in the offseason, so it is
     visible and scoutable all season long. That visibility is what makes a pick a
@@ -8661,17 +9044,15 @@ def get_draft_class(response: Response,
     the top, so pick 1 is precious" — and it runs the bottom-feeder story all year
     rather than for one afternoon.
 
-    ⚠️ CURRENT RATING IS A FACT AND POTENTIAL IS A BAND. He exists and plays at that
-    level; what he might BECOME is the scouted quantity, and it is the only thing worth
-    arguing about. The band narrows as the season runs, so a pick traded in week 3 is
-    speculation on a blurry class and the same pick at week 22 is a priced asset.
+    ⚠️ FANS SEE THE TRUE EXPECTED AND CEILING (see `_prospectProjection`). The clubs
+    still guess: each drafts off its own scouted board, which is never shown.
     """
     if floosball_app is None:
         raise HTTPException(503, "Application not initialized")
     club = _viewingClubFor(user)
     sm = floosball_app.seasonManager
     season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
-    week = (sm.currentSeason.currentWeek if sm and sm.currentSeason else 1) or 1
+    week = (sm.currentSeason.currentWeek if sm and sm.currentSeason else 0) or 0
 
     entries = []
     for p in floosball_app.playerManager.activePlayers:
@@ -8683,11 +9064,9 @@ def get_draft_class(response: Response,
             "position": p.position.name,
             "rating": round(getattr(p, 'playerRating', 0), 1),
             "tier": p.playerTier.name if hasattr(p, 'playerTier') else None,
-            "ceilingRange": _scoutedCeiling(p, club),
+            "projection": _prospectProjection(p),
         })
-    # ⚠️ ORDERED BY WHAT HE IS TODAY, NOT BY WHAT HE MIGHT BECOME. Sorting on the
-    # believed ceiling would hand every reader a ranked board and quietly undo the
-    # uncertainty — the point is that clubs DISAGREE about that order.
+    # Ordered by what he is today; the projection sits beside it.
     entries.sort(key=lambda e: -e["rating"])
     response.headers["Cache-Control"] = _perUserCacheControl(user, "public, max-age=60")
     return build_success_response({
@@ -8768,7 +9147,7 @@ def get_team_prospects(team_id: int, response: Response,
             # ⚠️ THE CLUB'S OWN READ, NOT THE TRUTH. A team page shows THAT club's
             # scouting — which is why the band comes from `team` here and from the
             # viewer's favourite club everywhere else.
-            "ceilingRange": _scoutedCeiling(p, team),
+            "projection": _prospectProjection(p),
         })
     prospects.sort(key=lambda x: -x['rating'])
     # The band is this club's, not the caller's, so it is the same for every reader —
@@ -8836,10 +9215,10 @@ def get_player_rating_history(player_id: int):
     #   ceiling  = top rating at potential (perfect development)
     # Only for active players (live attrs); hidden for undrafted prospects so the
     # profile can't leak what the rookie-ballot scouting range deliberately blurs.
+    # True values for every active player, prospects included (see `_prospectProjection`).
     expected = None
     ceiling = None
-    if (player is not None and hasattr(player, 'computeCeilingRating')
-            and not _isUndraftedProspect(player)):
+    if player is not None and hasattr(player, 'computeCeilingRating'):
         try:
             expected = player.computeExpectedRating()
             ceiling = player.computeCeilingRating()
@@ -8862,6 +9241,164 @@ def get_player_rating_history(player_id: int):
         "expected": expected,
         "ceiling": ceiling,
     })
+
+
+@app.get("/api/teams/{team_id}/trades")
+def get_team_trades(team_id: int, limit: int = Query(default=40, ge=1, le=200)):
+    """Every trade this team has made, newest first, across all seasons.
+
+    Oriented from THIS team's side: `gave` is what left, `got` is what arrived, and
+    `why` is this team's own reason (the seller's reasoning if it sold, the buyer's if it
+    bought). The league-wide page (`/api/transactions`) shows the current season only; a
+    team page is where the whole ledger belongs.
+    """
+    if _tradesHidden():
+        raise HTTPException(404, "Not found")
+    if floosball_app is None:
+        raise HTTPException(503, "Application not initialized")
+    from database.connection import get_session
+    from database.models import Trade
+    from sqlalchemy import or_
+    tm = floosball_app.teamManager
+    team = tm.getTeamById(team_id) if tm else None
+    if not team:
+        raise HTTPException(404, "Team not found")
+    teamsById = {getattr(t, 'id', None): t for t in (getattr(tm, 'teams', None) or [])}
+
+    def teamBlob(tid):
+        t = teamsById.get(tid)
+        if t is None:
+            return None
+        return {"id": tid, "name": t.name, "city": getattr(t, 'city', None),
+                "abbr": getattr(t, 'abbr', t.name[:3].upper()),
+                "color": getattr(t, 'color', None)}
+
+    ratingById = _ratingsByPlayerId()
+    session = get_session()
+    try:
+        trades = (session.query(Trade)
+                  .filter(or_(Trade.team_a_id == team_id, Trade.team_b_id == team_id))
+                  .order_by(Trade.id.desc()).limit(limit).all())
+        pickOrigins = _pickOriginsFor(session, trades, teamBlob)
+        rows = []
+        for t in trades:
+            assets = t.assets_json or {}
+            isA = t.team_a_id == team_id
+            gave = assets.get('aGave' if isA else 'bGave', [])
+            got = assets.get('bGave' if isA else 'aGave', [])
+            # ⚠️ Team A is the SELLER: `_persistTrade` writes the listing club as A.
+            why = getattr(t, 'seller_why', None) if isA else getattr(t, 'buyer_why', None)
+            rows.append({
+                "id": t.id, "season": t.season, "week": t.week, "phase": t.phase,
+                "partner": teamBlob(t.team_b_id if isA else t.team_a_id),
+                "gave": _tradeAssetsWithRatings(gave, ratingById, pickOrigins),
+                "got": _tradeAssetsWithRatings(got, ratingById, pickOrigins),
+                "why": why,
+                "trigger": getattr(t, 'trigger', None),
+                # Both teams' forced moves, each naming its team: the partner's cut or
+                # signing is part of the story of this team's trade too.
+                "moves": _tradeMoves(t, teamBlob, ratingById),
+            })
+    finally:
+        session.close()
+    return build_success_response({"teamId": team_id, "trades": rows})
+
+
+def _tradeMoves(trade, teamBlob, ratingById=None) -> list:
+    """The roster moves a trade forced (`tradeManager._tradeMove`), with each team as a
+    blob the ledger can draw a crest for.
+
+    The rating is the one stored at the time of the move. A move BACKFILLED from the game
+    log has none (it was never stored), so it falls back to the player's CURRENT rating,
+    the same read `_tradeAssetsWithRatings` gives traded players, flagged `ratingNow` so
+    the page can say which it is."""
+    out = []
+    for m in (trade.assets_json or {}).get('moves') or []:
+        rating, ratingNow = m.get('rating'), False
+        if rating is None and ratingById:
+            rating = ratingById.get(m.get('id'))
+            ratingNow = rating is not None
+        out.append({"kind": m.get('kind'), "team": teamBlob(m.get('teamId')),
+                    "id": m.get('id'), "name": m.get('name'), "detail": m.get('detail'),
+                    "rating": rating, "ratingNow": ratingNow,
+                    "fee": m.get('fee'), "note": m.get('note')})
+    return out
+
+
+@app.get("/api/teams/{team_id}/picks")
+def get_team_picks(team_id: int):
+    """This team's rookie-draft pick stock for the upcoming drafts.
+
+    One entry per unused draft, each listing the picks this team HOLDS (its own, and any
+    acquired) and its own picks that now belong to someone else. A pick is
+    `(season, round, ORIGINAL team)`, and the slot resolves off the ORIGINAL team's
+    finish, so each held pick names whose finish it rides on.
+
+    Only the next draft has a projected slot: it resolves off this season's table, which
+    exists. A future draft's order depends on a season not yet played, so its slot would
+    be invented.
+    """
+    if _tradesHidden():
+        raise HTTPException(404, "Not found")
+    if floosball_app is None:
+        raise HTTPException(503, "Application not initialized")
+    from database.connection import get_session
+    from database.models import DraftPick
+    from sqlalchemy import or_
+    sm = floosball_app.seasonManager
+    tm = floosball_app.teamManager
+    team = tm.getTeamById(team_id) if tm else None
+    if not team:
+        raise HTTPException(404, "Team not found")
+    season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
+    teamsById = {getattr(t, 'id', None): t for t in (getattr(tm, 'teams', None) or [])}
+
+    def teamBlob(tid):
+        t = teamsById.get(tid)
+        if t is None:
+            return None
+        return {"id": tid, "name": t.name, "city": getattr(t, 'city', None),
+                "abbr": getattr(t, 'abbr', t.name[:3].upper()),
+                "color": getattr(t, 'color', None)}
+
+    # The same order the Transactions page shows (and the draft uses).
+    ranked, _, _ = _rookieDraftOrder()
+    projectedSlot = {tid: i for i, tid in enumerate(ranked, start=1)}
+
+    session = get_session()
+    try:
+        rows = (session.query(DraftPick)
+                .filter(DraftPick.season >= season, DraftPick.used == False,  # noqa: E712
+                        or_(DraftPick.current_owner_id == team_id,
+                            DraftPick.original_team_id == team_id))
+                .order_by(DraftPick.season, DraftPick.round_number).all())
+    finally:
+        session.close()
+
+    bySeason = {}
+    for r in rows:
+        bySeason.setdefault(r.season, []).append(r)
+    drafts = []
+    for i, draftSeason in enumerate(sorted(bySeason)):
+        nextDraft = i == 0 and draftSeason == season
+        held, tradedAway = [], []
+        for r in bySeason[draftSeason]:
+            entry = {
+                "season": r.season,
+                "round": r.round_number,
+                "originalTeam": teamBlob(r.original_team_id),
+                "owner": teamBlob(r.current_owner_id),
+                "own": r.original_team_id == team_id,
+                "projectedSlot": projectedSlot.get(r.original_team_id) if nextDraft else None,
+            }
+            if r.current_owner_id == team_id:
+                held.append(entry)
+            else:
+                tradedAway.append(entry)
+        held.sort(key=lambda e: (e["projectedSlot"] or 99, not e["own"]))
+        drafts.append({"season": draftSeason, "projected": nextDraft,
+                       "held": held, "tradedAway": tradedAway})
+    return build_success_response({"teamId": team_id, "season": season, "drafts": drafts})
 
 
 @app.get("/api/teams/{team_id}/retirement-watch")
@@ -9683,13 +10220,15 @@ def get_weekly_modifier(response: Response):
         if not row:
             return build_success_response({"modifier": None})
 
-        modName = row.modifier
-        displayInfo = sm.MODIFIER_DISPLAY.get(modName, modName.title())
-        description = sm.MODIFIER_DESCRIPTIONS.get(modName, "")
+        # A Criticality week runs on the Core's equation alone, so the rolled modifier
+        # does not apply: `modifier` is the one in force ('steady' then).
+        info = sm.modifierInfo(row.modifier, currentSeason, currentWeek)
         return build_success_response({
-            "modifier": modName,
-            "displayName": displayInfo,
-            "description": description,
+            "modifier": info["name"],
+            "rolledModifier": info["rolledModifier"],
+            "displayName": info["displayName"],
+            "description": info["description"],
+            "suspendedByCriticality": info["suspendedByCriticality"],
             "season": currentSeason,
             "week": currentWeek,
         })
@@ -10140,6 +10679,19 @@ def getCardCollection(
         equippedCardIds = equippedRepo.getEquippedCardIds(user.id, currentSeason, currentWeek)
 
         result = []
+        # Same-effect copies per effect across the WHOLE scope (collection or vault),
+        # ignoring every other filter — the duplicate finder needs the real count, and the
+        # page's own list is already narrowed by edition / position / equipped.
+        effectCounts = {}
+        for card in cards:
+            tpl = card.card_template
+            if tpl.edition == 'base':
+                continue
+            if vaulted is not None and bool(getattr(card, "vaulted", False)) != vaulted:
+                continue
+            eName = (tpl.effect_config or {}).get("effectName") or ""
+            if eName and eName != 'none':
+                effectCounts[eName] = effectCounts.get(eName, 0) + 1
         for card in cards:
             tpl = card.card_template
             # ⚠️ THE BASE POOL IS NOT A COLLECTION. Floor prints are available to
@@ -10232,7 +10784,8 @@ def getCardCollection(
         else:  # "recent"
             result.sort(key=lambda d: _num(d, "id"), reverse=True)
 
-        return build_success_response({"cards": result, "currentSeason": currentSeason})
+        return build_success_response({"cards": result, "currentSeason": currentSeason,
+                                       "effectCounts": effectCounts})
     finally:
         session.close()
 
@@ -10725,45 +11278,60 @@ class SetShowcaseRequest(BaseModel):
     slots: List[ShowcaseSlotInput]
 
 
+def _showcaseStandings(session, season: int) -> list:
+    """Everyone with a featured Showcase this season, ranked by score (best first):
+    [{userId, rank, grade, weeklyDividend, cardCount, activeSets}]. The score itself
+    stays private (the site shows the grade it drives)."""
+    from database.models import ShowcaseSlot
+    from managers import showcaseManager
+    userIds = [r[0] for r in session.query(ShowcaseSlot.user_id).filter(
+        ShowcaseSlot.season == season).distinct().all()]
+    rows = []
+    for uid in userIds:
+        infos = showcaseManager.loadShowcaseCardInfos(session, uid, season)
+        if not infos:
+            continue
+        ev = showcaseManager.evaluate(infos, season, showcaseManager.buildLegacyLookup(session, infos))
+        rows.append({
+            "userId": uid,
+            "grade": ev["grade"],
+            "weeklyDividend": ev["weeklyDividend"],
+            "cardCount": len(infos),
+            "activeSets": ev["activeSets"],
+            "_score": ev["score"],
+        })
+    rows.sort(key=lambda r: r["_score"], reverse=True)
+    for rank, r in enumerate(rows, start=1):
+        r.pop("_score")
+        r["rank"] = rank
+    return rows
+
+
 @app.get("/api/cards/showcase/leaderboard")
 def showcaseLeaderboard(user: _User = Depends(_getCurrentUser)):
     """Ranked list of everyone with a featured Showcase this season. Ranked by the
     score (which drives the grade); grade / weekly dividend / card count exposed."""
     from database.connection import get_session
-    from database.models import ShowcaseSlot, User as _UserModel
-    from managers import showcaseManager
+    from database.models import User as _UserModel
 
     sm = floosball_app.seasonManager if floosball_app else None
     currentSeason = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
 
     session = get_session()
     try:
-        userIds = [r[0] for r in session.query(ShowcaseSlot.user_id).filter(
-            ShowcaseSlot.season == currentSeason).distinct().all()]
-        rows = []
-        for uid in userIds:
-            infos = showcaseManager.loadShowcaseCardInfos(session, uid, currentSeason)
-            if not infos:
-                continue
-            ev = showcaseManager.evaluate(infos, currentSeason,
-                                          showcaseManager.buildLegacyLookup(session, infos))
-            u = session.get(_UserModel, uid)
-            rows.append({
-                "userId": uid,
-                "username": (getattr(u, "username", None) or "Anonymous") if u else "Anonymous",
-                "grade": ev["grade"],
-                "weeklyDividend": ev["weeklyDividend"],
-                "cardCount": len(infos),
-                "activeSets": ev["activeSets"],
-                "_score": ev["score"],  # for ranking only; stripped below
-                "isCurrentUser": uid == user.id,
-            })
-        rows.sort(key=lambda r: r["_score"], reverse=True)
         leaderboard = []
-        for rank, r in enumerate(rows, start=1):
-            r.pop("_score", None)
-            r["rank"] = rank
-            leaderboard.append(r)
+        for r in _showcaseStandings(session, currentSeason):
+            u = session.get(_UserModel, r["userId"])
+            leaderboard.append({
+                "userId": r["userId"],
+                "username": (getattr(u, "username", None) or "Anonymous") if u else "Anonymous",
+                "grade": r["grade"],
+                "weeklyDividend": r["weeklyDividend"],
+                "cardCount": r["cardCount"],
+                "activeSets": r["activeSets"],
+                "isCurrentUser": r["userId"] == user.id,
+                "rank": r["rank"],
+            })
         return build_success_response({"leaderboard": leaderboard, "season": currentSeason})
     finally:
         session.close()
@@ -10931,16 +11499,17 @@ def getEquippedCards(user: _User = Depends(_getCurrentUser)):
         _rosterForMarker = session.query(FantasyRoster).filter_by(
             user_id=user.id, season=currentSeason,
         ).first()
-        _explicitlySetThisWeek = bool(
-            _rosterForMarker and _rosterForMarker.last_equipped_set_week == currentWeek
-        )
+        _lastSetWeek = _rosterForMarker.last_equipped_set_week if _rosterForMarker else None
+        _explicitlySetThisWeek = _lastSetWeek == currentWeek
 
         # Auto-carry forward: if no cards equipped this week, find the most recent week that has them
         if not equipped and currentWeek > 1 and not _explicitlySetThisWeek:
             # If games are active, lockWeek() already ran — auto-carried cards must also be locked
             gamesActive = _areGamesStarted()
             prevEquipped = []
-            for lookback in range(currentWeek - 1, 0, -1):
+            # Never look back past the user's last explicit set: an empty week there was
+            # emptied on purpose (between weeks, edits land on the week just played).
+            for lookback in range(currentWeek - 1, max(_lastSetWeek or 1, 1) - 1, -1):
                 prevEquipped = equippedRepo.getByUserWeek(user.id, currentSeason, lookback)
                 if prevEquipped:
                     break
@@ -11488,6 +12057,36 @@ def _regularSeasonWeeksPlayed(seasonNumber: int) -> Optional[int]:
             _s.close()
     except Exception:
         return None
+
+
+def _tradesHidden() -> bool:
+    """Every trade surface is hidden while trading is off (owner, 2026-10-03: "scrub the
+    site of trades altogether"): the Transactions page and its endpoints, the team page's
+    trades and picks, trade news and the recap's trade rows. The records stay in the
+    database, so turning trading back on brings them back."""
+    from constants import tradingEnabled
+    try:
+        return not tradingEnabled()
+    except Exception:
+        return True
+
+
+def _transactionsAvailable(cs) -> bool:
+    """Whether the Transactions page is open: from week 15 (the week the in-season trade
+    window opens), through the deadline, the playoffs and the offseason. Closed before that.
+    Same rule with trading off, when the page serves no trade sections (owner, 2026-10-16)."""
+    import trading
+    from constants import TRADE_MIN_CERTAINTY
+    sm = floosball_app.seasonManager if floosball_app else None
+    if cs is None:
+        return False
+    if cs.isComplete or getattr(sm, '_offseasonFlowPhase', None) is not None:
+        return True
+    week = int(getattr(cs, 'currentWeek', 0) or 0)
+    played = _regularSeasonWeeksPlayed(getattr(cs, 'seasonNumber', 0) or 0)
+    if played:
+        week = max(week, played)
+    return trading.contentionRamp(max(week, 1)) >= TRADE_MIN_CERTAINTY
 
 
 def _isRegularSeason() -> bool:
@@ -14601,6 +15200,17 @@ def get_fantasy_modifier_schedule(response: Response):
     return build_success_response({"season": currentSeason.seasonNumber, **sched})
 
 
+def _pickemActiveUserIds(session) -> set:
+    """Users who count on the LIVE (current-season) pick'em board: logged in within
+    SUPPORTER_ACTIVITY_WINDOW_DAYS, so long-departed accounts don't clutter it."""
+    from datetime import datetime as _dt, timedelta as _td
+    from constants import SUPPORTER_ACTIVITY_WINDOW_DAYS
+    from database.models import User
+    cutoff = _dt.utcnow() - _td(days=SUPPORTER_ACTIVITY_WINDOW_DAYS)
+    return {r[0] for r in session.query(User.id).filter(
+        User.last_login_at.isnot(None), User.last_login_at >= cutoff).all()}
+
+
 @app.get("/api/pickem/leaderboard")
 def get_pickem_leaderboard(season: Optional[int] = None):
     """Get pick-em leaderboard (season + current week)."""
@@ -14663,14 +15273,7 @@ def get_pickem_leaderboard(season: Optional[int] = None):
         # gated) don't clutter the standings. Past-season boards are left intact — historical
         # standings shouldn't be rewritten by who happens to be active now.
         if seasonNum == currentSeason.seasonNumber:
-            from datetime import datetime as _dt, timedelta as _td
-            from constants import SUPPORTER_ACTIVITY_WINDOW_DAYS
-            _cutoff = _dt.utcnow() - _td(days=SUPPORTER_ACTIVITY_WINDOW_DAYS)
-            _activeIds = {
-                r[0] for r in session.query(User.id).filter(
-                    User.last_login_at.isnot(None), User.last_login_at >= _cutoff
-                ).all()
-            }
+            _activeIds = _pickemActiveUserIds(session)
             seasonRows = [r for r in seasonRows if r[0] in _activeIds]
             weekRows = [r for r in weekRows if r[0] in _activeIds]
 
@@ -14772,9 +15375,15 @@ def _checkBotAuth(x_bot_key: str = Header(...)):
         raise HTTPException(status_code=403, detail="Invalid bot key")
 
 
+class _BotLinkRequestBody(BaseModel):
+    discordId: str
+    username: str
+    discordName: Optional[str] = None   # shown in the notification so the owner knows who asked
+
 class _BotLinkBody(BaseModel):
     discordId: str
     username: str
+    code: str
 
 class _BotUnlinkBody(BaseModel):
     discordId: str
@@ -14784,17 +15393,99 @@ class _BotRemindersBody(BaseModel):
     enabled: bool
 
 
+# Pending /link codes, keyed (userId, discordId). Linking used to trust any username, so
+# anyone could claim anyone's account. Now the code goes to the account's in-app
+# notifications, which only the real owner can read. Kept in memory on purpose: codes
+# live 10 minutes and a restart just means asking for a new one (single API process).
+# Keyed per requester so a stranger asking for a code can't invalidate the owner's.
+_LINK_CODE_TTL = 600
+_LINK_CODE_COOLDOWN = 60          # per account, so the bell can't be spammed
+_LINK_CODE_MAX_ATTEMPTS = 5
+_LINK_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'   # no 0/O or 1/I/L
+_pendingLinkCodes: Dict[Tuple[int, str], Dict[str, Any]] = {}
+_linkCodeLastIssued: Dict[int, float] = {}
+_linkCodeLock = threading.Lock()
+
+
+def _pruneLinkCodes(now: float) -> None:
+    for key in [k for k, v in _pendingLinkCodes.items() if v['expires'] <= now]:
+        del _pendingLinkCodes[key]
+    for uid in [u for u, t in _linkCodeLastIssued.items() if now - t >= _LINK_CODE_COOLDOWN]:
+        del _linkCodeLastIssued[uid]
+
+
+def _findUserByUsername(session, username: str):
+    """Case-insensitive exact match. Not ilike(): that treats % and _ as wildcards, so
+    `/link %` would match whichever account came back first."""
+    from database.models import User
+    from sqlalchemy import func
+    return session.query(User).filter(
+        func.lower(User.username) == (username or '').strip().lower()).first()
+
+
+@app.post("/api/bot/link/request")
+def bot_link_request(body: _BotLinkRequestBody, _auth: None = Depends(_checkBotAuth)):
+    """Step 1 of linking: send a one-time code to the account's in-app notifications."""
+    from database.connection import get_session
+    from database.repositories.notification_repository import NotificationRepository
+    session = get_session()
+    try:
+        user = _findUserByUsername(session, body.username)
+        if not user:
+            raise HTTPException(404, "Username not found")
+        if user.discord_id == body.discordId:
+            raise HTTPException(409, f"You're already linked to {user.username}")
+
+        now = time.time()
+        with _linkCodeLock:
+            _pruneLinkCodes(now)
+            if user.id in _linkCodeLastIssued:
+                raise HTTPException(429, "A code was just sent to that account. "
+                                         "Wait a minute before asking for another.")
+            code = ''.join(secrets.choice(_LINK_CODE_ALPHABET) for _ in range(6))
+            _pendingLinkCodes[(user.id, body.discordId)] = {
+                'code': code, 'expires': now + _LINK_CODE_TTL, 'attempts': 0}
+            _linkCodeLastIssued[user.id] = now
+
+        who = f"Discord user {body.discordName[:40]}" if body.discordName else "A Discord user"
+        NotificationRepository(session).create(
+            user.id, 'discord_link', f"Discord link code: {code}",
+            f"{who} asked to link to your account. If that was you, run "
+            f"/link username:{user.username} code:{code} in Discord within 10 minutes. "
+            f"If it wasn't you, ignore this.")
+        session.commit()
+        return build_success_response({"username": user.username})
+    finally:
+        session.close()
+
+
 @app.post("/api/bot/link")
 def bot_link_user(body: _BotLinkBody, _auth: None = Depends(_checkBotAuth)):
-    """Link a Discord user to a Floosball account by username."""
+    """Step 2 of linking: check the code from /api/bot/link/request, then link."""
     from database.connection import get_session
     from database.models import User
     session = get_session()
     try:
-        # Find user by username (case-insensitive)
-        user = session.query(User).filter(User.username.ilike(body.username)).first()
+        user = _findUserByUsername(session, body.username)
         if not user:
             raise HTTPException(404, "Username not found")
+
+        key = (user.id, body.discordId)
+        with _linkCodeLock:
+            _pruneLinkCodes(time.time())
+            pending = _pendingLinkCodes.get(key)
+            if not pending:
+                raise HTTPException(400, "No code pending (or it expired). "
+                                         "Run /link without a code to get a new one.")
+            given = (body.code or '').strip().upper().encode()
+            if not secrets.compare_digest(given, pending['code'].encode()):
+                pending['attempts'] += 1
+                if pending['attempts'] >= _LINK_CODE_MAX_ATTEMPTS:
+                    del _pendingLinkCodes[key]
+                    raise HTTPException(400, "Too many wrong codes. "
+                                             "Run /link without a code to get a new one.")
+                raise HTTPException(400, "That code doesn't match. Check your notifications and try again.")
+            del _pendingLinkCodes[key]
 
         # Clear discord_id from any other user that has it (re-link)
         existing = session.query(User).filter(User.discord_id == body.discordId).first()
@@ -14843,11 +15534,36 @@ def bot_set_reminders(body: _BotRemindersBody, _auth: None = Depends(_checkBotAu
         session.close()
 
 
+@app.get("/api/bot/favorite-teams")
+def bot_get_favorite_teams(discordId: Optional[str] = Query(None), _auth: None = Depends(_checkBotAuth)):
+    """Linked Discord users and their favorite team, for syncing Discord team roles.
+
+    Every linked user is listed; one without a favorite team has team None. A pending
+    (next-season) switch isn't the favorite yet, so it isn't reported until promoted.
+    discordId narrows the list to that user (empty if they aren't linked)."""
+    from database.connection import get_session
+    from database.models import User, Team
+    session = get_session()
+    try:
+        q = session.query(User.discord_id, Team.id, Team.name, Team.city).outerjoin(
+            Team, User.favorite_team_id == Team.id
+        ).filter(User.discord_id.isnot(None))
+        if discordId:
+            q = q.filter(User.discord_id == discordId)
+        return build_success_response([
+            {"discordId": did, "team": {"id": tid, "name": name, "city": city} if tid else None}
+            for did, tid, name, city in q.all()
+        ])
+    finally:
+        session.close()
+
+
 @app.get("/api/bot/unsubmitted")
 def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
-    """Get Discord IDs of users who opted into reminders but haven't submitted roster/picks."""
+    """Get Discord IDs of users who opted into reminders but haven't equipped a lineup,
+    made picks, or featured any cards in this season's Showcase."""
     from database.connection import get_session
-    from database.models import User, FantasyRoster, PickEmPick
+    from database.models import User, PickEmPick, ShowcaseSlot, EquippedCard, UserCard, CardTemplate, FantasyRoster
     from sqlalchemy import func
 
     if floosball_app is None:
@@ -14856,7 +15572,8 @@ def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
     sm = floosball_app.seasonManager
     currentSeason = sm.currentSeason
     if currentSeason is None:
-        return build_success_response({"rosterMissing": [], "picksMissing": [], "week": 0, "nextGameStart": None})
+        return build_success_response({"rosterMissing": [], "picksMissing": [], "showcaseMissing": [],
+                                       "week": 0, "nextGameStart": None})
 
     seasonNum = currentSeason.seasonNumber
     pickemWeek = sm._getPickemWeek()
@@ -14870,20 +15587,42 @@ def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
         ).all()
 
         if not reminderUsers:
-            return build_success_response({"rosterMissing": [], "picksMissing": [], "week": pickemWeek, "nextGameStart": None})
+            return build_success_response({"rosterMissing": [], "picksMissing": [], "showcaseMissing": [],
+                                           "week": pickemWeek, "nextGameStart": None})
 
         userIds = [u.id for u in reminderUsers]
         discordMap = {u.id: u.discord_id for u in reminderUsers}
 
-        # Users missing locked roster for this season
-        lockedUserIds = set(
-            uid for (uid,) in session.query(FantasyRoster.user_id).filter(
-                FantasyRoster.season == seasonNum,
-                FantasyRoster.is_locked == True,
-                FantasyRoster.user_id.in_(userIds),
-            ).all()
-        )
-        rosterMissing = [discordMap[uid] for uid in userIds if uid not in lockedUserIds]
+        # Users without a lineup this week. Fusion: the lineup IS the equipped cards, and
+        # the game-start lock needs them to fill ROSTER_MIN_PLAYERS slots. This week's rows
+        # often don't exist yet (the lock carries the latest earlier week forward), so a
+        # user with none is judged on that week instead, minus the cards the carry skips.
+        from constants import ROSTER_MIN_PLAYERS
+        equipWeek = currentSeason.currentWeek if isinstance(currentSeason.currentWeek, int) else 0
+        latestWeek, slotsByUser = {}, {}
+        rows = session.query(
+            EquippedCard.user_id, EquippedCard.week, EquippedCard.slot_number,
+            UserCard.vaulted, CardTemplate.season_created,
+        ).join(UserCard, EquippedCard.user_card_id == UserCard.id
+        ).join(CardTemplate, UserCard.card_template_id == CardTemplate.id
+        ).filter(
+            EquippedCard.season == seasonNum,
+            EquippedCard.week <= equipWeek,
+            EquippedCard.user_id.in_(userIds),
+        ).order_by(EquippedCard.week.desc()).all()
+        # Weeks before a user's last explicit lineup set don't carry (they emptied it).
+        lastSetWeek = dict(session.query(FantasyRoster.user_id, FantasyRoster.last_equipped_set_week).filter(
+            FantasyRoster.season == seasonNum, FantasyRoster.user_id.in_(userIds)).all())
+        for uid, week, slotNum, vaulted, cardSeason in rows:
+            if week < (lastSetWeek.get(uid) or 0):
+                continue
+            if latestWeek.setdefault(uid, week) != week:
+                continue
+            if week < equipWeek and (vaulted or cardSeason != seasonNum):
+                continue
+            slotsByUser.setdefault(uid, set()).add(slotNum)
+        rosterMissing = [discordMap[uid] for uid in userIds
+                         if len(slotsByUser.get(uid, ())) < ROSTER_MIN_PLAYERS]
 
         # Users missing picks for this week
         pickedUserIds = set(
@@ -14894,6 +15633,16 @@ def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
             ).all()
         )
         picksMissing = [discordMap[uid] for uid in userIds if uid not in pickedUserIds]
+
+        # Users with nothing featured in this season's Showcase. It starts empty every
+        # season, so this includes users with no vaulted cards yet (they'd need to vault one).
+        showcasedUserIds = set(
+            uid for (uid,) in session.query(func.distinct(ShowcaseSlot.user_id)).filter(
+                ShowcaseSlot.season == seasonNum,
+                ShowcaseSlot.user_id.in_(userIds),
+            ).all()
+        )
+        showcaseMissing = [discordMap[uid] for uid in userIds if uid not in showcasedUserIds]
 
         # Next game start time
         nextGameStart = None
@@ -14910,6 +15659,7 @@ def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
         return build_success_response({
             "rosterMissing": rosterMissing,
             "picksMissing": picksMissing,
+            "showcaseMissing": showcaseMissing,
             "week": pickemWeek,
             "nextGameStart": nextGameStart,
         })
@@ -14917,18 +15667,88 @@ def bot_get_unsubmitted(_auth: None = Depends(_checkBotAuth)):
         session.close()
 
 
-@app.get("/api/bot/cards")
-def bot_get_cards(discordId: str = Query(...), _auth: None = Depends(_checkBotAuth)):
-    """Get equipped cards for a linked Discord user."""
+@app.get("/api/bot/unvoted")
+def bot_get_unvoted(_auth: None = Depends(_checkBotAuth)):
+    """Open votes and, for users with DM reminders on, which of them each hasn't cast.
+
+    Covers the rule vote (one window per game day, closing at that day's kickoff), the
+    MVP ballot and the Hall of Fame ballot. HoF is approval voting, so approving any one
+    player counts as voted. Returns {votes: [{key, kind, label, closesAt}],
+    missing: {discordId: [key, ...]}}; a vote's key changes with each window, so the
+    bot can tell a new vote from one it already announced."""
     from database.connection import get_session
-    from database.models import User, EquippedCard
+    from database.models import User, RuleVote, AwardVote
+    from database.repositories.rule_vote_repository import RuleVoteRepository
+    from database.repositories.award_repository import HofBallotRepository
+
+    if floosball_app is None:
+        raise HTTPException(503, "Application not initialized")
+    season, mvpOpen, hofOpen = _awardWindows()
+
+    session = get_session()
+    try:
+        reminderUsers = session.query(User).filter(
+            User.discord_dm_reminders == True,
+            User.discord_id.isnot(None),
+        ).all()
+        userIds = [u.id for u in reminderUsers]
+        discordMap = {u.id: u.discord_id for u in reminderUsers}
+
+        votes, voters = [], {}
+        window = _openRuleVote(RuleVoteRepository(session), season, session) if season else None
+        if _isVotingOpen(window):
+            key = f"rule:{window.id}"
+            core = _coreDisplayName(window.core)
+            label = "the rule revert vote" if window.kind == "revert" else "the rule change vote"
+            votes.append({"key": key, "kind": "rule",
+                          "label": f"{label} ({core})" if core else label,
+                          "closesAt": window.closes_at.isoformat() + "Z" if window.closes_at else None})
+            voters[key] = {uid for (uid,) in session.query(RuleVote.user_id).filter(
+                RuleVote.window_id == window.id, RuleVote.user_id.in_(userIds)).distinct()}
+        if hofOpen and not HofBallotRepository(session).getActive():
+            hofOpen = False  # nobody qualified this year: nothing to vote on
+        for awardType, isOpen, label in (("mvp", mvpOpen, "the MVP ballot"),
+                                         ("hof", hofOpen, "the Hall of Fame ballot")):
+            if not isOpen:
+                continue
+            key = f"{awardType}:{season}"
+            votes.append({"key": key, "kind": awardType, "label": label, "closesAt": None})
+            voters[key] = {uid for (uid,) in session.query(AwardVote.user_id).filter(
+                AwardVote.season == season, AwardVote.award_type == awardType,
+                AwardVote.user_id.in_(userIds)).distinct()}
+
+        missing = {}
+        for uid in userIds:
+            keys = [v["key"] for v in votes if uid not in voters[v["key"]]]
+            if keys:
+                missing[discordMap[uid]] = keys
+        return build_success_response({"votes": votes, "missing": missing})
+    finally:
+        session.close()
+
+
+_SLOT_BY_ORDINAL = {1: "QB", 2: "RB", 3: "WR1", 4: "WR2", 5: "TE", 6: "K", 7: "FLEX"}
+
+
+@app.get("/api/bot/lineup")
+def bot_get_lineup(discordId: str = Query(...), _auth: None = Depends(_checkBotAuth)):
+    """A linked Discord user's fantasy lineup: their equipped cards (fusion), one per slot.
+
+    Shows what the site's lineup shows. This week's cards are often not written yet (the
+    site's GET and the game-start lock carry the latest earlier week forward), so with
+    none for this week the latest earlier week is shown, minus the cards a carry skips
+    (vaulted, or from another season). An explicit "unequip everything" this week stays
+    empty, as on the site."""
+    from database.connection import get_session
+    from database.models import User, FantasyRoster, EquippedCard
 
     if floosball_app is None:
         raise HTTPException(503, "Application not initialized")
 
     sm = floosball_app.seasonManager
-    currentSeason = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
-    currentWeek = sm.currentSeason.currentWeek if sm and sm.currentSeason else 0
+    season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else None
+    week = sm.currentSeason.currentWeek if sm and sm.currentSeason else None
+    week = week if isinstance(week, int) and week > 0 else None
 
     session = get_session()
     try:
@@ -14936,51 +15756,81 @@ def bot_get_cards(discordId: str = Query(...), _auth: None = Depends(_checkBotAu
         if not user:
             raise HTTPException(404, "Account not linked — use /link first")
 
-        from database.repositories.card_repositories import EquippedCardRepository
-        equippedRepo = EquippedCardRepository(session)
-        equipped = equippedRepo.getByUserWeek(user.id, currentSeason, currentWeek)
+        empty = {"username": user.username, "season": season, "week": week,
+                 "locked": False, "slots": []}
+        if season is None:
+            return build_success_response(empty)
 
-        posLabels = {1: "QB", 2: "RB", 3: "WR", 4: "TE", 5: "K"}
-        cards = []
-        for eq in equipped:
-            template = eq.user_card.card_template
-            effectConfig = template.effect_config or {}
-            cards.append({
+        q = session.query(EquippedCard).filter(EquippedCard.user_id == user.id, EquippedCard.season == season)
+        if week is not None:
+            q = q.filter(EquippedCard.week <= week)
+        latest = q.order_by(EquippedCard.week.desc()).first()
+        if latest is None:
+            return build_success_response(empty)
+
+        carried = week is not None and latest.week < week
+        if carried:
+            # Emptied on purpose at or after the week we'd carry from: nothing is carried.
+            roster = session.query(FantasyRoster).filter_by(user_id=user.id, season=season).first()
+            lastSet = roster.last_equipped_set_week if roster else None
+            if lastSet is not None and latest.week < lastSet <= week:
+                return build_success_response(empty)
+
+        rows = q.filter(EquippedCard.week == latest.week).all()
+        slots = []
+        for eq in rows:
+            card = eq.user_card
+            template = card.card_template
+            if carried and (card.vaulted or template.season_created != season):
+                continue
+            # Name and team from the live player (trades move them); the card's snapshot otherwise.
+            player = floosball_app.playerManager.getPlayerById(template.player_id)
+            team = getattr(player, 'team', None) if player else None
+            if not hasattr(team, 'name'):
+                team = template.team
+            effect = template.effect_config or {}
+            slots.append({
+                "slot": eq.slot or _SLOT_BY_ORDINAL.get(eq.slot_number, ""),
                 "slotNumber": eq.slot_number,
-                "displayName": effectConfig.get("displayName", "Unknown"),
+                "playerName": getattr(player, 'name', None) or template.player_name,
+                "teamName": getattr(team, 'name', '') if team else '',
+                "teamAbbr": getattr(team, 'abbr', '') if team else '',
+                "effectName": effect.get("displayName") or "No effect",
+                "effectDetail": effect.get("detail") or effect.get("tagline") or "",
                 "edition": template.edition,
-                "position": posLabels.get(template.position, "??"),
-                "playerName": template.player_name,
-                "teamAbbr": getattr(template.team, 'abbr', '') if template.team else "",
-                "teamName": getattr(template.team, 'name', '') if template.team else "",
-                "streakCount": getattr(eq, 'streak_count', 1) or 1,
-                "locked": eq.locked,
+                "streakCount": eq.streak_count or 0,
             })
-        cards.sort(key=lambda c: c["slotNumber"])
+        slots.sort(key=lambda x: x["slotNumber"])
 
         return build_success_response({
-            "username": user.username,
-            "equippedCards": cards,
-            "season": currentSeason,
-            "week": currentWeek,
+            **empty,
+            "week": week if week is not None else latest.week,
+            "locked": not carried and any(eq.locked for eq in rows),
+            "slots": slots,
         })
     finally:
         session.close()
 
 
-@app.get("/api/bot/roster")
-def bot_get_roster(discordId: str = Query(...), _auth: None = Depends(_checkBotAuth)):
-    """Get fantasy lineup for a linked Discord user (fusion: the equipped cards)."""
+@app.get("/api/bot/profile")
+def bot_get_profile(discordId: str = Query(...), _auth: None = Depends(_checkBotAuth)):
+    """A linked Discord user's season at a glance, for /me: favorite team, Floobits,
+    fantasy and pick'em rank, Showcase, cards, Supporter tier, achievements.
+
+    Ranks match the site's boards (the fantasy snapshot, the pick'em board's activity
+    filter, the Showcase leaderboard). A section is null when the user isn't on that
+    board (yet). Read-only: nothing here writes (unlike GET /api/achievements)."""
     from database.connection import get_session
-    from database.models import User, FantasyRoster
-    from database.repositories.card_repositories import EquippedCardRepository
+    from database.models import User, UserCurrency, UserCard
+    from database.repositories.pickem_repository import PickEmRepository
+    from managers import achievementManager
+    from managers.supporterManager import loyaltyTier
+    from constants import SHOWCASE_SLOTS
+    from sqlalchemy import func
 
     if floosball_app is None:
         raise HTTPException(503, "Application not initialized")
-
-    sm = floosball_app.seasonManager
-    currentSeasonNum = sm.currentSeason.seasonNumber if sm and sm.currentSeason else None
-    currentWeek = sm.currentSeason.currentWeek if sm and sm.currentSeason else 0
+    season = _getCurrentSeasonNumber()
 
     session = get_session()
     try:
@@ -14988,51 +15838,63 @@ def bot_get_roster(discordId: str = Query(...), _auth: None = Depends(_checkBotA
         if not user:
             raise HTTPException(404, "Account not linked — use /link first")
 
-        if currentSeasonNum is None:
-            return build_success_response({"username": user.username, "roster": None, "season": None})
+        def teamInfo(teamId):
+            team = session.get(_Team, teamId) if teamId else None
+            return {"name": team.name, "abbr": team.abbr} if team else None
 
-        roster = session.query(FantasyRoster).filter_by(
-            user_id=user.id, season=currentSeasonNum
-        ).first()
+        currency = session.query(UserCurrency).filter_by(user_id=user.id).first()
+        owned = session.query(func.count(UserCard.id)).filter(UserCard.user_id == user.id).scalar() or 0
+        vaulted = session.query(func.count(UserCard.id)).filter(
+            UserCard.user_id == user.id, UserCard.vaulted == True).scalar() or 0
+        _, tierLabel = loyaltyTier(int(user.supporter_weeks or 0))
+        achievements = achievementManager.getUserAchievements(session, user.id, season or 0)
 
-        if roster is None:
-            return build_success_response({"username": user.username, "roster": None, "season": currentSeasonNum})
-
-        # Fusion: the lineup IS the equipped cards' depicted players. earnedPoints is
-        # each fielded player's live season FP (an approximate summary — the precise
-        # weekly-sum total lives on the fantasy leaderboard).
-        equipped = EquippedCardRepository(session).getByUserWeek(user.id, currentSeasonNum, currentWeek)
-        players = []
-        for eq in equipped:
-            pid = eq.user_card.card_template.player_id
-            playerObj = floosball_app.playerManager.getPlayerById(pid) if floosball_app else None
-            liveFp = _getPlayerLiveFantasyPoints(playerObj) if playerObj else 0
-            players.append({
-                "slot": eq.slot or "",
-                "playerName": playerObj.name if playerObj else "Unknown",
-                "position": playerObj.position.name if playerObj and hasattr(playerObj.position, 'name') else "",
-                "teamAbbr": getattr(playerObj.team, 'abbr', '') if playerObj and hasattr(playerObj.team, 'name') else "",
-                "teamName": getattr(playerObj.team, 'name', '') if playerObj and hasattr(playerObj.team, 'name') else "",
-                "earnedPoints": round(liveFp, 1),
-            })
-
-        # Sort by slot order
-        slotOrder = {"QB": 0, "RB": 1, "WR1": 2, "WR2": 3, "TE": 4, "K": 5, "FLEX": 6}
-        players.sort(key=lambda p: slotOrder.get(p["slot"], 99))
-
-        totalEarned = sum(p["earnedPoints"] for p in players)
-        cardBonus = roster.card_bonus_points or 0.0
-
-        return build_success_response({
+        profile = {
             "username": user.username,
-            "roster": {
-                "isLocked": roster.is_locked,
-                "totalPoints": round(totalEarned, 1),
-                "cardBonusPoints": round(cardBonus, 1),
-                "players": players,
-            },
-            "season": currentSeasonNum,
-        })
+            "memberSince": user.created_at.isoformat() + "Z" if user.created_at else None,
+            "season": season,
+            "favoriteTeam": teamInfo(user.favorite_team_id),
+            "pendingTeam": teamInfo(user.pending_favorite_team_id),
+            "floobits": int(currency.balance) if currency else 0,
+            "cards": {"owned": owned, "vaulted": vaulted},
+            "supporter": {"tier": tierLabel, "weeks": int(user.supporter_weeks or 0),
+                          "unclaimed": int(user.supporter_unclaimed or 0)},
+            "achievements": {"completed": sum(1 for a in achievements if a.get("completedAt")),
+                             "total": len(achievements)},
+            "fantasy": None, "pickem": None, "showcase": None,
+        }
+        if season is None:
+            return build_success_response(profile)
+
+        # Fantasy: the same snapshot the site's leaderboard and header ticker read.
+        entries = floosball_app.fantasyTracker.getSnapshot().get("entries", [])
+        mine = next((e for e in entries if e.get("userId") == user.id), None)
+        if mine:
+            profile["fantasy"] = {
+                "rank": mine.get("rank"), "of": len(entries),
+                "seasonPoints": round(mine.get("seasonTotal", 0), 1),
+                "weekPoints": round(mine.get("weekTotal", 0), 1) if _isRegularSeason() else None,
+            }
+
+        # Pick'em: the live board, with its activity filter, so the rank matches the site.
+        active = _pickemActiveUserIds(session)
+        board = [r for r in PickEmRepository(session).getSeasonLeaderboard(season) if r[0] in active]
+        for rank, (uid, correct, total, points) in enumerate(board, start=1):
+            if uid == user.id:
+                profile["pickem"] = {"rank": rank, "of": len(board), "points": points,
+                                     "correct": correct, "total": total,
+                                     "accuracy": round(correct / total * 100, 1) if total else 0}
+                break
+
+        standings = _showcaseStandings(session, season)
+        mineSc = next((r for r in standings if r["userId"] == user.id), None)
+        profile["showcase"] = {
+            "featured": mineSc["cardCount"] if mineSc else 0, "slots": SHOWCASE_SLOTS,
+            "grade": mineSc["grade"] if mineSc else None,
+            "weeklyDividend": mineSc["weeklyDividend"] if mineSc else 0,
+            "rank": mineSc["rank"] if mineSc else None, "of": len(standings),
+        }
+        return build_success_response(profile)
     finally:
         session.close()
 
@@ -15116,6 +15978,17 @@ async def admin_list_name_submissions(status: str = Query('pending'),
         if status and status != 'all':
             q = q.filter(NameSubmission.status == status)
         rows = q.order_by(NameSubmission.created_at.desc()).limit(500).all()
+        # A pending suggestion shows the names it reads close to, so approving it gets
+        # the same look a typed name gets in the add box.
+        pendingRows = [r for r in rows if r.status == 'pending']
+        similarById = {}
+        if pendingRows and floosball_app is not None:
+            from name_similarity import NameIndex
+            pm = floosball_app.playerManager
+            index = NameIndex(_leagueNames(pm, includeSuggested=True))
+            for r in pendingRows:
+                similarById[r.id] = [m for m in index.similarTo(r.name)
+                                     if not (m['source'] == 'suggested' and m['name'] == r.name)]
         counts = {}
         for st in ('pending', 'approved', 'rejected'):
             counts[st] = session.query(NameSubmission).filter(
@@ -15129,6 +16002,7 @@ async def admin_list_name_submissions(status: str = Query('pending'),
                 "discordId": r.discord_id,
                 "createdAt": r.created_at.isoformat() if r.created_at else None,
                 "reviewedAt": r.reviewed_at.isoformat() if r.reviewed_at else None,
+                "similar": similarById.get(r.id, []),
             } for r in rows],
             "counts": counts,
         }

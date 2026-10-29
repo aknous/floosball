@@ -77,10 +77,15 @@ def _funcSource(path, name):
 
 PROMOTERS = [
     ('managers/seasonManager.py', '_promoteProspectsAutonomously'),
-    ('managers/playerManager.py', '_attemptRosterFill'),
+    # The FA draft promotes through one helper (`_attemptRosterFill` calls it before the
+    # pick and as a fallback for the pick itself).
+    ('managers/playerManager.py', '_promoteProspectIntoSlot'),
 ]
 for path, fn in PROMOTERS:
     expect(f"{fn} stamps the promotion", 'stampPromotion(' in _funcSource(path, fn))
+expect("_attemptRosterFill promotes only through the stamping helper",
+       '_promoteProspectIntoSlot(' in _funcSource('managers/playerManager.py', '_attemptRosterFill')
+       and 'is_prospect = False' not in _funcSource('managers/playerManager.py', '_attemptRosterFill'))
 
 
 # ── every cut site consults it ──────────────────────────────────────────────
@@ -89,14 +94,16 @@ CUTTERS = [
      'the FA draft upgrade cut (the reported path)'),
     ('managers/frontOfficeBrain.py', 'rankCutCandidates',
      "the GM's cut-for-upgrade sweep"),
-    ('managers/seasonManager.py', '_cutToMakeRoomForProspect',
+    ('managers/seasonManager.py', '_cutPlanForProspect',
      'cutting to promote another prospect'),
     ('managers/tradeManager.py', '_cutToMakeRoom',
      'cutting to make room for a trade'),
 ]
+# Each reads `isCutProtected`, which covers this offseason's promotion AND the whole
+# promotion contract (test_prospect_contract_protection.py).
 for path, fn, desc in CUTTERS:
     expect(f"{desc} refuses a just-promoted player",
-           'wasPromotedThisOffseason(' in _funcSource(path, fn))
+           'isCutProtected(' in _funcSource(path, fn))
 
 
 # ── the trade rule's offseason exemption is still there ─────────────────────

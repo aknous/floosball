@@ -143,12 +143,16 @@ class TradeMarket:
     reason `_foBrainForOffseason` rebuilds each offseason.
     """
 
-    def __init__(self, playerManager, teamManager, brain, season: int, week=None):
+    def __init__(self, playerManager, teamManager, brain, season: int, week=None,
+                 draftOrder=None):
         self.playerManager = playerManager
         self.teamManager = teamManager
         self.brain = brain
         self.season = season
         self.week = week            # None = an offseason pass
+        # Team ids in this draft's slot order (`standings_view.projectedDraftOrder`), so a
+        # pick is priced at the slot the draft will use. None falls back to win% alone.
+        self.draftOrder = list(draftOrder) if draftOrder else None
         self._contention = {}
         self._leagueMean = 0.0
         # Cached per pass: the sweep asks for it once per listing and once per bid.
@@ -166,6 +170,8 @@ class TradeMarket:
         # league was a big enough upgrade on the man it already has.
         self.inquiryFail = {}
         self.pickFail = {}
+        self._classCache = None
+        self._classBoardCache = {}
         self._computeContention()
 
     # ------------------------------------------------------------ context
@@ -481,6 +487,33 @@ class TradeMarket:
         self._needsCache[id(team)] = needs
         return needs
 
+    def _pipelineAt(self, team, posValue):
+        """(prospect, believed rating) for this club's best prospect at a position, or None.
+
+        ⚠️ A CLUB'S OWN PROSPECT IS ITS PLAN AT THAT POSITION (owner, 2026-10-02: "needs
+        should consider current prospects"). The market measured holes and priced upgrades
+        off the rostered starter alone, so a club with a weak starter and a 90-rated
+        prospect about to be promoted read the position as a hole and would trade for a
+        player who blocks him. Rated on the club's read of what he becomes
+        (`_futureRatingFor`), the same read the seller side prices a developing player on.
+
+        ⚠️ OFFSEASON ONLY. Promotions happen at the FA draft kickoff, so that is when a
+        prospect is a real alternative. In-season the starter plays the rest of the year
+        whatever the pipeline holds, and a contender's need for this season is real.
+        """
+        if self.week is not None:
+            return None
+        best, bestRead = None, 0.0
+        for p in (getattr(team, 'prospects', None) or []):
+            if p is None or not getattr(p, 'is_prospect', True):
+                continue
+            if getattr(getattr(p, 'position', None), 'value', None) != posValue:
+                continue
+            read = float(self._futureRatingFor(team, p))
+            if best is None or read > bestRead:
+                best, bestRead = p, read
+        return (best, bestRead) if best is not None else None
+
     def _positionalGaps(self, team, deficitOnly: bool = False) -> list:
         """Where this club falls furthest behind the LEAGUE, worst first, as (slot, player).
 
@@ -497,11 +530,23 @@ class TradeMarket:
         kicker without the weight deciding the ranking on its own.
         """
         out = []
+        # The club's own prospect stands in for ONE slot at his position (the weaker one
+        # where there are two), whichever of him and the starter it rates higher.
+        reads = {}
+        for slot, player in (getattr(team, 'rosterDict', None) or {}).items():
+            if player is not None:
+                reads[slot] = self.ratingFor(team, player)
+        for posValue, slots in POSITION_SLOTS.items():
+            held = [sl for sl in slots if sl in reads]
+            pipe = self._pipelineAt(team, posValue) if held else None
+            if pipe:
+                weakest = min(held, key=lambda sl: reads[sl])
+                reads[weakest] = max(reads[weakest], pipe[1])
         for slot, player in (getattr(team, 'rosterDict', None) or {}).items():
             if player is None:
                 continue
             posValue = getattr(getattr(player, 'position', None), 'value', None)
-            deficit = self._leagueMeanAt(posValue) - self.ratingFor(team, player)
+            deficit = self._leagueMeanAt(posValue) - reads[slot]
             # ⚠️ A POSITION THE CLUB IS GOOD AT IS NOT A HOLE, AND WITHOUT THIS EVERY CLUB
             # HAS THREE. The sort ranks by deficit but nothing required the deficit to be
             # POSITIVE, so a club above the league mean everywhere still had a "weakest"
@@ -581,6 +626,10 @@ class TradeMarket:
                 continue
             posValue = getattr(getattr(incumbent, 'position', None), 'value', None)
             mine = self.ratingFor(buyer, incumbent)
+            # A target has to beat the club's own plan there, prospect included.
+            pipe = self._pipelineAt(buyer, posValue)
+            if pipe:
+                mine = max(mine, pipe[1])
             best, bestSeen = None, 0.0
             for holder in (getattr(self.teamManager, 'teams', None) or []):
                 if getattr(holder, 'id', None) == getattr(buyer, 'id', None):
@@ -637,7 +686,14 @@ class TradeMarket:
         if not (TRADE_PICK_SWAP_ENABLED and TRADE_INQUIRY_ENABLED) or self.week is not None:
             return []
         self.pickFail['called'] = self.pickFail.get('called', 0) + 1
-        mine = self.picksOwnedBy(buyer)
+        # ⚠️ ONLY THE UPCOMING DRAFT (owner, 2026-10-02). You move up in a draft whose
+        # class you can see. Once a future pick's slot was priced on the measured
+        # carry-over (a bad club's pick two drafts out stays high), speculative moves up
+        # in drafts with no class yet doubled offseason trade volume (6-7 -> 11-12 a run,
+        # ~8 of 10 pick swaps for season+1 or +2). Future picks still change hands as
+        # PAYMENT, where stacking keeps them cheap.
+        mine = [p for p in self.picksOwnedBy(buyer)
+                if int(p.get('season', 0)) == int(self.season)]
         if not mine:
             self.pickFail['no_pick_to_swap'] = self.pickFail.get('no_pick_to_swap', 0) + 1
             # ⚠️ A CLUB WITH NO PICK CANNOT MOVE UP — it has nothing to move up FROM, and
@@ -712,8 +768,80 @@ class TradeMarket:
         return f"a pick expected around {exp:.0f} ({out} draft{'s' if out > 1 else ''} out)"
 
     def _pickValueTo(self, team, pick) -> float:
-        return trading.pickValue(pick['slot'], pick['season'] - self.season,
-                                 weight=trading.laterWeight(self.nowWeight(team)))
+        """What a pick is worth to THIS club.
+
+        ⚠️ A PICK IN THE UPCOMING DRAFT IS PRICED OFF THE REAL CLASS (owner, 2026-10-01).
+        The class is generated at season start and scouted all year, yet `pickValue` prices
+        a slot by what that slot USUALLY yields — so #1 in a class with a 98-ceiling
+        quarterback at the top was worth exactly what #1 is worth in a weak one, and a
+        contender holding it would let it go as generic change. Here the slot is worth the
+        prospect this club would expect to get there on its own board (`_classBoard`).
+        A future draft's class does not exist yet, so it keeps the generic yield.
+        """
+        weight = trading.laterWeight(self.nowWeight(team))
+        out = int(pick['season']) - int(self.season)
+        if out == 0:
+            board = self._classBoard(team)
+            if board:
+                k = max(1, int(pick.get('slot') or len(board)))
+                return board[min(k, len(board)) - 1] * weight
+        return trading.pickValue(pick['slot'], out, weight=weight)
+
+    def _classCeilings(self, team) -> list:
+        """This club's believed ceiling for each prospect in the upcoming class, best
+        first (`playerManager.rookieCeiling`)."""
+        key = ('ceil', getattr(team, 'id', None))
+        if key not in self._classBoardCache:
+            vals = []
+            ceilFn = getattr(self.playerManager, 'rookieCeiling', None)
+            if ceilFn is not None:
+                for r in self._upcomingClass():
+                    try:
+                        vals.append(float(ceilFn(self.brain, team, r)))
+                    except Exception:
+                        continue
+            self._classBoardCache[key] = sorted(vals, reverse=True)
+        return self._classBoardCache[key]
+
+    def _isHeadlinePick(self, holder, pick) -> bool:
+        """A top slot in the upcoming draft where the prospect the holder expects there
+        projects as a 5-star. See `TRADE_HEADLINE_PICK_*`: it keys on the player, so in a
+        weak class the same slot trades like any other pick."""
+        from constants import TRADE_HEADLINE_PICK_SLOTS, TRADE_HEADLINE_PICK_CEILING
+        if int(pick.get('season', 0)) != int(self.season):
+            return False
+        slot = int(pick.get('slot') or 99)
+        if slot > int(TRADE_HEADLINE_PICK_SLOTS):
+            return False
+        ceilings = self._classCeilings(holder)
+        if not ceilings:
+            return False
+        return ceilings[min(slot, len(ceilings)) - 1] >= float(TRADE_HEADLINE_PICK_CEILING)
+
+    def _upcomingClass(self) -> list:
+        """The class the upcoming draft will pick from: generated at season start, still
+        flagged `is_upcoming_rookie` until the draft runs."""
+        if self._classCache is None:
+            self._classCache = [p for p in (getattr(self.playerManager, 'activePlayers', None) or [])
+                                if getattr(p, 'is_upcoming_rookie', False)]
+        return self._classCache
+
+    def _classBoard(self, team) -> list:
+        """This club's draft-day values for the upcoming class, best first — the same
+        `rookieBoardValue` the draft itself picks with. Slot k is then priced at the k-th
+        value: the club expects the k-1 it rates higher to be gone."""
+        key = getattr(team, 'id', None)
+        if key not in self._classBoardCache:
+            vals = []
+            boardFn = getattr(self.playerManager, 'rookieBoardValue', None)
+            if boardFn is not None:
+                for r in self._upcomingClass():
+                    try:
+                        vals.append(float(boardFn(self.brain, team, r)))
+                    except Exception:
+                        continue
+            self._classBoardCache[key] = sorted(vals, reverse=True)
+        return self._classBoardCache[key]
 
     def _pricePick(self, holder, pick, swapFor=None):
         """What a club quotes to DROP from this slot to another — not to hand it over.
@@ -746,6 +874,47 @@ class TradeMarket:
         # FLOOR, so a premium on the ask alone is a number nobody pays.
         return value * premium, value * premium
 
+    def _starPaymentFor(self, buyer, seller):
+        """The roster star this club would give up to move into a headline slot, as a
+        bundle piece, or None if it has none (owner, 2026-10-01: a top-3 pick costs "a 4-5
+        star rated roster player in their prime"). Qualifies: rated at least
+        `TRADE_TOP_PICK_STAR_RATING`, on the PRIME arc, at least
+        `TRADE_TOP_PICK_STAR_MIN_TERM` seasons of contract, not a kicker, not retiring,
+        not acquired this season. Among several, the one the BUYER minds losing least goes.
+        """
+        from constants import TRADE_TOP_PICK_STAR_RATING, TRADE_TOP_PICK_STAR_MIN_TERM
+        from managers.frontOfficeBrain import ARC_PRIME
+        candidates = []
+        for slot, p in (getattr(buyer, 'rosterDict', None) or {}).items():
+            if p is None or getattr(p, 'willRetire', False):
+                continue
+            # ⚠️ NEVER A KICKER (owner, 2026-10-01), for the reason a top pick never drafts
+            # one: a kicker is not the kind of player a headline pick is worth.
+            if getattr(getattr(p, 'position', None), 'value', None) == 5:
+                continue
+            if float(getattr(p, 'playerRating', 0) or 0) < TRADE_TOP_PICK_STAR_RATING:
+                continue
+            if (getattr(p, 'termRemaining', 0) or 0) < TRADE_TOP_PICK_STAR_MIN_TERM:
+                continue
+            if wasAcquiredThisSeason(p, self.season):
+                continue
+            try:
+                if self.brain.classifyArc(p) != ARC_PRIME:
+                    continue
+            except Exception:
+                continue
+            def worth(team):
+                return trading.playerValue(getattr(p, 'playerRating', 0),
+                                           getattr(p, 'termRemaining', 0), self.week,
+                                           self.nowWeight(team), self._positionWeight(p),
+                                           futureRating=self._futureRatingFor(team, p))
+            candidates.append({'kind': 'player', 'id': getattr(p, 'id', None),
+                               'name': getattr(p, 'name', '?'), 'detail': {'slot': slot},
+                               'value': worth(seller), 'buyerValue': worth(buyer)})
+        if not candidates:
+            return None
+        return min(candidates, key=lambda c: c['buyerValue'])
+
     def bidForPick(self, listing, buyer):
         """What this club offers for a draft slot, or None.
 
@@ -769,9 +938,18 @@ class TradeMarket:
         # `_assemble` takes the CHEAPEST assets that clear, so left to itself it would
         # happily pay with prospects and keep the pick — which is not a move up, it is
         # buying a second pick. Excluded from the pool so it cannot be offered twice.
+        isTopPick = self._isHeadlinePick(listing.team, listing.pick)
+        star = None
+        if isTopPick:
+            star = self._starPaymentFor(buyer, listing.team)
+            if star is None:
+                self.pickFail['no_star'] = self.pickFail.get('no_star', 0) + 1
+                return None
         extras = self._assemble(buyer, listing.team, listing.floor, gain, 0.0,
                                 maxPieces=TRADE_INQUIRY_MAX_PIECES,
-                                excludeIds={('pick', swapFor['id'])})
+                                excludeIds={('pick', swapFor['id'])},
+                                qualityOverVolume=isTopPick,
+                                mandatory=[star] if star else None)
         if not extras:
             self.pickFail['cannot_cover'] = self.pickFail.get('cannot_cover', 0) + 1
             return None
@@ -864,6 +1042,67 @@ class TradeMarket:
         if off <= 0 or dfn <= 0:
             return base             # nothing to tilt toward
         return base + self.needTilt(team) * (dfn - off) / 2.0
+
+    def _futureRatingFor(self, team, player) -> float:
+        """THIS club's read of the player's rating in the seasons after this one, blended
+        from today's `ratingFor` by its scouting vision (the blend `perceivedValue` uses,
+        without the per-player scout error).
+
+        ⚠️ A DEVELOPING PLAYER IS PRICED AT WHAT HE BECOMES, NOT AT NEXT SEASON'S STEP
+        (owner, 2026-10-02: "these players can still be offered in trades, but the GM should
+        value them at their possible future skill, so the return would just need to be
+        more valuable"). His mature skill is `computeExpectedRating` (the overall at true
+        skill, his natural development — the "expected" on his page) plus the share of the
+        gap to his ceiling this GM credits itself with (`FO_CEILING_CREDIT` x its
+        player-development lean, the same credit `trueForwardRating` uses). Anyone else
+        uses `trueForwardRating`: a prime player holds, and one at or past his peak season
+        is projected with the sim's own development at its average.
+
+        ⚠️ THE MARKET PRICED EVERY SEASON AT TODAY'S RATING, and only the BUYER looked
+        forward (through `perceivedValue`), so a seller saw a rising player at today's
+        number while buyers saw more — the gap that let Broads sell Norman Slithers (74,
+        expected 88) for a fading 74 and a mid first."""
+        present = self.ratingFor(team, player)
+        coach = getattr(team, 'coach', None)
+        try:
+            current = float(getattr(player, 'playerRating', 0) or 0)
+            vision = float(self.brain.scoutingVision(coach, team))
+            forward = self._projectedRatingFor(team, player)
+        except Exception:
+            return present
+        return present + (forward - current) * vision
+
+    def _projectedRatingFor(self, team, player) -> float:
+        """Where this club expects the player to end up, BEFORE its scouting blend: a
+        developing player's mature skill (`computeExpectedRating` plus the credited share
+        of the gap to his ceiling), anyone else's `trueForwardRating`."""
+        from constants import FO_CEILING_CREDIT
+        from managers.frontOfficeBrain import ARC_DEVELOPING
+        coach = getattr(team, 'coach', None)
+        current = float(getattr(player, 'playerRating', 0) or 0)
+        if self.brain.classifyArc(player) == ARC_DEVELOPING:
+            expected = float(player.computeExpectedRating())
+            ceiling = float(self.brain._ceilingRating(player, team))
+            devLean = float(self.brain._attrLean(coach, 'playerDevelopment'))
+            return max(current, expected + max(0.0, ceiling - expected)
+                       * FO_CEILING_CREDIT * devLean)
+        return float(self.brain.trueForwardRating(player, coach, team))
+
+    def _isRisingStar(self, team, player) -> bool:
+        """A developing player this club projects to the 4-star line
+        (`TRADE_RISING_STAR_RATING`). Bought with quality, not volume (see the constant).
+
+        ⚠️ The PROJECTION, not the scouting-blended read the price uses: a good scout
+        reads Norman Slithers' later seasons at 83 (vision 0.6 of the way to 88), and a
+        blended test would put a player expected to reach 88 a point under the line."""
+        from constants import TRADE_RISING_STAR_RATING
+        from managers.frontOfficeBrain import ARC_DEVELOPING
+        try:
+            if self.brain.classifyArc(player) != ARC_DEVELOPING:
+                return False
+            return self._projectedRatingFor(team, player) >= float(TRADE_RISING_STAR_RATING)
+        except Exception:
+            return False
 
     def _coreOf(self, team) -> set:
         """The players this club is building around. Not trade assets.
@@ -1219,7 +1458,8 @@ class TradeMarket:
             term,
             self.week,
             self.nowWeight(team),
-            self._positionWeight(player))
+            self._positionWeight(player),
+            futureRating=self._futureRatingFor(team, player))
         return ask, floor
 
     def _bestAvailableAt(self, team, player, week=None):
@@ -1441,7 +1681,10 @@ class TradeMarket:
                                 displaced,
                                 swapPosition=getattr(getattr(player, 'position', None),
                                                      'value', None),
-                                maxPieces=self._maxPiecesFor(listing, player))
+                                maxPieces=self._maxPiecesFor(listing, player),
+                                # A rising star is paid for with quality, not volume
+                                # (`TRADE_RISING_STAR_RATING`), judged by the SELLER.
+                                qualityOverVolume=self._isRisingStar(listing.team, player))
         if not pieces:
             return None
 
@@ -1548,15 +1791,40 @@ class TradeMarket:
         # roster sanity check disagree about who is leaving — and they would drift silently,
         # since nothing compares them.
         weakest = self._weakestAt(buyer, incoming)
+        pipelineValue = self._pipelineValue(buyer, incoming)
         if weakest is None:
-            return 0.0, 0
+            return pipelineValue, 0
         weakestRating = self.ratingFor(buyer, weakest)
         value = trading.playerValue(weakestRating,
                                     getattr(weakest, 'termRemaining', 0),
                                     self.week, self.nowWeight(buyer),
-                                    self._positionWeight(weakest))
+                                    self._positionWeight(weakest),
+                                    futureRating=self._futureRatingFor(buyer, weakest))
 
-        return value, cutFeeFor(weakest)
+        # ⚠️ THE ALTERNATIVE IS THE BETTER OF THE TWO. Without the trade the club would
+        # promote its prospect into this slot if he beats the man it would cut, so the
+        # incoming player is worth only what he adds over that plan. The fee stays the
+        # incumbent's: making room for the prospect would cut him too.
+        return max(value, pipelineValue), cutFeeFor(weakest)
+
+    def _pipelineValue(self, buyer, incoming) -> float:
+        """What the club's own prospect at the incoming player's position is worth in that
+        slot, on the same scale `_displacedBy` prices the cut man. 0 when it has none (and
+        always in-season, see `_pipelineAt`)."""
+        posValue = getattr(getattr(incoming, 'position', None), 'value', None)
+        pipe = self._pipelineAt(buyer, posValue)
+        if not pipe:
+            return 0.0
+        prospect, read = pipe
+        try:
+            term = int(self.playerManager.promotionTerm(prospect))
+        except Exception:
+            from constants import PROSPECT_DEVELOPMENT_WINDOW
+            term = max(1, PROSPECT_DEVELOPMENT_WINDOW
+                       - int(getattr(prospect, 'prospect_seasons', 0) or 0))
+        return trading.playerValue(self.ratingFor(buyer, prospect), term, self.week,
+                                   self.nowWeight(buyer), self._positionWeight(prospect),
+                                   futureRating=read)
 
     @staticmethod
     def _basePositionAppetite(player) -> float:
@@ -1656,8 +1924,21 @@ class TradeMarket:
             return TRADE_INQUIRY_MAX_PIECES
         return None
 
+    @staticmethod
+    def _qualityValue(values) -> float:
+        """A payment counted best piece first, each further piece worth
+        `TRADE_TOP_PICK_PIECE_DECAY` of the one before — what a club giving up a headline
+        pick believes it received. See `TRADE_HEADLINE_PICK_*`."""
+        from constants import TRADE_TOP_PICK_PIECE_DECAY
+        total, factor = 0.0, 1.0
+        for v in sorted(values, reverse=True):
+            total += v * factor
+            factor *= float(TRADE_TOP_PICK_PIECE_DECAY)
+        return total
+
     def _assemble(self, buyer, seller, bar: float, gross: float, displaced: float,
-                  swapPosition=None, maxPieces=None, excludeIds=None) -> list:
+                  swapPosition=None, maxPieces=None, excludeIds=None,
+                  qualityOverVolume: bool = False, mandatory=None) -> list:
         """The CHEAPEST combination of the buyer's assets that clears the SELLER's bar.
 
         ⚠️ CHEAPEST, NOT LARGEST, and capped at `TRADE_MAX_PIECES` so a trade reads as a
@@ -1684,10 +1965,33 @@ class TradeMarket:
             buyerAssets = [a for a in buyerAssets
                            if (a['kind'], a['id']) not in excludeIds]
         buyerAssets.sort(key=lambda a: a['value'])
-        pieces, toSeller, toBuyer = [], 0.0, 0.0
-        usedPlayer = False
+        # Pieces the payment MUST include (a top-3 pick's star), counted before anything
+        # cheaper is added and never dropped as redundant. Each carries `buyerValue`, its
+        # cost on the buyer's own scale.
+        pieces = [dict(m) for m in (mandatory or [])]
+        toSeller = sum(m['value'] for m in pieces)
+        toBuyer = sum(m.get('buyerValue', m['value']) for m in pieces)
+        usedPlayer = any(m['kind'] == 'player' for m in pieces)
+        mandatoryIds = {(m['kind'], m['id']) for m in pieces}
+        buyerAssets = [a for a in buyerAssets if (a['kind'], a['id']) not in mandatoryIds]
+
+        from constants import TRADE_PICK_STACKING_DECAY_ENABLED
+
+        def seen(ps):
+            # What the SELLER counts the payment as. For a headline pick or a rising star,
+            # quality, not volume (`_qualityValue`) over everything. Otherwise players and
+            # prospects count in full and PICKS do not stack: best pick first, each further
+            # one worth half the one before (`TRADE_PICK_STACKING_DECAY_ENABLED`).
+            if qualityOverVolume:
+                return self._qualityValue([p['value'] for p in ps])
+            if TRADE_PICK_STACKING_DECAY_ENABLED:
+                picks = [p['value'] for p in ps if p['kind'] == 'pick']
+                return (sum(p['value'] for p in ps if p['kind'] != 'pick')
+                        + self._qualityValue(picks))
+            return sum(p['value'] for p in ps)
+
         for asset in buyerAssets:
-            if toSeller >= bar:
+            if seen(pieces) >= bar:
                 break
             if len(pieces) >= (maxPieces or TRADE_MAX_PIECES):
                 break
@@ -1705,7 +2009,7 @@ class TradeMarket:
             pieces.append(dict(asset, value=worthToSeller))
             toSeller += worthToSeller
             toBuyer += asset['value']
-        if toSeller < bar:
+        if seen(pieces) < bar:
             self.assembleFail['barNotCleared'] = self.assembleFail.get('barNotCleared', 0) + 1
             if not buyerAssets:
                 self.assembleFail['noAssets'] = self.assembleFail.get('noAssets', 0) + 1
@@ -1723,7 +2027,9 @@ class TradeMarket:
         for piece in sorted(pieces, key=lambda p: -p['value']):
             if len(pieces) <= 1:
                 break
-            if toSeller - piece['value'] < bar:
+            if (piece['kind'], piece['id']) in mandatoryIds:
+                continue        # required by the deal, not change
+            if seen([p for p in pieces if p is not piece]) < bar:
                 continue
             if piece['kind'] == 'player':
                 continue        # the swap is structural, not change
@@ -1771,14 +2077,20 @@ class TradeMarket:
         valuer = valuingTeam if valuingTeam is not None else team
         weight = trading.laterWeight(self.nowWeight(valuer))
         for pick in self.picksOwnedBy(team):
+            # ⚠️ A HEADLINE PICK IS NEVER BUNDLE CHANGE: it can still be traded on purpose
+            # (a move-up, priced on the drop), just not thrown in for something else. A
+            # trade-up's own swap pick travels separately (`bidForPick`), so this does not
+            # stop a club moving up from one.
+            if self._isHeadlinePick(team, pick):
+                continue
             out.append({
                 'kind': 'pick',
                 'id': pick['id'],
                 'name': f"S{pick['season']} R{pick['round']} pick",
                 'detail': pick,
-                'value': trading.pickValue(
-                    pick['slot'], pick['season'] - self.season,
-                    pick['classSize'], weight=weight),
+                # The same valuation as everywhere else in the market — class-aware for
+                # the upcoming draft — so a bundle and a move-up cannot disagree.
+                'value': self._pickValueTo(valuer, pick),
             })
         for prospect in getattr(team, 'prospects', None) or []:
             if wasAcquiredThisSeason(prospect, self.season):
@@ -1814,7 +2126,8 @@ class TradeMarket:
                     'value': trading.playerValue(
                         getattr(held, 'playerRating', 0),
                         getattr(held, 'termRemaining', 0), self.week, nowW,
-                        self._positionWeight(held)),
+                        self._positionWeight(held),
+                        futureRating=self._futureRatingFor(valuer, held)),
                 })
         return out
 
@@ -1860,7 +2173,16 @@ class TradeMarket:
             session.close()
 
     def _draftOrderPositions(self) -> dict:
-        """{teamId: slot}, worst record first — the order the draft will use."""
+        """{teamId: slot}, the order the draft will use.
+
+        ⚠️ THE DRAFT'S OWN ORDER WHEN THE CALLER PASSES IT. This sorted the league by win%
+        alone, which ignores the playoffs (non-qualifiers pick first, then each round's
+        losers) and the point-differential tiebreak: on prod in the season-8 offseason the
+        Rocks' pick (12-16) was priced and labeled as #8 when the real, already-final order
+        had it at #10. The win% read stays only as the fallback for callers with no order.
+        """
+        if self.draftOrder:
+            return {tid: i + 1 for i, tid in enumerate(self.draftOrder)}
         teams = list(getattr(self.teamManager, 'teams', None) or [])
         ranked = sorted(teams, key=lambda t: self._contention.get(getattr(t, 'id', None), 0.5))
         return {getattr(t, 'id', None): i + 1 for i, t in enumerate(ranked)}
@@ -1885,7 +2207,8 @@ class TradeMarket:
         return max(clearing, key=lambda b: b.value)
 
 
-def runWeeklyPass(playerManager, teamManager, brain, season: int, week=None) -> list:
+def runWeeklyPass(playerManager, teamManager, brain, season: int, week=None,
+                  draftOrder=None) -> list:
     """One pass of the market. Returns the settled trades as manifests.
 
     ⚠️ SETTLED SEQUENTIALLY, RE-VALIDATING EACH REMAINING ACCEPTED TRADE AGAINST THE NEW
@@ -1902,7 +2225,8 @@ def runWeeklyPass(playerManager, teamManager, brain, season: int, week=None) -> 
     if not tradeWindowOpen(week):
         return []
 
-    market = TradeMarket(playerManager, teamManager, brain, season, week)
+    market = TradeMarket(playerManager, teamManager, brain, season, week,
+                         draftOrder=draftOrder)
     settled = []
     bidsUsed = {}
 
@@ -1991,9 +2315,36 @@ def settlePickTrade(seasonManager, listing, winner, season: int) -> dict:
 
     seller, buyer = listing.team, winner.team
     pickId = listing.pick.get('id')
+    moves = []
 
     # ⚠️ RE-CHECK OWNERSHIP AT SETTLEMENT. An earlier trade in this same pass may already
     # have moved it — the pass settles sequentially for exactly this reason.
+    session = get_session()
+    try:
+        row = session.get(DraftPick, pickId)
+        if row is None or row.used or row.current_owner_id != getattr(seller, 'id', None):
+            return None
+    finally:
+        session.close()
+
+    # ⚠️ A STAR IN THE PAYMENT NEEDS A SLOT ON THE SELLER'S ROSTER, found BEFORE anything
+    # moves: its open slot at his position, else its weakest player there is cut (fee and
+    # move recorded, exactly as a player trade makes room). If neither is possible the
+    # trade does not happen. The buyer's emptied slot is left for the FA draft, which
+    # follows every offseason trade pass.
+    starSlot = None
+    star = None
+    for piece in winner.pieces:
+        if piece.get('kind') == 'player':
+            star = _findRostered(buyer, piece.get('id'))
+            if star is None:
+                return None     # he moved since the bid was priced
+            starSlot = _openSlotFor(seller, star)
+            if starSlot is None:
+                starSlot = _cutToMakeRoom(seasonManager, seller, star, week=None, moves=moves)
+            if starSlot is None:
+                return None
+
     session = get_session()
     try:
         row = session.get(DraftPick, pickId)
@@ -2012,7 +2363,9 @@ def settlePickTrade(seasonManager, listing, winner, season: int) -> dict:
         session.close()
 
     given = _handOverPieces(seasonManager, winner.pieces, buyer, seller, season,
-                            sellerSlot=None, phase='offseason')
+                            sellerSlot=starSlot, phase='offseason')
+    if star is not None:
+        _mintTradedCard(seasonManager, star, seller, season)
 
     manifest = {
         'season': season, 'week': 0, 'phase': 'offseason',
@@ -2034,6 +2387,7 @@ def settlePickTrade(seasonManager, listing, winner, season: int) -> dict:
         # man for a locker-room problem and nothing says why anyone wanted him.
         'sellerWhy': getattr(listing, 'why', None),
         'buyerWhy': getattr(winner, 'why', None),
+        'moves': moves,
     }
     tradeId = _persistTrade(manifest)
     _recordTrade(seasonManager, manifest, tradeId)
@@ -2080,6 +2434,10 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None) -> dict:
     # backfill nor a cut nor a fee — the seller gives a quarterback and receives a
     # quarterback. Every other shape needs both halves arranged separately.
     swap = _swapPieceOf(winner.pieces, buyer, player)
+    # The roster moves the trade FORCED, beyond the assets themselves: the buyer's cut and
+    # the seller's replacement. Saved on the trade so a fan can see how each roster stayed
+    # whole.
+    moves = []
 
     if swap is None:
         backfill = _findBackfill(seasonManager, seller, player, week=week)
@@ -2099,7 +2457,7 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None) -> dict:
             # NEVER has an open slot, and a settlement that requires one shuts every
             # contender out of the market. Measured before this existed: 728 listings and
             # 709 clearing bids across a season, and ZERO trades.
-            buyerSlot = _cutToMakeRoom(seasonManager, buyer, player, week=week)
+            buyerSlot = _cutToMakeRoom(seasonManager, buyer, player, week=week, moves=moves)
             if buyerSlot is None:
                 return None
     else:
@@ -2147,6 +2505,11 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None) -> dict:
     # ⚠️ Only when nobody came back the other way. A swap already filled the slot.
     if backfill is not None:
         _installBackfill(seasonManager, seller, slot, backfill)
+        kind, person = backfill
+        moves.append(_tradeMove(
+            'promotion' if kind == 'prospect' else 'signing', seller, person,
+            reason=(f"to replace {player.name}" if kind == 'prospect'
+                    else f"from free agency to replace {player.name}")))
 
     # ---- 4. sentiment -----------------------------------------------------
     # ⚠️ NOTHING IS DELETED. "His sentiment does not follow him" is expressed by scoping
@@ -2176,12 +2539,31 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None) -> dict:
         # man for a locker-room problem and nothing says why anyone wanted him.
         'sellerWhy': getattr(listing, 'why', None),
         'buyerWhy': getattr(winner, 'why', None),
+        'moves': moves,
     }
     tradeId = _persistTrade(manifest)
     manifest['tradeId'] = tradeId
     _recordTrade(seasonManager, manifest, tradeId)
     _publishTrade(seasonManager, manifest)
     return manifest
+
+
+def _tradeMove(kind, team, player, fee=None, reason=None) -> dict:
+    """One roster move a trade forced: `cut` (the buyer made room), `signing` or
+    `promotion` (the seller filled the hole). Same shape as a traded asset plus the team,
+    so the ledger can render it beside the trade. The rating is the one at the time,
+    since the move is a record of what happened. `note` is the REASON only ("to make room
+    for X"): the ledger labels the verb itself."""
+    pos = getattr(player, 'position', None)
+    move = {'kind': kind,
+            'teamId': getattr(team, 'id', None), 'teamName': getattr(team, 'name', None),
+            'id': getattr(player, 'id', None), 'name': getattr(player, 'name', None),
+            'detail': getattr(pos, 'name', None),
+            'rating': getattr(player, 'playerRating', None),
+            'note': reason}
+    if fee:
+        move['fee'] = int(fee)
+    return move
 
 
 def _stampAcquired(player, season: int, asPiece: bool = False,
@@ -2268,7 +2650,7 @@ def _openSlotFor(team, player):
     return None
 
 
-def _cutToMakeRoom(seasonManager, buyer, incoming, week=None):
+def _cutToMakeRoom(seasonManager, buyer, incoming, week=None, moves=None):
     """Cut the weakest incumbent at the incoming player's position. Returns the freed
     slot, or None.
 
@@ -2335,10 +2717,12 @@ def _cutToMakeRoom(seasonManager, buyer, incoming, week=None):
     # once the season ends — but a promotion is the opposite kind of move. The club spent
     # a pick on him and committed a roster spot days ago, and he has not played a down.
     # So the exemption that makes the trade rule right is exactly what leaves this hole.
-    from managers.playerManager import wasPromotedThisOffseason
-    if wasPromotedThisOffseason(worst, seasonNum):
+    # And not one still on his promotion contract: a promoted prospect can only stay
+    # rostered or be traded, so he is never cut to make room for a trade.
+    from managers.playerManager import isCutProtected
+    if isCutProtected(worst, seasonNum):
         logger.info(f"Trade declined: {buyer.name} would have to cut {worst.name}, "
-                    f"promoted in this same offseason")
+                    f"a promoted prospect")
         return None
     # ⚠️ NO SECOND UPGRADE TEST HERE. `bidFor` already established that the incoming
     # player beats this exact man — on the buyer's own BELIEVED, position-weighted read —
@@ -2356,6 +2740,12 @@ def _cutToMakeRoom(seasonManager, buyer, incoming, week=None):
         logger.warning(f"Could not release {getattr(worst, 'name', '?')}: {e}")
         return None
     logger.info(f"{buyer.name} cut {worst.name} ({fee}F) to make room for {incoming.name}")
+    # ⚠️ REPORTED TO THE CALLER, or the cut is invisible: this used to go to the log and
+    # nowhere else, so a fan saw a team trade for a quarterback and never learned it had
+    # released one to make room (owner, 2026-09-30). `settleTrade` persists it on the trade.
+    if moves is not None:
+        moves.append(_tradeMove('cut', buyer, worst, fee=fee,
+                                reason=f"to make room for {incoming.name}"))
     return worstSlot
 
 
@@ -2447,17 +2837,21 @@ def _installBackfill(seasonManager, team, slot, backfill) -> None:
     from constants import TRADE_MIDSEASON_SIGNING_TERM
     kind, person = backfill
     if kind == 'prospect':
+        try:
+            # A promotion runs at least his seasons left in the pipeline.
+            personTerm = seasonManager.playerManager.promotionTerm(person)
+        except Exception:
+            personTerm = 1
         person.is_prospect = False
-        person.prospect_seasons = 0
+        person.onProspectContract = True
+        # prospect_seasons is KEPT as pipeline seasons served; the development clock
+        # counts it (`PlayerDevelopment.careerSeasons`).
         person.drafting_team_id = None
         person.team = team
         if person in (getattr(team, 'prospects', None) or []):
             team.prospects.remove(person)
-        try:
-            person.term = seasonManager.playerManager._getPlayerTerm(person)
-            person.termRemaining = person.term
-        except Exception:
-            person.termRemaining = 1
+        person.term = personTerm
+        person.termRemaining = personTerm
     else:
         pm = seasonManager.playerManager
         if person in getattr(pm, 'freeAgents', []):
@@ -2631,7 +3025,8 @@ def _persistTrade(manifest) -> int:
         row = Trade(season=manifest['season'], week=manifest['week'],
                     phase=manifest['phase'],
                     team_a_id=manifest['teamAId'], team_b_id=manifest['teamBId'],
-                    assets_json={'aGave': manifest['aGave'], 'bGave': manifest['bGave']},
+                    assets_json={'aGave': manifest['aGave'], 'bGave': manifest['bGave'],
+                                 'moves': manifest.get('moves') or []},
                     price=float(manifest['price']), reserve=float(manifest['reserve']),
                     # ⚠️ The manifest has carried these all along and this row dropped them.
                     trigger=manifest.get('trigger'),
@@ -2666,6 +3061,21 @@ def _recordTrade(seasonManager, manifest, tradeId: int) -> None:
             teamId=manifest[f'{side}Id'], teamName=manifest[f'{side}Name'],
             detail=f"sent {names} to {manifest[f'{other}Name']}",
             tradeId=tradeId)
+    # ⚠️ THE MOVES A TRADE FORCED ARE TRANSACTIONS TOO, and they reach the moves feed only
+    # through these rows. Keyed by the trade id, so a player cut here and again in the
+    # offseason is two rows rather than one swallowed by the (season, type, player) dedupe.
+    # A mid-season signing is recorded as `fa_pick`, which the feed labels "Signed".
+    verbs = {'cut': 'released', 'signing': 'signed', 'promotion': 'promoted'}
+    for move in manifest.get('moves') or []:
+        detail = f"{verbs.get(move['kind'], move['kind'])} {move.get('note') or ''}".strip()
+        if move.get('fee'):
+            detail += f" ({move['fee']}F)"
+        seasonManager._recordOffseasonEvent(
+            {'signing': 'fa_pick'}.get(move['kind'], move['kind']),
+            teamId=move.get('teamId'), teamName=move.get('teamName'),
+            playerId=move.get('id'), playerName=move.get('name'),
+            position=move.get('detail'), rating=move.get('rating'),
+            detail=detail, tradeId=tradeId)
 
 
 def _publishTrade(seasonManager, manifest) -> None:

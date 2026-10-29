@@ -202,6 +202,10 @@ class Player(Base):
     late_bloom_pending: Mapped[Optional[int]] = mapped_column(Integer, nullable=True, default=0)
     is_undrafted: Mapped[bool] = mapped_column(Boolean, default=False)
     prospect_seasons: Mapped[int] = mapped_column(Integer, default=0)
+    # True from the moment a prospect is promoted until that promotion contract expires.
+    # While set he can only stay rostered or be traded, never cut (see
+    # `playerManager.isCutProtected`). Travels with him through a trade.
+    on_prospect_contract: Mapped[bool] = mapped_column(Boolean, default=False)
     drafting_team_id: Mapped[Optional[int]] = mapped_column(Integer, ForeignKey("teams.id"), nullable=True)
     # True after _generateRookieClass, before the offseason rookie draft.
     # Upcoming rookies are visible to fans all season for scouting/voting but
@@ -296,6 +300,16 @@ class PlayerAttributes(Base):
     true_skill_arm_strength: Mapped[int] = mapped_column(Integer, default=0)
     true_skill_accuracy: Mapped[int] = mapped_column(Integer, default=0)
     true_skill_leg_strength: Mapped[int] = mapped_column(Integer, default=0)
+    # Highest value each developing attribute has reached; a declining attribute keeps
+    # at least DEV_PEAK_FLOOR_FRACTION of it. 0 = not yet recorded.
+    peak_speed: Mapped[int] = mapped_column(Integer, default=0)
+    peak_hands: Mapped[int] = mapped_column(Integer, default=0)
+    peak_reach: Mapped[int] = mapped_column(Integer, default=0)
+    peak_agility: Mapped[int] = mapped_column(Integer, default=0)
+    peak_power: Mapped[int] = mapped_column(Integer, default=0)
+    peak_arm_strength: Mapped[int] = mapped_column(Integer, default=0)
+    peak_accuracy: Mapped[int] = mapped_column(Integer, default=0)
+    peak_leg_strength: Mapped[int] = mapped_column(Integer, default=0)
 
     # ⚠️ HIS BASES (base attributes step 5, `base_attributes`, `docs/BASE_ATTRIBUTES_DESIGN.md`): {'bases', 'trueBases',
     # 'potentialBases', 'noise'} -- today, what he grows into, his ceiling, and his skills' own deviations. His skills,

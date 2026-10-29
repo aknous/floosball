@@ -856,9 +856,9 @@ class SeasonManager:
                         # season with no new players is a worse league, not a broken
                         # one, and the supply floor below still guarantees rosters fill.
                         logger.warning(f"Free agent intake failed: {_inj}", exc_info=True)
-                    # Top up any thin position into the FA pool BEFORE fans ballot
-                    # the FA draft (so they can rank the new players).
-                    self._ensurePositionSupply(reason='week-22 supply check')
+                    # ⚠️ NO SUPPLY TOP-UP HERE (owner, 2026-10-02). It ran before the rookie
+                    # draft, so it generated players for holes the draft class was about to
+                    # fill. The one check now runs after the draft (pre-FA-draft guarantee).
                     # CRITICAL ordering: commit willRetire (set in-memory above) to
                     # the DB BEFORE the fan snapshot. The snapshot is the once-per-
                     # season marker and commits IMMEDIATELY on its own session, but
@@ -1050,7 +1050,8 @@ class SeasonManager:
             for event in newClinchEvents:
                 self.currentSeason.leagueHighlights.insert(0, {'event': {'text': event['text']}})
                 if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
-                    await broadcaster.broadcast_season_event(LeagueNewsEvent.leagueNews(event['text']))
+                    await broadcaster.broadcast_season_event(
+                        LeagueNewsEvent.leagueNews(event['text'], 'standings', event['type']))
                 if event['type'] == 'clinch_playoff':
                     self._awardFavoriteTeamBonus(
                         event['teamId'], CLINCH_PLAYOFF_REWARD, 'team_clinch_playoff',
@@ -1264,8 +1265,8 @@ class SeasonManager:
                     _eloHome,
                     _eloAway,
                     gameInstance.winningTeam,
-                    getattr(gameInstance, 'preGameHomeWinProbability', None),
-                    getattr(gameInstance, 'preGameAwayWinProbability', None)
+                    getattr(gameInstance, 'preGameEloHomeWinProbability', None),
+                    getattr(gameInstance, 'preGameEloAwayWinProbability', None)
                 )
 
             # Broadcast standings update after ELO has been updated
@@ -1782,7 +1783,7 @@ class SeasonManager:
 
     def _carryForwardEquippedCards(self, session, equippedRepo, season: int, currentWeek: int) -> None:
         """Carry forward equipped cards from the most recent week for users who don't have any yet."""
-        from database.models import EquippedCard, UserCard, CardTemplate
+        from database.models import EquippedCard, UserCard, CardTemplate, FantasyRoster
         from sqlalchemy import func
 
         # Find users who already have rows for this week — skip them
@@ -1807,10 +1808,20 @@ class SeasonManager:
         if not needsCarry:
             return
 
+        # A user's last explicit lineup set bounds the lookback: if that week is empty,
+        # they emptied it on purpose (between weeks, edits land on the week just played),
+        # and carrying an older lineup past it would undo that. Set this week → no carry.
+        lastSetWeek = dict(
+            session.query(FantasyRoster.user_id, FantasyRoster.last_equipped_set_week)
+            .filter(FantasyRoster.season == season, FantasyRoster.user_id.in_(needsCarry))
+            .all()
+        )
+
         carried = 0
         for userId in needsCarry:
+            floor = lastSetWeek.get(userId) or 1
             # Find the most recent week with equipped cards
-            for lookback in range(currentWeek - 1, 0, -1):
+            for lookback in range(currentWeek - 1, floor - 1, -1):
                 prevEquipped = equippedRepo.getByUserWeek(userId, season, lookback)
                 if prevEquipped:
                     for prev in prevEquipped:
@@ -2063,6 +2074,9 @@ class SeasonManager:
                         activeModifier = modRow.modifier
                 except Exception:
                     pass
+                # A Criticality week runs on the Core's equation alone: no modifier.
+                from managers.coreEquations import modifierInForce
+                activeModifier = modifierInForce(activeModifier, season, week)
 
                 # Eminence + Cornerstone: position pace + leaderboard data
                 # (same for all users this week). computeEminenceData returns 4
@@ -2433,53 +2447,7 @@ class SeasonManager:
                     # The actual eq.streak_count DB bump still happens
                     # post-calc at line ~1914; this just keeps the calc-time
                     # view in sync with the live snapshot path.
-                    from managers.cardEffects import STREAK_CONFIGS as _streakConfigs
-                    streakConditions = {}
-                    for eq in userEquipped:
-                        ec = eq.user_card.card_template.effect_config or {}
-                        eName = ec.get("effectName", "")
-                        if eName not in _streakConfigs:
-                            continue
-                        cfg = _streakConfigs[eName]
-                        # Weekly accumulators (touchdown_jackpot) compute
-                        # their own ticks from this week's data; don't bump.
-                        if cfg.get("isWeekly"):
-                            streakConditions[eq.id] = True
-                            continue
-                        condMet = checkStreakCondition(
-                            eName, calcCtx, eq.user_card.card_template.player_id
-                        )
-                        streakConditions[eq.id] = condMet
-                        # Apply ironclad modifier — if active, treat as met
-                        # for the bump too (matches the eq.streak_count
-                        # bump path below at the streak-management block).
-                        effectiveMet = condMet or (userModifier == "ironclad")
-                        if effectiveMet:
-                            # Streak restart penalty (applied pre-calc so
-                            # THIS week's compute sees the halved peak): if
-                            # this is the first met week after a break and
-                            # a peak carries from a prior streak, halve the
-                            # peak in calcCtx so carriedBase = halved value.
-                            # Post-calc, the same halving is persisted to
-                            # eq.peak_output for future weeks.
-                            priorCount = eq.streak_count if eq.streak_count is not None else 1
-                            if priorCount == 0:
-                                priorPeak = calcCtx.streakPeakOutputs.get(eq.id)
-                                if priorPeak is not None:
-                                    primary = ec.get("primary", {}) or {}
-                                    baseReward = primary.get("baseReward", 0) or 0
-                                    halved = float(priorPeak) * 0.5
-                                    if halved <= baseReward:
-                                        calcCtx.streakPeakOutputs.pop(eq.id, None)
-                                    else:
-                                        calcCtx.streakPeakOutputs[eq.id] = halved
-                                # Skip the "1 = idle baseline" value on restart
-                                # so display (count - 1) shows 1 on first met
-                                # week instead of 0.
-                                calcCtx.streakCounts[eq.id] = 2
-                            else:
-                                calcCtx.streakCounts[eq.id] = calcCtx.streakCounts.get(eq.id, 0) + 1
-                    calcCtx.liveStreakConditionsMet = streakConditions
+                    self._prepareStreakContext(userEquipped, calcCtx, userModifier)
 
                     # Calculate card bonuses
                     result = calculateWeekCardBonuses(userEquipped, calcCtx)
@@ -2664,105 +2632,7 @@ class SeasonManager:
                             logger.warning(f"Windfall hook failed: {_e}")
 
                     # ─── Streak management ──────────────────────────────────
-                    for eq in userEquipped:
-                        effectConfig = eq.user_card.card_template.effect_config or {}
-                        effectName = effectConfig.get("effectName", "")
-                        category = effectConfig.get("category", "")
-
-                        if category == "streak":
-                            from managers.cardEffects import STREAK_CONFIGS
-                            # Bonsai: probabilistic growth instead of auto-increment
-                            if effectName == "bonsai":
-                                self._rollCultivationGrowth(eq, effectConfig, calcCtx, weekBonus)
-                                continue
-                            # Ironclad modifier: streaks can't reset this week
-                            if activeModifier == "ironclad":
-                                conditionMet = True
-                            else:
-                                conditionMet = checkStreakCondition(
-                                    effectName, calcCtx, eq.user_card.card_template.player_id
-                                )
-                            cfg = STREAK_CONFIGS.get(effectName, {})
-                            isNoReset = cfg.get("noReset", False)
-                            isWeekly = cfg.get("isWeekly", False)
-                            if conditionMet:
-                                priorCount = eq.streak_count if eq.streak_count is not None else 1
-                                # Streak restart penalty: when condition is
-                                # met again after a break (priorCount==0 but
-                                # peak_output carries from a prior streak),
-                                # halve the carried peak so the new streak
-                                # has to climb back up rather than instantly
-                                # paying the prior peak. Without this, a
-                                # quick on/off cycle on a deep streak (e.g.
-                                # Drought) sustained 500+ FP indefinitely.
-                                if (priorCount == 0
-                                        and getattr(eq, 'peak_output', None) is not None
-                                        and not isWeekly and not isNoReset):
-                                    halved = float(eq.peak_output) * 0.5
-                                    primary = effectConfig.get("primary", {})
-                                    baseReward = primary.get("baseReward", 0)
-                                    if halved <= baseReward:
-                                        eq.peak_output = None
-                                    else:
-                                        eq.peak_output = halved
-                                # On restart from 0, skip the "1 = idle"
-                                # baseline so display (count - 1) reads as 1
-                                # for the first active week.
-                                if priorCount == 0:
-                                    eq.streak_count = 2
-                                else:
-                                    eq.streak_count = priorCount + 1
-                                # peak_output stays LOCKED during an active
-                                # streak — it represents the carried base
-                                # the streak began at. Only break weeks and
-                                # cold continuing weeks mutate it.
-                                if not isWeekly and not isNoReset:
-                                    eq.weeks_since_break = 0
-                            elif not isNoReset:
-                                if not isWeekly:
-                                    primary = effectConfig.get("primary", {})
-                                    baseReward = primary.get("baseReward", 0)
-                                    growthPerTick = primary.get("growthPerTick", 0)
-                                    rewardType = primary.get("rewardType", "fp")
-                                    priorCount = eq.streak_count or 0
-                                    currentPeak = eq.peak_output
-                                    if currentPeak is not None and currentPeak > baseReward:
-                                        carriedBase = currentPeak
-                                    else:
-                                        carriedBase = baseReward
-                                    if priorCount > 0:
-                                        # Streak just broke. New peak = the peak the
-                                        # streak achieved. Compute this week already
-                                        # paid this value; store it so subsequent
-                                        # cold weeks decay from here.
-                                        newPeak = carriedBase + growthPerTick * (priorCount - 1)
-                                        if newPeak > baseReward:
-                                            eq.peak_output = newPeak
-                                        else:
-                                            eq.peak_output = None
-                                        eq.weeks_since_break = 0
-                                    elif eq.peak_output is not None:
-                                        # Continuing cold week — decay one step
-                                        # of the streak's own growth amount. For
-                                        # mult cards we step down the bonus
-                                        # portion (peak − 1) by growthPerTick;
-                                        # for FP cards just subtract directly.
-                                        # Symmetric to build: a 10-week streak
-                                        # decays over ~10 cold weeks, matching
-                                        # the same pace as the climb.
-                                        if rewardType == "mult":
-                                            currentBonus = max(0.0, eq.peak_output - 1)
-                                            steppedBonus = max(0.0, currentBonus - growthPerTick)
-                                            stepped = 1.0 + steppedBonus
-                                        else:
-                                            stepped = eq.peak_output - growthPerTick
-                                        if stepped <= baseReward:
-                                            eq.peak_output = None
-                                        else:
-                                            eq.peak_output = stepped
-                                        eq.weeks_since_break = (eq.weeks_since_break or 0) + 1
-                                eq.streak_count = 0
-                            # If noReset=True and condition not met, streak stays unchanged
+                    self._advanceStreaks(userEquipped, calcCtx, activeModifier, weekBonus)
 
                 session.commit()
             except Exception as e:
@@ -3446,6 +3316,11 @@ class SeasonManager:
                         'receiving': gd.get('receiving'),
                         'kicking': gd.get('kicking'),
                         'defense': gd.get('defense'),
+                        # ⚠️ Without this key the per-game row's returning_stats is NULL:
+                        # d0d115d added the column to the save and never to this dict, so
+                        # prod saved no return yards on any game row through season 8
+                        # (Runback / House Call priced off a volume nothing records).
+                        'returning': gd.get('returning'),
                     }
         return playerStats
 
@@ -4343,9 +4218,15 @@ class SeasonManager:
         for i in range(0, len(crossBlocks), 4):
             cross.extend(merge(crossBlocks[i:i + 4]))
 
-        # --- interleague: pair division i of one league with division i of the other,
-        # so each club draws exactly one opposing division.
-        interBlocks = [self._crossDivisionWeeks(divsByLeague[0][i], divsByLeague[1][i])
+        # --- interleague: each division draws exactly one division of the other league,
+        # ROTATING by season, so a club meets all 16 of the other league over four
+        # seasons. ⚠️ It used to pair division i with division i every year, and with
+        # the divisions curated that meant the same four interleague opponents every
+        # season (measured on prod: identical in all 10 seasons, reported by a user).
+        seasonNumber = getattr(getattr(self, 'currentSeason', None), 'seasonNumber', 1) or 1
+        rotation = (seasonNumber - 1) % per
+        interBlocks = [self._crossDivisionWeeks(divsByLeague[0][i],
+                                                divsByLeague[1][(i + rotation) % per])
                        for i in range(per)]
         inter = merge(interBlocks)              # 4 weeks
 
@@ -5679,7 +5560,8 @@ class SeasonManager:
                 _topSeedText = '{0} {1} clinched the {2} top seed!'.format(topSeed.city, topSeed.name, league.name)
                 self.currentSeason.leagueHighlights.insert(0, {'event': {'text': _topSeedText}})
                 if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
-                    await broadcaster.broadcast_season_event(LeagueNewsEvent.leagueNews(_topSeedText))
+                    await broadcaster.broadcast_season_event(
+                        LeagueNewsEvent.leagueNews(_topSeedText, 'standings', 'clinch_topseed'))
 
             season_str_div = 'Season {}'.format(self.currentSeason.seasonNumber)
 
@@ -5726,7 +5608,7 @@ class SeasonManager:
                     self.currentSeason.leagueHighlights.insert(0, {'event': {'text': _divText}})
                     if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
                         await broadcaster.broadcast_season_event(
-                            LeagueNewsEvent.leagueNews(_divText))
+                            LeagueNewsEvent.leagueNews(_divText, 'standings', 'clinch_division'))
 
             playoffTeams[league.name] = playoffTeamsList.copy()
             playoffsByeTeams[league.name] = playoffsByeTeamList.copy()
@@ -5762,7 +5644,8 @@ class SeasonManager:
                         self.currentSeason.leagueHighlights.insert(0, {'event': {'text': _clinchText}})
                         self._publishTeamNews('clinched', _clinchText, team, lead=True)
                         if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
-                            await broadcaster.broadcast_season_event(LeagueNewsEvent.leagueNews(_clinchText))
+                            await broadcaster.broadcast_season_event(
+                                LeagueNewsEvent.leagueNews(_clinchText, 'standings', 'clinch_playoff'))
 
         for team in nonPlayoffTeamList:
             team: FloosTeam.Team
@@ -5775,15 +5658,17 @@ class SeasonManager:
                     self.currentSeason.leagueHighlights.insert(0, {'event': {'text': _elimText}})
                     self._publishTeamNews('eliminated', _elimText, team)
                     if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
-                        await broadcaster.broadcast_season_event(LeagueNewsEvent.leagueNews(_elimText))
+                        await broadcaster.broadcast_season_event(
+                            LeagueNewsEvent.leagueNews(_elimText, 'standings', 'eliminated'))
 
 
         # freeAgencyOrder seeding: on a fresh run, start it with the non-playoff
         # teams (worst-first). On resume it's restored wholesale from the
         # persisted snapshot below, so skip the rebuild here.
         if not resuming:
+            from seeding import draftOrderKey
             self.currentSeason.freeAgencyOrder.extend(nonPlayoffTeamList)
-            list.sort(self.currentSeason.freeAgencyOrder, key=lambda team: (team.seasonTeamStats['winPerc'],team.seasonTeamStats['scoreDiff']), reverse=False)
+            list.sort(self.currentSeason.freeAgencyOrder, key=draftOrderKey)
         import floosball_methods as FloosMethods
         numOfRounds = FloosMethods.getPower(2, len(self.leagueManager.teams)/2)
 
@@ -6098,6 +5983,13 @@ class SeasonManager:
                 # Only the winner is the Floosball champion
                 if season_str not in game.winningTeam.floosbowlChampionships:
                     game.winningTeam.floosbowlChampionships.append(season_str)
+                # ⚠️ THE TITLE PASSES, IT DOES NOT ACCUMULATE. `floosbowlChampion` means
+                # REIGNING champion, set on last season's winner at season start, and
+                # nothing cleared it here, so after the Bowl two teams held it and the
+                # old champion's page kept saying "Champions".
+                for _t in (getattr(self.leagueManager, 'teams', None) or
+                           [t for lg in self.leagueManager.leagues for t in lg.teamList]):
+                    _t.floosbowlChampion = False
                 game.winningTeam.floosbowlChampion = True
                 game.winningTeam.seasonTeamStats['floosbowlChamp'] = True
                 
@@ -6143,6 +6035,11 @@ class SeasonManager:
                     description='Favorite team won the Floos Bowl!',
                     season=self.currentSeason.seasonNumber)
             else:
+                # ⚠️ THIS ROUND'S LOSERS ENTER THE DRAFT ORDER TOGETHER, worst record first
+                # (seeding.draftOrderKey). They used to be appended in the order the games
+                # were processed — one league, then the other, in bracket order — so a 20-8
+                # team out in round 1 could pick ahead of a 15-13 team out the same round.
+                roundLosers = []
                 for league in self.leagueManager.leagues:
                     for game in playoffGamesDict[league.name]:
                         game: FloosGame.Game
@@ -6155,10 +6052,13 @@ class SeasonManager:
                                 _playoffElimText = '{0} {1} have faded from playoff contention'.format(team.city, team.name)
                                 self.currentSeason.leagueHighlights.insert(0, {'event': {'text': _playoffElimText}})
                                 if BROADCASTING_AVAILABLE and broadcaster.is_enabled() and LeagueNewsEvent:
-                                    await broadcaster.broadcast_season_event(LeagueNewsEvent.leagueNews(_playoffElimText))
-                                self.currentSeason.freeAgencyOrder.append(team)
+                                    await broadcaster.broadcast_season_event(
+                                        LeagueNewsEvent.leagueNews(_playoffElimText, 'standings', 'playoff_eliminated'))
+                                roundLosers.append(team)
                                 playoffTeams[league.name].remove(team)
                                 break
+                from seeding import draftOrderKey
+                self.currentSeason.freeAgencyOrder.extend(sorted(roundLosers, key=draftOrderKey))
 
                 
 
@@ -6196,6 +6096,7 @@ class SeasonManager:
                     weekEndEvent = SeasonEvent.weekEnd(
                         seasonNumber=self.currentSeason.seasonNumber,
                         weekNumber=28 + currentRound,
+                        weekText=self.currentWeekText,
                         results=playoffResults,
                         nextGameStartTime=nextStartIso,
                     )
@@ -6215,6 +6116,7 @@ class SeasonManager:
                     weekEndEvent = SeasonEvent.weekEnd(
                         seasonNumber=self.currentSeason.seasonNumber,
                         weekNumber=28 + currentRound,
+                        weekText=self.currentWeekText,
                         results=finalResults,
                         nextGameStartTime=None,
                     )
@@ -6281,8 +6183,8 @@ class SeasonManager:
                     _eloHome,
                     _eloAway,
                     gameInstance.winningTeam,
-                    getattr(gameInstance, 'preGameHomeWinProbability', None),
-                    getattr(gameInstance, 'preGameAwayWinProbability', None)
+                    getattr(gameInstance, 'preGameEloHomeWinProbability', None),
+                    getattr(gameInstance, 'preGameEloAwayWinProbability', None)
                 )
 
             # ⚠️ NO RECORD CHECK ON A PLAYOFF GAME. Records are a REGULAR-SEASON body of
@@ -6379,6 +6281,17 @@ class SeasonManager:
 
         # Save season statistics (team stats, season record, championships)
         self.saveSeasonStats()
+        # ⚠️ And the team rows NOW. Their title lists, playoff appearances and all-time
+        # record were only written when the whole offseason finished, so a restart in the
+        # offseason reloaded last season's and the final save would have dropped this
+        # season's titles (prod, season 8: the Raccoons' Floos Bowl). See
+        # `connection._reconcileTeamTitles`.
+        try:
+            teamManager = self.serviceContainer.getService('team_manager')
+            if teamManager:
+                teamManager.saveTeamData()
+        except Exception as e:
+            logger.warning(f"Could not persist team titles at season end: {e}")
         
         # Add to season history
         self.seasonHistory.append(self.currentSeason)
@@ -6447,6 +6360,45 @@ class SeasonManager:
             except Exception as e:
                 logger.warning(f"restoreForOffseasonResume: schedule reload failed: {e}")
         self._restoreFreeAgencyOrder()
+        # ⚠️ This season's records, as the playoff resume already does. Without them every
+        # team read 0-0 for the rest of the offseason (prod, season 8): the standings page,
+        # and the second trade pass, which prices contention and "one player away" off the
+        # record. The rows are written at season end, so they are complete here.
+        try:
+            teamManager = self.serviceContainer.getService('team_manager')
+            if teamManager:
+                teamManager.loadSeasonTeamStats(seasonNumber)
+        except Exception as e:
+            logger.warning(f"restoreForOffseasonResume: team season stats reload failed: {e}")
+        # The MVP and All-Pro team, read from the in-memory season by the awards page and
+        # /api/season (prod season 8: the MVP result vanished after a restart).
+        self._restoreSeasonAwards(seasonNumber)
+        # And each player's finished season, which the season-end step archived in memory
+        # only (stats leaders and the player list read it; prod season 8 showed zeros).
+        try:
+            if self.playerManager:
+                self.playerManager.restoreArchivedSeasonStats(seasonNumber)
+                # And who left whom, which blocks a team re-signing a player it just let go.
+                self.playerManager.restorePreviousTeams(seasonNumber)
+        except Exception as e:
+            logger.warning(f"restoreForOffseasonResume: archived player stats reload failed: {e}")
+        # ⚠️ The offseason only exists after the Floos Bowl, so this season HAS a champion,
+        # and the fresh Season above knows nothing about it. Without this the header fell
+        # back to last season's winner and no team held the reigning-champion flag
+        # (prod, season 8 offseason: Midnights shown, Raccoons the real champion).
+        self._restoreReigningChampion(seasonNumber)
+        try:
+            teamManager = self.serviceContainer.getService('team_manager')
+            champ = next((t for t in (getattr(teamManager, 'teams', None) or [])
+                          if getattr(t, 'floosbowlChampion', False)), None)
+            from database.models import Season as DBSeason
+            row = self.db_session.query(DBSeason).filter_by(season_number=seasonNumber).first() \
+                if self.db_session else None
+            if champ and row and row.champion_team_id == champ.id:
+                self.currentSeason.champion = champ
+                self.currentSeason.isComplete = True
+        except Exception as e:
+            logger.warning(f"restoreForOffseasonResume: champion restore failed: {e}")
         # Mark the season as in the offseason week.
         self.currentSeason.currentWeek = 0
         self.currentSeason.currentWeekText = 'Offseason'
@@ -6944,12 +6896,27 @@ class SeasonManager:
         # re-run on a restart would age every prospect twice and wash out a class
         # early. The offseason is exactly where this project's restarts land.
         if not self._isOffseasonStepComplete('prospect_window'):
+            # ⚠️ THE LAST LOOK BEFORE THE RELEASE (owner, 2026-10-17: "the team should
+            # always be looking at their last chance prospects for promotion"). Prod
+            # season 10: Raccoons' Dearie Lizardo (TE, 86) was released here with the
+            # club's TE slot EMPTY, because Crunchtime McCown had walked at step 3 and
+            # the only promotion pass after that was the FA kickoff, which comes after
+            # this release. Every prospect about to wash out is weighed now, into an
+            # open slot or by cutting a roster player (`_promoteProspectsAutonomously`
+            # with the final-window rules).
+            try:
+                await self._promoteWashoutProspects()
+            except Exception as e:
+                logger.error(f"Washout promotion pass failed: {e}")
             try:
                 windowResult = self.playerManager._advanceProspectWindow()
+                _tm = self.serviceContainer.getService('team_manager')
+                _abbrByName = {t.name: getattr(t, 'abbr', '') for t in (getattr(_tm, 'teams', None) or [])}
                 for rel in windowResult.get('released', []):
                     self._offseasonTransactions.append({
                         'type': 'prospect_release',
-                        'team': rel.get('fromTeam'), 'teamAbbr': '',
+                        'team': rel.get('fromTeam'),
+                        'teamAbbr': _abbrByName.get(rel.get('fromTeam'), ''),
                         'playerId': rel.get('playerId'),
                         'player': rel.get('name'), 'position': rel.get('position'),
                         'rating': rel.get('rating'),
@@ -6975,15 +6942,13 @@ class SeasonManager:
         if not self._isOffseasonStepComplete('pool_cull'):
             try:
                 seasonNum = self.currentSeason.seasonNumber if self.currentSeason else 0
+                # ⚠️ NOT PUBLISHED (owner, 2026-10-09). A culled player's name goes back
+                # into the name pool, so the less anyone sees of him the better: no
+                # transaction, no feed line. Logged only.
                 cullResult = self.playerManager.cullUnsignedPool(seasonNum)
-                for gone in cullResult.get('removed', []):
-                    self._offseasonTransactions.append({
-                        'type': 'pool_cull',
-                        'team': '', 'teamAbbr': '',
-                        'playerId': gone.get('playerId'),
-                        'player': gone.get('name'), 'position': gone.get('position'),
-                        'rating': gone.get('rating'),
-                    })
+                removed = cullResult.get('removed', [])
+                if removed:
+                    logger.info(f"Pool cull removed {len(removed)} never-rostered player(s)")
             except Exception as e:
                 logger.error(f"Pool cull failed: {e}")
             self._markOffseasonStepComplete('pool_cull')
@@ -7092,11 +7057,10 @@ class SeasonManager:
             logger.info("Step 5.75: Apply prospect promotions")
             await self._applyFanVotedPromotions()
 
-            # STEP 5.9: Final supply guarantee — now that FA retirements, cuts,
-            # expiries and the rookie draft are all resolved, top up any position
-            # still short of filling every roster slot. Catches FA retirements
-            # decided after the week-22 check. Idempotent with that earlier pass.
-            self._ensurePositionSupply(reason='pre-FA-draft guarantee')
+            # STEP 5.9: THE supply guarantee — the only one. FA retirements, cuts,
+            # expiries and the rookie draft are all resolved, so this tops up only a
+            # position still short WITH the drafted class counted (owner, 2026-10-02).
+            self._ensurePositionSupply(reason='pre-FA-draft guarantee', countProspects=True)
 
             # STEP 5.95: Every team builds its own board off the FINAL pool.
             # Two things are settled here and never revisited mid-draft: which
@@ -7765,6 +7729,15 @@ class SeasonManager:
         scope it to this draft.
         """
         pairs = [(t, t) for t in worstFirst]
+        # ⚠️ WITH TRADING OFF EVERY TEAM PICKS IN ITS OWN SLOT (owner, 2026-10-03: "make sure
+        # future rookie drafts use the correct order"), whatever the pick rows say, so a
+        # stale ownership row can never move a selection.
+        try:
+            from constants import tradingEnabled
+            if not tradingEnabled():
+                return pairs
+        except Exception:
+            return pairs
         if not worstFirst:
             return pairs
         try:
@@ -7786,13 +7759,58 @@ class SeasonManager:
             logger.warning(f"Could not read draft pick ownership: {e}")
             return pairs
 
+    def frontOfficeMovesByTeam(self) -> dict:
+        """{teamId: {'team', 'teamAbbr', 'resigns': [...], 'cuts': [...]}} for this
+        offseason, read from the durable recap log.
+
+        ⚠️ THE OFFSEASON BOARD'S RE-SIGNINGS CAME FROM FAN-VOTE RESULTS, AND THERE ARE
+        NONE. `_runPreDraftPass` listed a team's re-signings from `gmResults` entries of
+        type `resign_player`, which only the binding fan-vote system produced; it was
+        deleted when the front office went autonomous, so every team read zero
+        re-signings (production season 9: 28 `resign` recap rows, 0 on the board). The
+        same source told a front-office cut from an expired contract, so every cut read
+        as "expired". The recap log records each as it happens (`resign`, `walked`,
+        `cut`) and survives a restart, which the in-memory transaction list does not.
+        A trade's forced cut carries a trade id and belongs to the trade, not here."""
+        season = self.currentSeason.seasonNumber if self.currentSeason else None
+        if not season:
+            return {}
+        from database.connection import get_session
+        from database.models import SeasonRecapEvent
+        session = get_session()
+        try:
+            rows = (session.query(SeasonRecapEvent)
+                    .filter(SeasonRecapEvent.season == season,
+                            SeasonRecapEvent.event_type.in_(('resign', 'walked', 'cut')))
+                    .order_by(SeasonRecapEvent.id).all())
+            moves: dict = {}
+            for r in rows:
+                if r.event_type == 'cut' and getattr(r, 'trade_id', None) is not None:
+                    continue
+                tm = moves.setdefault(r.team_id, {'team': r.team_name, 'teamAbbr': r.team_abbr,
+                                                  'resigns': [], 'cuts': []})
+                entry = {'id': r.player_id, 'name': r.player_name, 'position': r.position,
+                         'rating': r.rating, 'tier': r.tier}
+                if r.event_type == 'resign':
+                    tm['resigns'].append(entry)
+                else:
+                    entry['reason'] = 'cut' if r.event_type == 'cut' else 'expired'
+                    tm['cuts'].append(entry)
+            return moves
+        except Exception as e:
+            logger.warning(f"Could not read front-office moves: {e}")
+            return {}
+        finally:
+            session.close()
+
     async def _runPreDraftPass(self, teamsWorstFirst: list, gmResults: list) -> None:
         """Roll through teams worst→best BEFORE the rookie draft begins.
 
         For each team, broadcast a setup event with:
-          - resigns: players whose GM re-sign vote succeeded (still rostered)
-          - cuts: players who left the roster this offseason (GM vote + contract
-            expiration — both set previousTeam and reset freeAgentYears to 0)
+          - resigns: players the front office re-signed
+          - cuts: players who left the roster this offseason, a front-office cut
+            ('cut') or an expired contract ('expired')
+        Both come from the recap log (`frontOfficeMovesByTeam`).
           - promotions: prospects moved onto the roster. Promotion is RUN HERE
             (not during the FA draft) so the prospect slot opens up before the
             rookie draft fills it.
@@ -7809,31 +7827,6 @@ class SeasonManager:
                 self._promoteProspectsAutonomously(team)
             return
 
-        # Index resign successes by team for O(1) lookup
-        resignsByTeam: dict = {}
-        # Track which players were released via GM cut vote (vs. contract expiry)
-        # so the UI can show CUT (team decision) vs EXPIRED (natural departure).
-        gmCutPlayerNames: set = set()
-        for r in gmResults or []:
-            if r.get('outcome') != 'success':
-                continue
-            vt = r.get('voteType')
-            if vt == 'resign_player':
-                tid = r.get('teamId')
-                resignsByTeam.setdefault(tid, []).append(r.get('targetPlayerName'))
-            elif vt == 'cut_player':
-                gmCutPlayerNames.add(r.get('targetPlayerName'))
-
-        # Collect cuts (FAs with previousTeam from this offseason)
-        cutsByTeamName: dict = {}
-        for p in self.playerManager.freeAgents:
-            if getattr(p, 'freeAgentYears', 99) != 0:
-                continue
-            prev = getattr(p, 'previousTeam', None)
-            if not prev:
-                continue
-            cutsByTeamName.setdefault(prev, []).append(p)
-
         # Predraft is no longer a visible roll-through — front-office decisions
         # land in one shot. Compute resigns/cuts/promotions per team, persist
         # them, broadcast each team_setup event so subscribed UIs render the
@@ -7847,38 +7840,15 @@ class SeasonManager:
         except Exception as e:
             logger.warning(f"Could not broadcast predraft start: {e}")
 
+        # Re-signings and departures, from the recap log (frontOfficeMovesByTeam).
+        movesByTeam = self.frontOfficeMovesByTeam()
         for team in teamsWorstFirst:
             teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
             teamId = getattr(team, 'id', None)
-
-            # Build resign list — look up player details from the roster
-            resignList = []
-            resignNames = set(resignsByTeam.get(teamId, []))
-            if resignNames:
-                for slot, p in team.rosterDict.items():
-                    if p and p.name in resignNames:
-                        resignList.append({
-                            'id': getattr(p, 'id', None),
-                            'name': p.name,
-                            'position': p.position.name,
-                            'rating': round(p.playerRating, 1),
-                            'tier': p.playerTier.name,
-                        })
-
-            # Build cut list. GM-voted cuts are tagged 'gm_vote'; contract
-            # expirations are 'expired' (player walked to FA naturally — not
-            # the team's active decision).
-            cutList = []
-            for p in cutsByTeamName.get(team.name, []):
-                reason = 'gm_vote' if p.name in gmCutPlayerNames else 'expired'
-                cutList.append({
-                    'id': getattr(p, 'id', None),
-                    'name': p.name,
-                    'position': p.position.name,
-                    'rating': round(p.playerRating, 1),
-                    'tier': p.playerTier.name,
-                    'reason': reason,
-                })
+            teamMoves = movesByTeam.get(teamId) or {}
+            resignList = list(teamMoves.get('resigns') or [])
+            # A cut is the team's decision; 'expired' is a contract running out.
+            cutList = list(teamMoves.get('cuts') or [])
 
             # Promotions used to fire here, but they're now deferred to the
             # FA draft kickoff (see _applyFanVotedPromotions). That gives
@@ -7941,39 +7911,78 @@ class SeasonManager:
         for team in faOrder:
             # The fan ballot that used to drive this is gone with the GM vote
             # system; the front-office brain decides promotions now.
-            promotions = self._promoteProspectsAutonomously(team)
-            for promo in promotions:
-                teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
-                entry = {
-                    'type': 'pick', 'team': team.name, 'teamAbbr': teamAbbr,
-                    'playerId': promo.get('id'),
-                    'player': promo['name'], 'position': promo['position'],
-                    'rating': promo['rating'], 'tier': promo['tier'],
-                    'isPromotion': True,
-                    'slot': promo.get('slot'),
-                }
-                self._offseasonTransactions.append(entry)
-                self._recordOffseasonEvent(
-                    'promotion', teamName=team.name, teamAbbr=teamAbbr, teamId=getattr(team, 'id', None),
-                    playerId=promo.get('id'), playerName=promo['name'], position=promo['position'],
-                    rating=promo['rating'], tier=promo['tier'])
-                if BROADCASTING_AVAILABLE and broadcaster and broadcaster.is_enabled():
-                    try:
-                        await broadcaster.broadcast_season_event(
-                            OffseasonEvent.pick(
-                                team.name, teamAbbr,
-                                promo['name'], promo['position'],
-                                promo['rating'], promo['tier'],
-                                isPromotion=True,
-                                playerId=promo.get('id'),
-                                slot=promo.get('slot'),
-                            )
+            await self._recordPromotions(team, self._promoteProspectsAutonomously(team))
+
+    async def _promoteWashoutProspects(self) -> None:
+        """Step 3.78: before `_advanceProspectWindow` releases this offseason's washouts,
+        give each team one last look at them. A prospect goes into an open slot, or the
+        team cuts a roster player for him if he roughly matches (the final-window rules
+        in `_cutPlanForProspect`); otherwise he is released as before.
+
+        Teams go worst-first (the FA order where the sim has built it), the same order
+        the kickoff pass uses."""
+        teamManager = self.serviceContainer.getService('team_manager')
+        if not teamManager or not self.currentSeason:
+            return
+        teams = list(getattr(self.currentSeason, 'freeAgencyOrder', None) or [])
+        for team in getattr(teamManager, 'teams', None) or []:
+            if team not in teams:
+                teams.append(team)
+        for team in teams:
+            promotions = self._promoteProspectsAutonomously(team, washoutOnly=True)
+            if promotions:
+                await self._recordPromotions(team, promotions)
+
+    async def _recordPromotions(self, team, promotions: list) -> None:
+        """Log, persist and broadcast promotions (offseason feed, recap log, WS)."""
+        for promo in promotions:
+            teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
+            entry = {
+                'type': 'pick', 'team': team.name, 'teamAbbr': teamAbbr,
+                'playerId': promo.get('id'),
+                'player': promo['name'], 'position': promo['position'],
+                'rating': promo['rating'], 'tier': promo['tier'],
+                'isPromotion': True,
+                'slot': promo.get('slot'),
+            }
+            self._offseasonTransactions.append(entry)
+            self._recordOffseasonEvent(
+                'promotion', teamName=team.name, teamAbbr=teamAbbr, teamId=getattr(team, 'id', None),
+                playerId=promo.get('id'), playerName=promo['name'], position=promo['position'],
+                rating=promo['rating'], tier=promo['tier'])
+            if BROADCASTING_AVAILABLE and broadcaster and broadcaster.is_enabled():
+                try:
+                    await broadcaster.broadcast_season_event(
+                        OffseasonEvent.pick(
+                            team.name, teamAbbr,
+                            promo['name'], promo['position'],
+                            promo['rating'], promo['tier'],
+                            isPromotion=True,
+                            playerId=promo.get('id'),
+                            slot=promo.get('slot'),
                         )
-                        # Same 100ms breath as FA picks — keeps each
-                        # promotion as its own React render tick.
-                        await asyncio.sleep(0.1)
-                    except Exception as e:
-                        logger.warning(f"Could not broadcast promotion for {team.name}: {e}")
+                    )
+                    # Same 100ms breath as FA picks — keeps each
+                    # promotion as its own React render tick.
+                    await asyncio.sleep(0.1)
+                except Exception as e:
+                    logger.warning(f"Could not broadcast promotion for {team.name}: {e}")
+
+    def _draftOrderIds(self) -> list:
+        """The upcoming rookie draft's order as team ids: the real order once the sim has
+        built it, projected before that (`standings_view.projectedDraftOrder`, the same
+        reader the transactions page uses)."""
+        try:
+            from standings_view import projectedDraftOrder
+            teamManager = self.serviceContainer.getService('team_manager')
+            leagues = getattr(getattr(self, 'leagueManager', None), 'leagues', None)
+            ids, _final = projectedDraftOrder(
+                getattr(teamManager, 'teams', None),
+                leagues, getattr(self.currentSeason, 'freeAgencyOrder', None))
+            return ids
+        except Exception as e:
+            logger.warning(f"Draft order unavailable for the trade market: {e}")
+            return []
 
     def _runTradePass(self, week: int) -> list:
         """One weekly pass of the trade market. Best-effort — ⚠️ NOTHING HERE MAY BREAK A
@@ -8002,7 +8011,8 @@ class SeasonManager:
             brain = self._foBrainForOffseason()
             brain.season, brain.week = season, int(week or 1)
             accepted = tradeManager.runWeeklyPass(
-                self.playerManager, teamManager, brain, season, week)
+                self.playerManager, teamManager, brain, season, week,
+                draftOrder=self._draftOrderIds())
             settled = []
             for entry in accepted:
                 # ⚠️ SEQUENTIAL, RE-VALIDATING AGAINST THE STATE THE LAST ONE LEFT. Within
@@ -8068,7 +8078,8 @@ class SeasonManager:
             # `week=None` is what tells the valuation this is the offseason: whole
             # seasons of control, and contention at parity.
             for entry in tradeManager.runWeeklyPass(
-                    self.playerManager, teamManager, brain, season, None):
+                    self.playerManager, teamManager, brain, season, None,
+                    draftOrder=self._draftOrderIds()):
                 # ⚠️ A PICK TRADE HAS ITS OWN SETTLEMENT — nobody is displaced, nothing
                 # is cut and no slot is backfilled, so `settleTrade`'s roster ordering does
                 # not apply to it at all.
@@ -8194,6 +8205,14 @@ class SeasonManager:
                            f"valuing on attributes alone: {e}")
         brain = FrontOfficeBrain(self.playerManager, sentimentMap=sentimentMap,
                                  performanceMap=performanceMap)
+        # Start from the reads the Front Office desk has been showing all season
+        # (`projectedResigns`), so the GM decides with the same opinions fans saw.
+        desk = getattr(self, '_foDeskBrain', None)
+        if desk and desk[0] == season:
+            brain._scoutBeliefs = dict(desk[2]._scoutBeliefs)
+        # Every cut path reads fan verdicts through `isCutProtected`; give it this read.
+        from managers.playerManager import setFanSentiment
+        setFanSentiment(sentimentMap)
         # ⚠️ STAMP WHERE IN THE CALENDAR THIS BRAIN IS STANDING, or a prospect's ceiling
         # is read under the wrong seed and the GM's belief diverges from the band the
         # FANS ARE SHOWN — the exact divergence `_ceilingRating` reads the belief to
@@ -8206,6 +8225,101 @@ class SeasonManager:
         brain.week = int(_DEADLINE_WEEK)
         self._foBrainCache = (season, brain)
         return brain
+
+    def _foBrainForDesk(self):
+        """The GM brain the Front Office desk projects re-signings with.
+
+        ⚠️ NOT `_foBrainForOffseason`. That one is cached for the whole offseason, so
+        building it mid-season would freeze this week's fan ratings and performance
+        history into the real decision. This one is rebuilt every
+        `FO_DESK_PROJECTION_TTL_SECS` with fresh inputs, but keeps ONE scouting-belief
+        cache for the season, so a GM's misreads hold from week to week instead of
+        re-rolling, and the offseason brain starts from the same reads. Once the
+        offseason brain exists for this season, the desk uses it."""
+        import time
+        from constants import FO_DESK_PROJECTION_TTL_SECS, GM_ACTIVE_WEEK
+        season = getattr(self.currentSeason, 'seasonNumber', None)
+        offseason = getattr(self, '_foBrainCache', None)
+        if offseason and offseason[0] == season:
+            return offseason[1]
+        desk = getattr(self, '_foDeskBrain', None)
+        now = time.monotonic()
+        if desk and desk[0] == season and now - desk[1] < FO_DESK_PROJECTION_TTL_SECS:
+            return desk[2]
+        from managers.frontOfficeBrain import FrontOfficeBrain
+        sentimentMap, performanceMap = {}, {}
+        try:
+            from constants import SENTIMENT_ENABLED
+            if SENTIMENT_ENABLED:
+                from database.connection import get_session
+                from database.repositories.sentiment_repository import buildSentimentMap
+                sentimentMap = buildSentimentMap(get_session())
+        except Exception as e:
+            logger.debug(f"desk GM brain: sentiment unavailable: {e}")
+        try:
+            performanceMap = self._buildPerformanceMap()
+        except Exception as e:
+            logger.debug(f"desk GM brain: performance history unavailable: {e}")
+        brain = FrontOfficeBrain(self.playerManager, sentimentMap=sentimentMap,
+                                 performanceMap=performanceMap)
+        brain.season = int(season or 0)
+        brain.week = int(GM_ACTIVE_WEEK)
+        if desk and desk[0] == season:
+            brain._scoutBeliefs = desk[2]._scoutBeliefs
+        self._foDeskBrain = (season, now, brain)
+        return brain
+
+    def projectedResigns(self) -> dict:
+        """`{playerId: True if the GM is projected to re-sign him}` for every walk-year
+        player, from the same decision the offseason makes (`_resignDecision`).
+
+        A projection, not a result: the offseason decides with the final draft order, the
+        free-agent pool as it stands then and fan ratings up to that point. Cached for
+        `FO_DESK_PROJECTION_TTL_SECS`. Empty on failure, so a caller can fall back."""
+        import time
+        from constants import (FO_DESK_PROJECTION_TTL_SECS, RESIGN_LIMIT_ENABLED,
+                               RESIGN_LIMIT_PER_OFFSEASON)
+        # ⚠️ KEYED TO THE CALENDAR, NOT ONLY THE CLOCK. A time-only cache carried one
+        # season's projection into the next (a fast sim plays a season inside the TTL),
+        # so no walk-year player was found in it and the desk quietly fell back to the
+        # rating guess. The walk-year set changes at the offseason contract step, so the
+        # phase is part of the key too.
+        cacheKey = (getattr(self.currentSeason, 'seasonNumber', None),
+                    getattr(self.currentSeason, 'currentWeek', None),
+                    getattr(self, '_offseasonFlowPhase', None))
+        cached = getattr(self, '_projectedResignsCache', None)
+        now = time.monotonic()
+        if (cached and cached[2] == cacheKey
+                and now - cached[0] < FO_DESK_PROJECTION_TTL_SECS):
+            return cached[1]
+        out = {}
+        try:
+            teamManager = self.serviceContainer.getService('team_manager')
+            teams = [t for t in (getattr(teamManager, 'teams', None) or [])
+                     if getattr(t, 'id', None) is not None]
+            brain = self._foBrainForDesk()
+            from standings_view import projectedDraftOrder
+            ids, _final = projectedDraftOrder(
+                teams, getattr(self.leagueManager, 'leagues', None),
+                getattr(self.currentSeason, 'freeAgencyOrder', None))
+            byId = {t.id: t for t in teams}
+            faOrder = [byId[i] for i in ids if i in byId]
+            try:
+                slotOwners = [owner for _o, owner in self._rookieDraftSlots(list(faOrder))]
+            except Exception:
+                slotOwners = []
+            limit = RESIGN_LIMIT_PER_OFFSEASON if RESIGN_LIMIT_ENABLED else 99
+            for team in teams:
+                expiring, forcedWalk, kept, _d, _a = self._resignDecision(
+                    team, brain, faOrder, slotOwners, limit)
+                keptIds = {id(p) for p in kept}
+                for p in expiring + forcedWalk:
+                    out[getattr(p, 'id', None)] = id(p) in keptIds
+        except Exception as e:
+            logger.warning(f"re-sign projection unavailable: {e}")
+            out = {}
+        self._projectedResignsCache = (now, out, cacheKey)
+        return out
 
     def _buildPerformanceMap(self) -> dict:
         """{playerId: [(season, ratingThatSeason, performanceThatSeason), ...]}, oldest first.
@@ -8266,10 +8380,13 @@ class SeasonManager:
         teamManager = self.serviceContainer.getService('team_manager')
         teams = teamManager.teams if teamManager else []
         pool = list(getattr(self.playerManager, 'freeAgents', None) or [])
+        self.playerManager._faCutBars = {}
         if not teams or not pool:
             self.playerManager._faDraftBoards = boards
             return
         brain = self._foBrainForOffseason()
+        from constants import FO_DRAFT_CUT_UPGRADE_MARGIN
+        cutBars = {}
         for team in teams:
             try:
                 # ⚠️ THE INCUMBENTS ARE PRICED ONTO THE BOARD TOO, so the draft-time
@@ -8279,17 +8396,28 @@ class SeasonManager:
                 # not, so mixing them makes every comparison a unit mismatch. Prospects
                 # were already handled this way; the roster was not, because until now
                 # nothing ever compared a free agent to a filled slot.
+                # The incumbents also carry their `starterStanding` (owner, 2026-10-10):
+                # their board value is read only by the draft's cut-for-upgrade, a
+                # keep-or-replace decision like the re-sign and the promotion.
                 roster = [p for p in (getattr(team, 'rosterDict', None) or {}).values()
                           if p is not None]
+                coach = getattr(team, 'coach', None)
                 boards[team.id] = brain.buildDraftBoard(
-                    team, pool, coach=getattr(team, 'coach', None),
-                    alsoValue=list(getattr(team, 'prospects', None) or []) + roster,
+                    team, pool, coach=coach,
+                    alsoValue=list(getattr(team, 'prospects', None) or []),
+                    incumbents=roster,
                 )
+                # This GM's bar for the draft's cut-for-upgrade, moved by its aggressiveness.
+                cutBars[team.id] = brain.moveOnBar(coach, FO_DRAFT_CUT_UPGRADE_MARGIN,
+                                                   floor=0.0)
             except Exception as e:
                 # A team with no board falls back to true-rating order, which is
                 # the pre-existing behavior — never a missing pick.
                 logger.warning(f"FA board build failed for {getattr(team, 'name', '?')}: {e}")
         self.playerManager._faDraftBoards = boards
+        self.playerManager._faCutBars = cutBars
+        # The open-slot prospect-or-free-agent rule reads the same GM (`_attemptRosterFill`).
+        self.playerManager._faBrain = brain
         # ⚠️ AND WHY ANYONE IS MISSING FROM A BOARD, so a pick can explain itself. See
         # `buildDraftBoard`'s note: a fan watching a five-star go unpicked assumes the club
         # blundered, and the club may simply have been turned down.
@@ -8309,13 +8437,15 @@ class SeasonManager:
 
     @staticmethod
     def _isFinalProspectWindow(prospect) -> bool:
-        """Is this the last offseason this club can promote him?
+        """Is this prospect on a final window (the lenient last-chance rules)?
 
-        ⚠️ THE OFF-BY-ONE IS THE WHOLE POINT. `_advanceProspectWindow` INCREMENTS
-        first and then releases anyone at or past `PROSPECT_DEVELOPMENT_WINDOW`, and
-        it runs immediately after the promotions pass — so a prospect sitting on
-        WINDOW-1 right now is released the moment this pass ends. Testing `>= WINDOW`
-        here would fire only on a player who has already been let go.
+        True at prospect_seasons >= WINDOW-1, which covers two passes:
+          - the FA draft kickoff (`_applyFanVotedPromotions`), after step 3.78 has
+            advanced him to WINDOW-1: next offseason's step 3.78 releases him;
+          - step 3.78's own last look (`_promoteWashoutProspects`), just BEFORE
+            `_advanceProspectWindow` takes him to WINDOW and releases him.
+        The second was added 2026-10-17: until then a prospect who missed at the
+        kickoff was released the next offseason even into an open slot.
         """
         from constants import PROSPECT_DEVELOPMENT_WINDOW, LAST_WINDOW_PROMOTE_ENABLED
         if not LAST_WINDOW_PROMOTE_ENABLED:
@@ -8323,72 +8453,141 @@ class SeasonManager:
         seasons = int(getattr(prospect, 'prospect_seasons', 0) or 0)
         return seasons >= max(1, PROSPECT_DEVELOPMENT_WINDOW) - 1
 
-    def _cutToMakeRoomForProspect(self, team, prospect, brain, coach, prospectValue: float):
-        """Cut the weakest incumbent at this prospect's position so he can be
-        promoted on his final window. Returns the freed slot, or None.
+    def _cutPlanForProspect(self, team, prospect, brain, coach,
+                            requireBetterToday: bool = False, finalWindow: bool = False):
+        """(slot, incumbent to cut) that would make room for this prospect, (slot, None)
+        if a slot is already open, or None. DECIDES ONLY; `_executeProspectCut` acts, so
+        nobody is cut for a prospect who is not the one finally promoted.
 
-        Option 2 of the last chance (docs/TRADING_PLAN.md §4). Three gates, and
-        each one is load-bearing:
-
-          1. ⚠️ THE COMPARISON IS AGAINST THE INCUMBENT, NOT A FREE AGENT. The club
-             is choosing between two players it can actually have. A free agent is
-             irrelevant here — it is not giving up a roster spot to sign one.
-          2. The prospect must genuinely beat him, by the same margin a cut-for-
-             upgrade needs anywhere else (`FO_CUT_UPGRADE_MARGIN`). Losing a prospect
-             is bad; cutting a better player to keep him is worse.
-          3. ⚠️ THE FEE MUST BE AFFORDABLE, AND A CLUB THAT CANNOT PAY CANNOT CUT.
-             Not a debt — see CUT_FEE_RATE. A club that cannot afford it falls back
-             to letting him walk (or, once trading ships, to selling him).
-
-        A walk-year or retiring incumbent is skipped: he vacates on his own, and
-        paying to cut a player who is leaving anyway is pure waste.
+        Gates, each load-bearing:
+          1. ⚠️ THE COMPARISON IS AGAINST THE INCUMBENT, NOT A FREE AGENT. The club is
+             choosing between two players it can actually have.
+          2. ⚠️ THE STARTER IS WEIGHED AS A PERSON, NOT A RATING (owner, 2026-10-10):
+             `brain.prospectEdgeOver` puts his standing on his side (a past-peak decline
+             over the commitment, how he and the team played last season), and the bar
+             (`brain.moveOnBar`) moves with the GM's aggressiveness. On a FINAL window
+             the prospect only has to roughly match him: on value
+             (FO_PROSPECT_LAST_WINDOW_BAR) and within half a tier of his rating
+             (`brain.roughlyMatches`); otherwise he must clear
+             `FO_CUT_UPGRADE_MARGIN`. The incumbent he beats by the most is planned for.
+          3. ⚠️ NOBODY SIGNED OR RE-SIGNED THIS OFFSEASON (owner, 2026-10-03: "I generally
+             dont want teams signing players and then cutting them in the offseason").
+             His contract has not started counting down: `termRemaining == term`.
+          4. `requireBetterToday` (owner, 2026-10-03, for a prospect NOT on his final
+             season): the prospect must also be rated above him today, so a club only
+             cuts for a player who is better now, not merely projected better.
+          ⚠️ For 2 and 4, a starter past his peak and declining is measured at next
+             season's projection rather than today (`brain.gateRatingOf`, owner
+             2026-10-17); a rising or prime starter is measured as he is today.
+        A retiring incumbent is skipped (he vacates on his own), as is one
+        `isCutProtected` (a fan favorite, or a protected prospect), except that a starter
+        on his prospect contract gives way to a prospect who will be better this season
+        (`_prospectContractYields`, owner 2026-10-17), ahead of every gate below.
+          5. ⚠️ AN INCUMBENT IN THE LAST YEAR OF HIS DEAL IS SKIPPED ONLY WHEN THE PROSPECT
+             CAN WAIT (`finalWindow` False). He plays the coming season and his slot opens
+             next offseason, which an earlier-window prospect can wait for. A final-window
+             prospect is weighed against him now and again at the next offseason's step
+             3.78 (`_promoteWashoutProspects`), the last look before the release.
         """
-        from constants import FO_CUT_UPGRADE_MARGIN
+        from constants import FO_CUT_UPGRADE_MARGIN, FO_PROSPECT_LAST_WINDOW_BAR
+        from managers.playerManager import isCutProtected, signedThisOffseason
         posSlots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}
         slots = posSlots.get(getattr(getattr(prospect, 'position', None), 'value', 0), [])
-        worstSlot, worstPlayer, worstValue = None, None, None
+        bestSlot, bestPlayer, bestEdge = None, None, None
+        yields = []
         for slot in slots:
             incumbent = team.rosterDict.get(slot)
             if incumbent is None:
-                return slot                 # already free; nothing to pay for
+                return slot, None
             if getattr(incumbent, 'willRetire', False):
-                continue                    # vacates on its own
-            if (getattr(incumbent, 'termRemaining', 0) or 0) <= 1:
-                continue                    # walk-year: he is leaving anyway
-            # ⚠️ Not a prospect this club promoted minutes ago in the loop above. Trading
-            # one just-promoted prospect for another is the churn this rule exists to
-            # stop, and it costs a cut fee to end up with the same number of rookies.
-            from managers.playerManager import wasPromotedThisOffseason
-            if wasPromotedThisOffseason(
-                    incumbent, getattr(self.currentSeason, 'seasonNumber', 0)):
                 continue
-            value = brain.decisionValue(incumbent, coach=coach, team=team)
-            if worstValue is None or value < worstValue:
-                worstSlot, worstPlayer, worstValue = slot, incumbent, value
-        if worstPlayer is None:
+            if self._prospectContractYields(team, prospect, incumbent, brain, coach):
+                yields.append((brain.seasonRating(incumbent, coach, team), slot, incumbent))
+                continue
+            remaining = getattr(incumbent, 'termRemaining', 0) or 0
+            if remaining <= 1 and not finalWindow:
+                continue
+            if signedThisOffseason(incumbent):
+                continue
+            if isCutProtected(incumbent, getattr(self.currentSeason, 'seasonNumber', 0)):
+                continue
+            if requireBetterToday and not brain.ratedAtLeast(prospect, incumbent, coach,
+                                                             strictly=True):
+                continue
+            if finalWindow and not brain.roughlyMatches(prospect, incumbent, coach):
+                continue
+            edge = brain.prospectEdgeOver(prospect, incumbent, team, coach)
+            if bestEdge is None or edge > bestEdge:
+                bestSlot, bestPlayer, bestEdge = slot, incumbent, edge
+        if yields:
+            _rating, slot, incumbent = min(yields, key=lambda y: y[0])
+            return slot, incumbent
+        if bestPlayer is None:
             return None
-        if prospectValue - worstValue < FO_CUT_UPGRADE_MARGIN:
-            return None                     # not enough of an upgrade to pay for
-        from managers.frontOfficeBrain import cutFeeFor
-        fee = cutFeeFor(worstPlayer)
-        if not self._chargeCutFee(team, fee):
-            logger.info(f"{team.name} cannot afford the {fee}F cut fee to keep "
-                        f"{prospect.name} — he walks")
+        base = FO_PROSPECT_LAST_WINDOW_BAR if finalWindow else FO_CUT_UPGRADE_MARGIN
+        if bestEdge < brain.moveOnBar(coach, base):
             return None
+        return bestSlot, bestPlayer
 
+    def _prospectContractYields(self, team, prospect, incumbent, brain, coach) -> bool:
+        """Does a starter on his PROSPECT CONTRACT give way to this prospect?
+
+        ⚠️ THE ONE EXCEPTION TO THAT PROTECTION (owner, 2026-10-17: "there needs to be a
+        point where the team chooses one or the other ... so teams are fielding the best
+        team they can"). `onProspectContract` makes a promoted prospect uncuttable, which
+        is right against a free agent, a trade or an upgrade cut, and wrong against the
+        team's OWN next prospect at the position: there it froze the choice, and the
+        better player washed out behind the protected one (prod-snapshot sim: WAS's
+        Blorbos Phil, 77, released while a 68 K on a prospect contract started).
+        The prospect wins only by being the better player this season
+        (`brain.seasonRating`, strictly). Still protected: a player promoted or signed in
+        THIS offseason (no promoting and cutting in one offseason; the selection order in
+        `_promoteProspectsAutonomously` already put the better one first), and a fan
+        favorite (`fanVerdict` 'keep')."""
+        from managers.playerManager import isCutProtected, signedThisOffseason
+        if not getattr(incumbent, 'onProspectContract', False):
+            return False
+        if signedThisOffseason(incumbent):
+            return False
+        if isCutProtected(incumbent, getattr(self.currentSeason, 'seasonNumber', 0),
+                          ignoreProspectContract=True):
+            return False
+        return (brain.seasonRating(prospect, coach, team)
+                > brain.seasonRating(incumbent, coach, team))
+
+    def _executeProspectCut(self, team, prospect, slot, incumbent, finalWindow: bool):
+        """Cut `incumbent` to promote `prospect` into `slot`, paying the cut fee. Returns
+        the slot, or None (nothing changed) when the club cannot afford it."""
+        from managers.frontOfficeBrain import cutFeeFor
+        fee = cutFeeFor(incumbent)
+        if not self._chargeCutFee(team, fee):
+            logger.info(f"{team.name} cannot afford the {fee}F cut fee to promote "
+                        f"{prospect.name}")
+            return None
         leagueHighlights = []
         if self.currentSeason and hasattr(self.currentSeason, 'leagueHighlights'):
             leagueHighlights = self.currentSeason.leagueHighlights
-        self._recordOffseasonEvent('cut', player=worstPlayer, team=team,
+        self._recordOffseasonEvent('cut', player=incumbent, team=team,
                                    detail=f"released to promote {prospect.name} ({fee}F)")
-        self.playerManager.releasePlayerToFreeAgency(worstPlayer, team, {})
-        worstPlayer.teamResignCount = 0
+        self.playerManager.releasePlayerToFreeAgency(incumbent, team, {})
+        incumbent.teamResignCount = 0
+        why = ('before his development window closed' if finalWindow
+               else 'who is the better player now')
         leagueHighlights.insert(0, {'event': {'text':
-            f'{team.name} released {worstPlayer.name} to promote {prospect.name} '
-            f'before his development window closed'}})
-        logger.info(f"Last window: {team.name} cut {worstPlayer.name} ({fee}F) to "
+            f'{team.name} released {incumbent.name} to promote {prospect.name}, {why}'}})
+        logger.info(f"Prospect promotion: {team.name} cut {incumbent.name} ({fee}F) to "
                     f"promote {prospect.name}")
-        return worstSlot
+        return slot
+
+    def _cutToMakeRoomForProspect(self, team, prospect, brain, coach):
+        """Find and execute in one step (the final-window path, kept for its callers)."""
+        plan = self._cutPlanForProspect(team, prospect, brain, coach, finalWindow=True)
+        if not plan:
+            return None
+        slot, incumbent = plan
+        if incumbent is None:
+            return slot
+        return self._executeProspectCut(team, prospect, slot, incumbent, finalWindow=True)
 
     def _chargeCutFee(self, team, fee: int) -> bool:
         """Debit a team's Treasury for a cut. False (and nothing charged) if it
@@ -8423,7 +8622,7 @@ class SeasonManager:
         finally:
             session.close()
 
-    def _promoteProspectsAutonomously(self, team) -> list:
+    def _promoteProspectsAutonomously(self, team, washoutOnly: bool = False) -> list:
         """Promote this team's prospects when the GM rates them over the market.
 
         The prospect pipeline is CLOSED (ROOKIE_DRAFT_ENABLED False) but teams
@@ -8433,15 +8632,25 @@ class SeasonManager:
         as the team losing its prospects the day the change landed.
 
         Promotion used to be fan-directed off the GM sign_fa ballot. With the
-        autonomous front office there is no ballot, so the same decider that
-        handles re-signs and cuts values the prospect against the free agent
-        this team could realistically land at its own slot in the FA order.
+        autonomous front office there is no ballot, so the GM decides.
+        ⚠️ ONLY PROMOTIONS THAT DISPLACE A STARTER HAPPEN HERE (owner, 2026-10-17): a
+        last-window cut-to-make-room, an earlier-window prospect clearly better today,
+        and a prospect beating a starter on his prospect contract. An OPEN slot is the
+        FA draft's to fill (`playerManager._attemptRosterFill`), except for a prospect
+        washing out at step 3.78 (`washoutOnly`), who is released before the draft and
+        is weighed here against the free agent the team can expect at its pick.
         Returns promotion dicts in the shape the broadcast/log path expects.
         """
         prospects = list(getattr(team, 'prospects', []) or [])
+        if washoutOnly:
+            # Step 3.78's pass (`_promoteWashoutProspects`): only the prospects this
+            # offseason's window advance is about to release.
+            from constants import PROSPECT_DEVELOPMENT_WINDOW
+            prospects = [p for p in prospects
+                         if int(getattr(p, 'prospect_seasons', 0) or 0)
+                         >= PROSPECT_DEVELOPMENT_WINDOW - 1]
         if not prospects:
             return []
-        from constants import FO_PROSPECT_PROMOTE_EDGE
         brain = self._foBrainForOffseason()
         coach = getattr(team, 'coach', None)
         faOrder = getattr(self.currentSeason, 'freeAgencyOrder', None) or None
@@ -8451,7 +8660,7 @@ class SeasonManager:
         # Loop: a promotion fills one slot, but a second prospect may fit a
         # different one, so re-evaluate until nothing more clears the bar.
         while True:
-            best, bestSlot, bestValue = None, None, 0.0
+            best, bestSlot, bestKey, bestCut = None, None, None, None
             for prospect in prospects:
                 lastChance = self._isFinalProspectWindow(prospect)
                 try:
@@ -8459,7 +8668,36 @@ class SeasonManager:
                         team, prospect.position.value)
                 except Exception:
                     slot = None
-                value = brain.decisionValue(prospect, coach=coach)
+                # ⚠️ WITH `team`: the Scouting Department's vision, this club's own
+                # scouted read of his ceiling, and the room's attitude all depend on it,
+                # and the starter he is weighed against is valued with it. Without it the
+                # two sides of the comparison were read by different GMs.
+                value = brain.decisionValue(prospect, coach=coach, team=team)
+                cutFor = None
+                if slot:
+                    # ⚠️ AN OPEN SLOT IS THE FA DRAFT'S TO FILL (owner, 2026-10-17: "teams
+                    # should be able to hold off on promoting until the free agent draft").
+                    # There the team weighs its prospect against the free agents it can
+                    # actually sign (`_attemptRosterFill`, `brain.prospectTakesSlot`).
+                    # Promoting here put a 64 WR prospect into a slot an 83 had just left
+                    # (prod-snapshot sim, BUF). Only a prospect about to wash out at this
+                    # step 3.78 is decided now, against the free agent this team can
+                    # expect at its pick, since he is released before the draft.
+                    if not washoutOnly:
+                        continue
+                    fa = brain.expectedFreeAgent(prospect.position, team=team, coach=coach,
+                                                 pickDepth=pickDepth)
+                    if not brain.prospectTakesSlot(prospect, fa, coach, team):
+                        continue
+                if not slot and not lastChance:
+                    # ⚠️ A PROSPECT WHO IS CLEARLY BETTER TODAY DOES NOT WAIT (owner,
+                    # 2026-10-03: "make sure prospects are kept in mind"). The club may cut
+                    # a weaker starter for him, decided here and executed only if he is
+                    # the one promoted (`_cutPlanForProspect`).
+                    plan = self._cutPlanForProspect(team, prospect, brain, coach,
+                                                    requireBetterToday=True)
+                    if plan:
+                        slot, cutFor = plan
                 if not slot:
                     # ⚠️ NO OPEN SLOT USED TO MEAN NO PROMOTION AT ANY QUALITY, which on
                     # the final window loses a 99-potential quarterback for nothing
@@ -8469,37 +8707,44 @@ class SeasonManager:
                     # keeps the old behaviour: there is a next year, so leave him down.
                     if not lastChance:
                         continue
-                    slot = self._cutToMakeRoomForProspect(team, prospect, brain, coach, value)
-                    if not slot:
+                    plan = self._cutPlanForProspect(team, prospect, brain, coach,
+                                                    finalWindow=True)
+                    if not plan:
                         continue
-                elif not lastChance:
-                    replacement = brain.bestReplacementValue(
-                        prospect, coach=coach, pickDepth=pickDepth)
-                    if value < replacement * FO_PROSPECT_PROMOTE_EDGE:
-                        continue    # free agency offers better — leave him down
-                # ⚠️ On the LAST window the bar above is skipped entirely. It prices him
-                # against the free agent this club could sign instead, and that is not
-                # the alternative any more: `_advanceProspectWindow` runs moments from
-                # now and releases him for nothing, so the choice is the prospect or an
-                # empty slot rating 50. Better-than-nothing beats better-than-a-free-agent.
-                if value > bestValue:
-                    best, bestSlot, bestValue = prospect, slot, value
+                    slot, cutFor = plan
+                # ⚠️ THE BETTER PLAYER THIS SEASON GOES FIRST (owner, 2026-10-17: "the
+                # better player should always win"). Candidates were taken in order of
+                # decisionValue, which credits a rookie's ceiling: prod-snapshot sim,
+                # season 11, WAS promoted a 68 K rookie over Blorbos Phil (75, last
+                # chance) into the one open slot, and Blorbos washed out behind him.
+                # Once one is promoted, the other faces him through `_cutPlanForProspect`.
+                key = (brain.seasonRating(prospect, coach, team), value)
+                if bestKey is None or key > bestKey:
+                    best, bestSlot, bestKey, bestCut = prospect, slot, key, cutFor
             if best is None:
                 break
+            if bestCut is not None:
+                if not self._executeProspectCut(team, best, bestSlot, bestCut,
+                                                finalWindow=self._isFinalProspectWindow(best)):
+                    prospects.remove(best)      # cannot pay the fee: not this offseason
+                    continue
 
+            try:
+                bestTerm = self.playerManager.promotionTerm(best)
+            except Exception:
+                bestTerm = 1
             best.is_prospect = False
-            best.prospect_seasons = 0
+            best.onProspectContract = True
+            # prospect_seasons is KEPT as pipeline seasons served; the development clock
+            # counts it (`PlayerDevelopment.careerSeasons`).
             best.drafting_team_id = None
             best.team = team
             team.rosterDict[bestSlot] = best
             if best in team.prospects:
                 team.prospects.remove(best)
             prospects.remove(best)
-            try:
-                best.term = self.playerManager._getPlayerTerm(best)
-                best.termRemaining = best.term
-            except Exception:
-                best.termRemaining = 1
+            best.term = bestTerm
+            best.termRemaining = bestTerm
             # ⚠️ Promoting is a commitment for the season. Without this he can be cut
             # again before a snap is played — by the FA draft's upgrade cut, by a trade
             # needing room, or by the very next turn of this same loop making room for
@@ -8721,6 +8966,75 @@ class SeasonManager:
         except Exception as e:
             logger.warning(f"clear recap events failed: {e}")
 
+    def _resignDecision(self, team, brain, faOrder, slotOwners, limit):
+        """One team's re-sign decision: `(expiring, forcedWalk, kept, pickDepth,
+        teamsAhead)`. Read-only: nothing on the players changes here.
+
+        ⚠️ ONE DEFINITION FOR THE OFFSEASON AND THE FRONT OFFICE DESK. The desk used to
+        guess who a team keeps by taking its two highest-rated walk-year players, which
+        kept a 91 kicker over an 80 receiver the GM values at nearly twice as much
+        (Strangers, season 11). It now asks this (`projectedResigns`).
+        """
+        coach = getattr(team, 'coach', None)
+        expiring, forcedWalk = [], []
+        for p in team.rosterDict.values():
+            if p is None or getattr(p, 'willRetire', False):
+                continue  # empty slot, or retires in STEP 3 (vacates)
+            if (getattr(p, 'termRemaining', 0) or 0) > 1:
+                continue  # stays on current deal
+            if self.playerManager.hasReachedResignLimit(p):
+                forcedWalk.append(p)    # limit re-enabled — must walk
+            else:
+                expiring.append(p)      # contract up → keep only if the GM wants them
+
+        # GM BRAIN decides. A slot is spent only where the incumbent beats
+        # the best replacement available at his position, so a good player
+        # the market can replace is allowed to walk while a modest one with
+        # nothing behind him is kept.
+        # ⚠️ `team=` is load-bearing on BOTH calls: it applies destination
+        # preference (a club must not plan around a free agent who would
+        # refuse it) and the Scouting Department's vision bonus. Omitted
+        # until 2026-08-13, which silently disabled both for retention.
+        pickDepth = brain.faPickDepth(team, faOrder)
+        # Raw count of clubs picking first, which the confidence model needs
+        # (pickDepth is already the discounted expectation built from it).
+        teamsAhead = brain.faTeamsAhead(team, faOrder)
+        # ⚠️ `teamsAhead` is load-bearing here now, not just for cuts. The re-sign
+        # decision asks how likely a better player survives to this club's pick, and
+        # with teamsAhead defaulting to 0 every club believes it picks first, so
+        # nobody is ever worth keeping over the market.
+        # The club's own replacements: its prospects, and the rookies it will take
+        # with a top pick in this draft (`slotOwners`, read once above the loop).
+        # ⚠️ READ AGAINST THE PROSPECT WINDOW, which advances at step 3.78, after
+        # this. A prospect on WINDOW-1 washes out there unless step 3.78's last look
+        # (`_promoteWashoutProspects`) promotes him, and it promotes him straight into
+        # a slot this decision leaves open. One on WINDOW-2 reaches the FA kickoff on
+        # a final window. Both are weighed the way that promotion will weigh them
+        # (`lastChance`: roughly matching the starter), so the club chooses between
+        # the starter and the prospect here, instead of keeping the starter by
+        # default and losing the prospect (owner, 2026-10-17). Prod season 10: the
+        # Raccoons let Crunchtime McCown (79) walk at this step and then released
+        # Dearie Lizardo (86), a WINDOW-1 prospect who was left out of this list,
+        # into free agency with their TE slot empty.
+        from constants import PROSPECT_DEVELOPMENT_WINDOW
+        internal, lastChance = [], set()
+        for pr in (getattr(team, 'prospects', None) or []):
+            if not getattr(pr, 'is_prospect', False):
+                continue
+            served = int(getattr(pr, 'prospect_seasons', 0) or 0)
+            internal.append(pr)
+            if served >= PROSPECT_DEVELOPMENT_WINDOW - 2:
+                lastChance.add(id(pr))
+        try:
+            internal += self.playerManager.expectedDraftees(brain, team, slotOwners)
+        except Exception as e:
+            logger.debug(f"expected draftees unavailable for {team.name}: {e}")
+        kept = brain.chooseResigns(expiring, limit, coach=coach,
+                                   pickDepth=pickDepth, team=team,
+                                   teamsAhead=teamsAhead, internal=internal,
+                                   lastChance=lastChance)
+        return expiring, forcedWalk, kept, pickDepth, teamsAhead
+
     def _applyRetentionLimits(self) -> None:
         """Per team, decide which EXPIRING players (contract up this offseason) get
         RE-SIGNED vs walk to FA.
@@ -8797,39 +9111,18 @@ class SeasonManager:
             'k':  [p for p in self.playerManager.freeAgents if p.position.value == 5],
         }
         cutTally = 0
+        # Which slots of THIS draft each club owns (slot k = the k-th pick), traded picks
+        # included: the same reader the draft itself uses.
+        try:
+            slotOwners = [owner for _original, owner in self._rookieDraftSlots(list(faOrder or []))]
+        except Exception as e:
+            slotOwners = []
+            logger.debug(f"draft slots unavailable for retention: {e}")
 
         for team in sweepTeams:
             coach = getattr(team, 'coach', None)
-            expiring, forcedWalk = [], []
-            for p in team.rosterDict.values():
-                if p is None or getattr(p, 'willRetire', False):
-                    continue  # empty slot, or retires in STEP 3 (vacates)
-                if (getattr(p, 'termRemaining', 0) or 0) > 1:
-                    continue  # stays on current deal
-                if self.playerManager.hasReachedResignLimit(p):
-                    forcedWalk.append(p)    # limit re-enabled — must walk
-                else:
-                    expiring.append(p)      # contract up → keep only if the GM wants them
-
-            # GM BRAIN decides. A slot is spent only where the incumbent beats
-            # the best replacement available at his position, so a good player
-            # the market can replace is allowed to walk while a modest one with
-            # nothing behind him is kept.
-            # ⚠️ `team=` is load-bearing on BOTH calls: it applies destination
-            # preference (a club must not plan around a free agent who would
-            # refuse it) and the Scouting Department's vision bonus. Omitted
-            # until 2026-08-13, which silently disabled both for retention.
-            pickDepth = brain.faPickDepth(team, faOrder)
-            # Raw count of clubs picking first, which the confidence model needs
-            # (pickDepth is already the discounted expectation built from it).
-            teamsAhead = brain.faTeamsAhead(team, faOrder)
-            # ⚠️ `teamsAhead` is load-bearing here now, not just for cuts. The re-sign
-            # decision asks how likely a better player survives to this club's pick, and
-            # with teamsAhead defaulting to 0 every club believes it picks first, so
-            # nobody is ever worth keeping over the market.
-            kept = brain.chooseResigns(expiring, limit, coach=coach,
-                                       pickDepth=pickDepth, team=team,
-                                       teamsAhead=teamsAhead)
+            expiring, forcedWalk, kept, pickDepth, teamsAhead = self._resignDecision(
+                team, brain, faOrder, slotOwners, limit)
             keptIds = {id(p) for p in kept}
             for p in expiring:
                 p._gmResigned = id(p) in keptIds
@@ -8882,6 +9175,10 @@ class SeasonManager:
 
                 # Decrement contract term
                 player.termRemaining -= 1
+                # The promotion contract has run out: whatever happens next (re-sign,
+                # walk, retire) he is an ordinary player from here, and cuttable.
+                if player.termRemaining <= 0:
+                    player.onProspectContract = False
 
                 # Retirement is contract-end-only and pre-decided during the
                 # regular season (see _evaluateRetirementCandidates). The flag
@@ -9120,14 +9417,14 @@ class SeasonManager:
             logger.warning(f"Blue chip targeting failed, falling back to untargeted: {e}")
             return None
 
-    def _ensurePositionSupply(self, reason: str = '') -> dict:
+    def _ensurePositionSupply(self, reason: str = '', countProspects: bool = False) -> dict:
         """Guarantee enough living players at each position to fill all roster
         slots (see playerManager.ensurePositionSupply). No-op unless a position
         is genuinely short. Surfaces a league-news note when it has to generate."""
         teamManager = self.serviceContainer.getService('team_manager')
         numTeams = len(teamManager.teams) if teamManager else 24
         try:
-            generated = self.playerManager.ensurePositionSupply(numTeams)
+            generated = self.playerManager.ensurePositionSupply(numTeams, countProspects=countProspects)
         except Exception as e:
             logger.error(f"ensurePositionSupply failed ({reason}): {e}")
             return {}
@@ -10110,9 +10407,15 @@ class SeasonManager:
     # matched) are retired — the match multiplier is gone, so both are no-ops.
     # Dropped from the roll weights so they never surface; display/description
     # entries stay below (legacy) for any historical rows.
+    # ⚠️ GROUNDED IS RETIRED (owner, 2026-10-07). It zeroed every FPx effect for the week,
+    # so the only answer was buying Annulment in a brief window before lock, and it fell
+    # on three Criticality weeks. The shuffle bag ignores weights (every modifier appears
+    # once per cycle), so it ran ~3 weeks a season, not the ~6% its weight suggested. Kept
+    # in DISPLAY / DESCRIPTIONS below and in the calculator, like cascade, so a stored
+    # Grounded week still scores and renders as it did.
     MODIFIER_WEIGHTS = {
         "amplify": 10, "ironclad": 10,
-        "payday": 10, "grounded": 5,
+        "payday": 10,
         "longshot": 10, "frenzy": 10, "synergy": 10, "steady": 10,
         "fortunate": 8,
     }
@@ -10145,6 +10448,27 @@ class SeasonManager:
         "overdrive": "Match bonus (retired)",
         "wildcard": "All cards treated as matched (retired)",
     }
+
+    # Shown in place of a modifier's description on a Criticality week, when the
+    # controlling Core's equation replaces it (coreEquations.modifierInForce).
+    CRITICALITY_SUSPENDED_DESCRIPTION = "Suspended. A Core controls this week's math"
+
+    def modifierInfo(self, modName: str, season: int, week: int) -> dict:
+        """The week's modifier as the UI should show it. `name` is the modifier IN
+        FORCE, so on a Criticality week it is 'steady' and every tag keyed off it (Frenzy,
+        Amplify, Grounded) switches off by itself; `displayName` stays the rolled one,
+        and the description says it is suspended."""
+        from managers.coreEquations import modifierInForce
+        inForce = modifierInForce(modName, season, week)
+        suspended = inForce != modName
+        return {
+            "name": inForce,
+            "rolledModifier": modName,
+            "displayName": self.MODIFIER_DISPLAY.get(modName, (modName or "").title()),
+            "description": (self.CRITICALITY_SUSPENDED_DESCRIPTION if suspended
+                            else self.MODIFIER_DESCRIPTIONS.get(modName, "")),
+            "suspendedByCriticality": suspended,
+        }
 
     def _selectWeeklyModifier(self, season: int, week: int) -> str:
         """Select a weekly modifier for the given season/week.
@@ -10288,6 +10612,8 @@ class SeasonManager:
         slots = []
         for w in slotWeeks:
             mod = modByWeek.get(w, "steady")
+            # A Criticality week runs on the Core's equation alone (modifierInfo).
+            info = self.modifierInfo(mod, season, w)
             etHour = self._SLOT_ET_HOURS[w % 7]
             display = (etHour - 12) if etHour > 12 else 12
             ampm = "PM" if etHour >= 12 else "AM"
@@ -10295,9 +10621,11 @@ class SeasonManager:
                 "week": w,
                 "etHour": etHour,
                 "label": f"{display if display != 0 else 12}:00 {ampm}",
-                "modifier": mod,
-                "displayName": self.MODIFIER_DISPLAY.get(mod, mod.title()),
-                "description": self.MODIFIER_DESCRIPTIONS.get(mod, ""),
+                "modifier": info["name"],
+                "rolledModifier": mod,
+                "displayName": info["displayName"],
+                "description": info["description"],
+                "suspendedByCriticality": info["suspendedByCriticality"],
                 "isActive": (w == currentWeek),
                 "isPast": (w < currentWeek),
                 "isNext": (w == nextWeek),
@@ -10487,6 +10815,167 @@ class SeasonManager:
                 session.close()
         except ImportError:
             pass
+
+    def _prepareStreakContext(self, userEquipped, calcCtx, userModifier):
+        """Pre-scoring streak pass: set each streak card's condition for the breakdown and
+        pre-bump calcCtx.streakCounts to the value this week pays at. Extracted unchanged
+        from _processWeekCardEffects so a season replay can drive the real logic
+        (simcheck_streak_season.py)."""
+        from managers.cardEffects import checkStreakCondition, cardBarThreshold
+        from managers.cardEffects import STREAK_CONFIGS as _streakConfigs
+        streakConditions = {}
+        for eq in userEquipped:
+            ec = eq.user_card.card_template.effect_config or {}
+            eName = ec.get("effectName", "")
+            if eName not in _streakConfigs:
+                continue
+            cfg = _streakConfigs[eName]
+            # Weekly accumulators (touchdown_jackpot) compute
+            # their own ticks from this week's data; don't bump.
+            if cfg.get("isWeekly"):
+                streakConditions[eq.id] = True
+                continue
+            condMet = checkStreakCondition(
+                eName, calcCtx, eq.user_card.card_template.player_id,
+                barThreshold=cardBarThreshold(ec),
+            )
+            streakConditions[eq.id] = condMet
+            # Apply ironclad modifier — if active, treat as met
+            # for the bump too (matches the eq.streak_count
+            # bump path below at the streak-management block).
+            effectiveMet = condMet or (userModifier == "ironclad")
+            if effectiveMet:
+                # Streak restart penalty (applied pre-calc so
+                # THIS week's compute sees the halved peak): if
+                # this is the first met week after a break and
+                # a peak carries from a prior streak, halve the
+                # peak in calcCtx so carriedBase = halved value.
+                # Post-calc, the same halving is persisted to
+                # eq.peak_output for future weeks.
+                priorCount = eq.streak_count if eq.streak_count is not None else 1
+                if priorCount == 0:
+                    priorPeak = calcCtx.streakPeakOutputs.get(eq.id)
+                    if priorPeak is not None:
+                        primary = ec.get("primary", {}) or {}
+                        baseReward = primary.get("baseReward", 0) or 0
+                        halved = float(priorPeak) * 0.5
+                        if halved <= baseReward:
+                            calcCtx.streakPeakOutputs.pop(eq.id, None)
+                        else:
+                            calcCtx.streakPeakOutputs[eq.id] = halved
+                    # Skip the "1 = idle baseline" value on restart
+                    # so display (count - 1) shows 1 on first met
+                    # week instead of 0.
+                    calcCtx.streakCounts[eq.id] = 2
+                else:
+                    calcCtx.streakCounts[eq.id] = calcCtx.streakCounts.get(eq.id, 0) + 1
+        calcCtx.liveStreakConditionsMet = streakConditions
+
+    def _advanceStreaks(self, userEquipped, calcCtx, activeModifier, weekBonus=None):
+        """Post-scoring streak pass: persist each streak card's count and carried peak (and
+        roll Bonsai's growth). Extracted unchanged from _processWeekCardEffects; note it
+        reads the LEAGUE modifier for Ironclad, where the pre-scoring pass reads the user's."""
+        from managers.cardEffects import checkStreakCondition, cardBarThreshold
+        for eq in userEquipped:
+            effectConfig = eq.user_card.card_template.effect_config or {}
+            effectName = effectConfig.get("effectName", "")
+            category = effectConfig.get("category", "")
+
+            if category == "streak":
+                from managers.cardEffects import STREAK_CONFIGS
+                # Bonsai: probabilistic growth instead of auto-increment
+                if effectName == "bonsai":
+                    self._rollCultivationGrowth(eq, effectConfig, calcCtx, weekBonus)
+                    continue
+                # Ironclad modifier: streaks can't reset this week
+                if activeModifier == "ironclad":
+                    conditionMet = True
+                else:
+                    conditionMet = checkStreakCondition(
+                        effectName, calcCtx, eq.user_card.card_template.player_id,
+                        barThreshold=cardBarThreshold(effectConfig),
+                    )
+                cfg = STREAK_CONFIGS.get(effectName, {})
+                isNoReset = cfg.get("noReset", False)
+                isWeekly = cfg.get("isWeekly", False)
+                if conditionMet:
+                    priorCount = eq.streak_count if eq.streak_count is not None else 1
+                    # Streak restart penalty: when condition is
+                    # met again after a break (priorCount==0 but
+                    # peak_output carries from a prior streak),
+                    # halve the carried peak so the new streak
+                    # has to climb back up rather than instantly
+                    # paying the prior peak. Without this, a
+                    # quick on/off cycle on a deep streak (e.g.
+                    # Drought) sustained 500+ FP indefinitely.
+                    if (priorCount == 0
+                            and getattr(eq, 'peak_output', None) is not None
+                            and not isWeekly and not isNoReset):
+                        halved = float(eq.peak_output) * 0.5
+                        primary = effectConfig.get("primary", {})
+                        baseReward = primary.get("baseReward", 0)
+                        if halved <= baseReward:
+                            eq.peak_output = None
+                        else:
+                            eq.peak_output = halved
+                    # On restart from 0, skip the "1 = idle"
+                    # baseline so display (count - 1) reads as 1
+                    # for the first active week.
+                    if priorCount == 0:
+                        eq.streak_count = 2
+                    else:
+                        eq.streak_count = priorCount + 1
+                    # peak_output stays LOCKED during an active
+                    # streak — it represents the carried base
+                    # the streak began at. Only break weeks and
+                    # cold continuing weeks mutate it.
+                    if not isWeekly and not isNoReset:
+                        eq.weeks_since_break = 0
+                elif not isNoReset:
+                    if not isWeekly:
+                        primary = effectConfig.get("primary", {})
+                        baseReward = primary.get("baseReward", 0)
+                        growthPerTick = primary.get("growthPerTick", 0)
+                        rewardType = primary.get("rewardType", "fp")
+                        priorCount = eq.streak_count or 0
+                        currentPeak = eq.peak_output
+                        if currentPeak is not None and currentPeak > baseReward:
+                            carriedBase = currentPeak
+                        else:
+                            carriedBase = baseReward
+                        if priorCount > 0:
+                            # Streak just broke. New peak = the peak the
+                            # streak achieved. Compute this week already
+                            # paid this value; store it so subsequent
+                            # cold weeks decay from here.
+                            newPeak = carriedBase + growthPerTick * (priorCount - 1)
+                            if newPeak > baseReward:
+                                eq.peak_output = newPeak
+                            else:
+                                eq.peak_output = None
+                            eq.weeks_since_break = 0
+                        elif eq.peak_output is not None:
+                            # Continuing cold week — decay one step
+                            # of the streak's own growth amount. For
+                            # mult cards we step down the bonus
+                            # portion (peak − 1) by growthPerTick;
+                            # for FP cards just subtract directly.
+                            # Symmetric to build: a 10-week streak
+                            # decays over ~10 cold weeks, matching
+                            # the same pace as the climb.
+                            if rewardType == "mult":
+                                currentBonus = max(0.0, eq.peak_output - 1)
+                                steppedBonus = max(0.0, currentBonus - growthPerTick)
+                                stepped = 1.0 + steppedBonus
+                            else:
+                                stepped = eq.peak_output - growthPerTick
+                            if stepped <= baseReward:
+                                eq.peak_output = None
+                            else:
+                                eq.peak_output = stepped
+                            eq.weeks_since_break = (eq.weeks_since_break or 0) + 1
+                    eq.streak_count = 0
+                # If noReset=True and condition not met, streak stays unchanged
 
     def _rollCultivationGrowth(self, eq, effectConfig, calcCtx, weekBonus=None):
         """Roll for Cultivation card growth. streak_count tracks growth level."""
@@ -11417,7 +11906,8 @@ class SeasonManager:
         """
         from constants import (FORM_OSCILLATION_ENABLED, FORM_WINDOW, FORM_PULL,
                                FORM_REVERSION, FORM_NOISE, FORM_MAX,
-                               FORM_FEEDBACK, FORM_DECAY)
+                               FORM_FEEDBACK, FORM_DECAY,
+                               FORM_TRAIT_BASE, FORM_TRAIT_SCALE)
         if not FORM_OSCILLATION_ENABLED:
             return
         from random import gauss as _gauss
@@ -11441,17 +11931,18 @@ class SeasonManager:
                 # below, not by a restoring force, so it cannot run away.
                 target = recent * FORM_PULL
                 if recent > 0:
-                    target *= 0.5 + team.collectiveResolve()       # ride the run
+                    trait = team.collectiveResolve()        # ride the run
                 else:
-                    target *= 0.5 + team.collectiveVulnerability()  # the collapse
+                    trait = team.collectiveVulnerability()  # the collapse
             else:
                 # Mean-reverting: above your own level pulls you down. Stable, and
                 # measured to cancel arcs rather than create them — kept for A/B.
                 target = -recent * FORM_PULL
                 if recent > 0:
-                    target *= 0.5 + team.collectiveVulnerability()
+                    trait = team.collectiveVulnerability()
                 else:
-                    target *= 0.5 + team.collectiveResolve()
+                    trait = team.collectiveResolve()
+            target *= FORM_TRAIT_BASE + FORM_TRAIT_SCALE * trait
 
             offset = getattr(team, 'formOffset', 0.0) or 0.0
             offset += (target - offset) * FORM_REVERSION + _gauss(0, FORM_NOISE)
@@ -12103,22 +12594,34 @@ class SeasonManager:
         logger.info(f"Funding tiers assigned for season {season}: {tierCounts}")
 
     def _restoreReigningChampion(self, currentSeason: int) -> None:
-        """Restore the floosbowlChampion flag on the team that won last season."""
-        previousSeason = currentSeason - 1
-        if previousSeason < 1:
-            return
+        """Restore the floosbowlChampion flag on the REIGNING champion.
+
+        ⚠️ THAT IS THIS SEASON'S WINNER ONCE THE FLOOS BOWL HAS BEEN PLAYED. This always
+        read last season's champion, so a restart any time after the Bowl (the whole
+        offseason runs under this season's number) crowned the previous champion again and
+        left the new one without the flag. Exactly one team holds it.
+        """
         if not (DB_IMPORTS_AVAILABLE and USE_DATABASE and self.db_session):
             return
         try:
             from database.models import Season as DBSeason
-            prevDbSeason = self.db_session.query(DBSeason).filter_by(season_number=previousSeason).first()
-            if prevDbSeason and prevDbSeason.champion_team_id:
-                teamManager = self.serviceContainer.getService('team_manager')
-                if teamManager:
-                    champTeam = teamManager.getTeamById(prevDbSeason.champion_team_id)
-                    if champTeam:
-                        champTeam.floosbowlChampion = True
-                        logger.info(f"Restored reigning champion: {champTeam.city} {champTeam.name}")
+            teamManager = self.serviceContainer.getService('team_manager')
+            if not teamManager:
+                return
+            champId = None
+            for season in (currentSeason, currentSeason - 1):
+                if season < 1:
+                    continue
+                row = self.db_session.query(DBSeason).filter_by(season_number=season).first()
+                if row and row.champion_team_id:
+                    champId = row.champion_team_id
+                    break
+            for team in getattr(teamManager, 'teams', None) or []:
+                team.floosbowlChampion = False
+            champTeam = teamManager.getTeamById(champId) if champId else None
+            if champTeam:
+                champTeam.floosbowlChampion = True
+                logger.info(f"Restored reigning champion: {champTeam.city} {champTeam.name}")
         except Exception as e:
             logger.error(f"Failed to restore reigning champion: {e}")
 
@@ -13208,6 +13711,72 @@ class SeasonManager:
                 await broadcaster.broadcast_season_event(
                     SeasonEvent.allProAnnouncement(allProList, seasonNum)
                 )
+
+    def _restoreSeasonAwards(self, seasonNumber: int) -> None:
+        """Restore this season's MVP and All-Pro team onto `currentSeason` from the season
+        row after an offseason restart.
+
+        ⚠️ Both were set in memory at season end and read from there: `/api/awards/mvp/
+        ballot` takes its `winner` from `currentSeason.mvp` (null keeps the Awards page on
+        the voting view with no result) and `/api/season` serves `mvp` / `allPro`. A
+        restart in the offseason dropped them while the votes, the frozen ballot and
+        `seasons.mvp_player_id` were all safe (prod, season 8: 10 votes, Frig Lagotis 5).
+        The winner is taken from the frozen ballot so it is the entry fans voted on.
+        """
+        if not (DB_IMPORTS_AVAILABLE and USE_DATABASE and self.db_session and self.currentSeason):
+            return
+        try:
+            import json
+            from database.models import Season as DBSeason
+            row = self.db_session.query(DBSeason).filter_by(season_number=seasonNumber).first()
+            if not row:
+                return
+
+            def _playerEntry(pid):
+                player = self._defenderById(pid) if self.playerManager else None
+                if player is None:
+                    return None
+                team = getattr(player, 'team', None)
+                hasTeam = hasattr(team, 'name')
+                from api_response_builders import PlayerResponseBuilder
+                return {
+                    'id': pid, 'name': player.name,
+                    'position': getattr(getattr(player, 'position', None), 'name', None),
+                    'team': team.name if hasTeam else None,
+                    'teamAbbr': getattr(team, 'abbr', None) if hasTeam else None,
+                    'teamColor': getattr(team, 'color', None) if hasTeam else None,
+                    'teamId': getattr(team, 'id', None) if hasTeam else None,
+                    'ratingStars': PlayerResponseBuilder.calculateStarRating(player.playerRating),
+                }
+
+            ballot = []
+            if getattr(row, 'mvp_ballot', None):
+                try:
+                    ballot = json.loads(row.mvp_ballot) or []
+                except Exception:
+                    ballot = []
+            if ballot and not getattr(self.currentSeason, 'mvpBallot', None):
+                self.currentSeason.mvpBallot = ballot
+            if row.mvp_player_id and not getattr(self.currentSeason, 'mvp', None):
+                entry = next((c for c in ballot if c.get('id') == row.mvp_player_id), None)
+                self.currentSeason.mvp = dict(entry) if entry else _playerEntry(row.mvp_player_id)
+
+            if getattr(row, 'all_pro_team', None) and not getattr(self.currentSeason, 'allPro', None):
+                try:
+                    team = json.loads(row.all_pro_team) or []
+                except Exception:
+                    team = []
+                allPro = []
+                for e in team:
+                    base = _playerEntry(e.get('id')) or {'id': e.get('id')}
+                    allPro.append({**base, 'position': e.get('position') or base.get('position'),
+                                   'side': e.get('side', 'offense'), 'value': e.get('value')})
+                if allPro:
+                    self.currentSeason.allPro = allPro
+                    self.currentSeason.allProTeam = team
+                    self.currentSeason.allProPlayerIds = {e['id'] for e in allPro}
+        except Exception as e:
+            logger.warning(f"Could not restore season awards: {e}")
 
     def _defenderById(self, playerId: int):
         """Resolve an active player object by id across every roster position

@@ -137,6 +137,12 @@ class GameFormat:
         return game.currentQuarter, game.gameClockSeconds
 
     # ── Win probability ───────────────────────────────────────────────────────
+    # Win probability from the fitted clock model (`Game.clockModelWp`): the clock decides
+    # the game. False for formats the score ends (target, darts), that run their own model
+    # on top of the core (frames blends it, innings replaces it), or where the fit read
+    # worse than the hand-built core (chess clock); those keep the hand-built core.
+    clockWinProbability = True
+
     def adjustGameProgress(self, game, gameProgress: float) -> float:
         """Map elapsed-fraction (0 kickoff → 1 end of regulation). Formats where the
         score itself advances the game (target) push this higher as X nears."""
@@ -163,11 +169,25 @@ class GameFormat:
         if seconds > 0:
             game.gameClockSeconds = max(0, game.gameClockSeconds - seconds)
 
+    def clampConsumption(self, game, seconds: int) -> int:
+        """The part of `seconds` the clock may actually spend right now. Identity except
+        in Frames, where no time crosses the current frame's buzzer."""
+        return seconds
+
     def possessionReceiver(self, game, giver, receiver):
         """Which team gets the ball on a possession change. Default: the defense
         (`receiver`). chess_clock keeps it with the `giver` when the `receiver` is
         locked out (offense budget spent)."""
         return receiver
+
+    def previewPossessionReceiver(self, game, giver, receiver):
+        """Who WOULD get the ball on this possession change, without changing anything.
+        Used to price a turnover play's win probability at the next possession before
+        `Game.turnover()` runs. The default is `possessionReceiver`, which is pure for
+        every format that does not override it with side effects. A format whose
+        receiver cannot be read without changing state returns None, and the play is
+        priced as it stands."""
+        return self.possessionReceiver(game, giver, receiver)
 
     def suppressPunt(self, game) -> bool:
         """True → the offense should go for it on 4th down instead of punting. chess_clock
@@ -266,6 +286,27 @@ class GameFormat:
         would just double it up."""
         return True
 
+    def periodEnd(self, game, forDefense: bool = False):
+        """(kind, secs): the deadline the end-of-period clock decisions manage toward.
+
+        kind: 'half' (end of Q2: the possession is free, so score at any margin),
+        'game' (end of Q4: a lead is worth protecting and a deficit must be chased),
+        'overtime', or None when no period ending is in play. secs is the time left
+        to that deadline, as seen by the offense (or the defense, `forDefense`).
+        Standard reads the quarter and the game clock, the same for both sides."""
+        q = game.currentQuarter
+        if q >= 5:
+            return ('overtime', game.gameClockSeconds)
+        if q == 4:
+            return ('game', game.gameClockSeconds)
+        if q == 2:
+            return ('half', game.gameClockSeconds)
+        return (None, game.gameClockSeconds)
+
+    def halftimeTimeouts(self):
+        """Timeouts each team is reset to at halftime, or None to leave them alone."""
+        return 3
+
     def usesQuarterBreaks(self) -> bool:
         """Whether the format has QUARTER structure at all — quarter-start callouts
         ('Start Nth Quarter') and the two-minute warning. True for clock/quarter
@@ -289,6 +330,7 @@ class TargetFormat(GameFormat):
     """First to X points wins — a walk-off the instant a team reaches the target, any
     quarter. If nobody reaches X the clock still bounds it and the higher score wins."""
     key = 'target'
+    clockWinProbability = False
     label = 'Target'
 
     def _target(self, game) -> int:
@@ -418,6 +460,9 @@ class ChessClockFormat(GameFormat):
     budget faster and hands the trailer uncontested late possessions — the strategic
     axis. Budgets are ignored in OT (a fresh sudden-death period on the synthetic clock)."""
     key = 'chess_clock'
+    # The game clock here is driven by each team's budget, and the fitted clock model read it
+    # as overconfident (a 91% state won 79%) where the hand-built core was calibrated.
+    clockWinProbability = False
     label = 'Chess Clock'
 
     def _budget(self, game) -> int:
@@ -561,6 +606,7 @@ class InningsFormat(GameFormat):
 
     fpScale = 1.32   # measured 46.0 points a game against standard's 33.2 -- the bar RISES so the gate stays the same gamble
     key = 'innings'
+    clockWinProbability = False
     label = 'Innings'
     EXTRA_INNINGS_CAP = 5   # accept a tie after this many extra innings (anti-stalemate)
 
@@ -628,6 +674,12 @@ class InningsFormat(GameFormat):
             game._inningsContinue = False
             game._inningsContinues = 0
 
+    def previewPossessionReceiver(self, game, giver, receiver):
+        # possessionReceiver spends tries, flips the half, writes feed markers and re-runs
+        # both gameplans, so it cannot be asked "what if". No preview: innings prices a
+        # possession-ending play as it stands.
+        return None
+
     def possessionReceiver(self, game, giver, receiver):
         # ⚠️ THE `giver` IS NOT ALWAYS THE BATTING TEAM, AND EVERYTHING BELOW ASSUMED IT WAS.
         # `Game.turnover(offense, defense, ...)` means "this side is handing the ball over",
@@ -682,7 +734,7 @@ class InningsFormat(GameFormat):
                 # (batting team made its top conversion and keeps batting — no try spent).
                 try:
                     _ev = {
-                        'text': f"{giver.abbr} · Try extended!",
+                        'text': f"{giver.abbr}: Try extended!",
                         '_type': 'inning',
                         'quarter': getattr(game, 'currentQuarter', 1),
                         'timeRemaining': '',
@@ -720,7 +772,7 @@ class InningsFormat(GameFormat):
                 _bat = game.homeTeam if game._inningsHalf == 'bottom' else game.awayTeam
                 _lbl = ('Bottom' if game._inningsHalf == 'bottom' else 'Top') + f" {game._inningsNumber}"
                 _ev = {
-                    'text': f"{_lbl} · {_bat.abbr} up",
+                    'text': f"{_lbl}, {_bat.abbr} up",
                     '_type': 'inning',
                     'quarter': game.currentQuarter,
                     'timeRemaining': '',
@@ -864,6 +916,7 @@ class FramesFormat(GameFormat):
     NORMALLY; frames are a time-based OVERLAY, and only the WINNER is decided differently.
     """
     key = 'frames'
+    clockWinProbability = False
     label = 'Frames'
 
     def _frames(self, game) -> int:
@@ -880,6 +933,53 @@ class FramesFormat(GameFormat):
 
     def opensWithKickoff(self) -> bool:
         return False   # each frame's possession is set at the frame boundary
+    def halftimeTimeouts(self):
+        return None    # timeouts reset per FRAME (FRAMES_TIMEOUTS_PER_FRAME), not per half
+
+    def periodEnd(self, game, forDefense: bool = False):
+        """Every frame ending is a period ending (owner, 2026-10-09). With
+        FRAMES_END_WINDOW_SECS of the frame left or less, the deadline is the FRAME buzzer
+        and it is a 'game' ending: a frame lead is worth protecting, a frame deficit must
+        be chased.
+
+        ⚠️ A FRAME OUT OF REACH IS A 'half' ENDING FOR THE SIDE BEHIND IN IT, AND ONLY
+        THAT SIDE. When the trailing side cannot catch up in the time left, the frame is
+        decided and only the total score is still at stake (it breaks a frames tie), so
+        that side plays the frame out the way a standard half ends: score if you can,
+        field goals included, using its timeouts. The side ahead stays a 'game' ending,
+        which is the owner's frame-leader rule (2026-07-22): keep playing, without
+        urgency, and never stop the clock to do it. Never in the final frame, where a
+        decided frame decides the match (or, with the frames level, the total score is
+        already the margin `_frameDecisionDiff` hands every decision). Overtime is past
+        all frames and reads as standard."""
+        if game.currentQuarter >= 5:
+            return super().periodEnd(game, forDefense)
+        secs = game._frameSecsRemaining()
+        if secs is None:
+            return super().periodEnd(game, forDefense)
+        from constants import FRAMES_END_WINDOW_SECS
+        if secs > FRAMES_END_WINDOW_SECS:
+            return (None, secs)
+        isFinal = int(getattr(game, '_frameIndex', 0)) >= self._frames(game) - 1
+        if not isFinal and self._frameSettled(game, secs):
+            h, a = framePoints(game)
+            sideIsHome = (game.offensiveTeam is game.homeTeam) != bool(forDefense)
+            behind = (h < a) if sideIsHome else (a < h)
+            if behind:
+                return ('half', secs)
+        return ('game', secs)
+
+    @staticmethod
+    def _frameSettled(game, secs) -> bool:
+        """The frame's result can no longer change: the side behind in it cannot catch up
+        in the time left. The same reach ladder `_isGarbageTime` uses for the end of Q4."""
+        h, a = framePoints(game)
+        deficit = abs(h - a)
+        if deficit == 0:
+            return False
+        if secs <= 120:
+            return deficit > 2 * game._maxPossession()
+        return deficit > 3 * game._oneScore()
 
     def _elapsed(self, game) -> int:
         # Regulation seconds elapsed (capped at the full game; OT is past all frames).
@@ -891,6 +991,43 @@ class FramesFormat(GameFormat):
 
     def latchFinalMidPlay(self) -> bool:
         return False   # the final frame's winner can shift on the last play's score
+
+    def secsToFrameEnd(self, game):
+        """Seconds until the buzzer of the frame now being played, or None in overtime.
+        Measured from the frame the game is IN (`_frameIndex`, which `awardFrames` advances
+        between plays), not from the elapsed time, so a play that ends exactly on the buzzer
+        reads 0 until the frame is committed rather than a fresh 10:00. Rounded UP: with a
+        frame length that is not a whole number of seconds (7 frames is 514.3s), rounding
+        down would leave the clock short of the boundary with nothing allowed to reach it."""
+        if game.currentQuarter >= 5:
+            return None
+        import math
+        N = self._frames(game)
+        frameLen = self._regSeconds(game) / N if N else 0
+        if not frameLen:
+            return None
+        idx = min(N - 1, int(getattr(game, '_frameIndex', 0)))
+        return max(0, int(math.ceil((idx + 1) * frameLen - self._elapsed(game) - 1e-9)))
+
+    def clampConsumption(self, game, seconds: int) -> int:
+        """⚠️ NO CLOCK TIME CROSSES A FRAME'S BUZZER (fixed 2026-10-19). Frames 1, 2, 4 and
+        5 end in the middle of a quarter, so the quarter clock never stopped a huddle or a
+        play at their buzzer: the pre-snap huddle ran past 0:00, the snap still counted in
+        the old frame (the award waits for a settled between-plays board), and every second
+        of the overrun came out of the NEXT frame. Measured on prod season 11 week 1: 50 of
+        73 frame endings overran, 39s a game, up to 46s; 18 snaps came after the buzzer and
+        three field goals were kicked there (a leader at 0:06 taking a 40s clock-killing
+        huddle). Now a frame ends the way a quarter does: the huddle stops one second short
+        so the snap gets off with time on it (the standard pre-snap guarantee), and a play
+        in progress stops spending clock at the buzzer."""
+        if seconds <= 0:
+            return seconds
+        toEnd = self.secsToFrameEnd(game)
+        if toEnd is None:
+            return seconds
+        if getattr(game, '_inPreSnap', False):
+            toEnd = max(0, toEnd - 1)
+        return min(seconds, toEnd)
 
     def consumeTime(self, game, seconds: int) -> None:
         super().consumeTime(game, seconds)   # normal game-clock drain ONLY.
@@ -935,13 +1072,21 @@ class FramesFormat(GameFormat):
         # mid-game re-plan (frame boundaries don't line up with quarters).
         if awarded and getattr(game, '_frameIndex', 0) < N:
             game._frameBoundaryPending = True
+            self._resetFrameTimeouts(game)
             try:
                 game._maybeReadjustGameplans('frame')
             except Exception:
                 pass
 
+    @staticmethod
+    def _resetFrameTimeouts(game) -> None:
+        from constants import FRAMES_TIMEOUTS_PER_FRAME
+        game.homeTimeoutsRemaining = FRAMES_TIMEOUTS_PER_FRAME
+        game.awayTimeoutsRemaining = FRAMES_TIMEOUTS_PER_FRAME
+
     def onPeriodStart(self, game) -> None:
         if game.currentQuarter == 1:
+            self._resetFrameTimeouts(game)
             game._frameIndex = 0
             game._frameStartHome = 0
             game._frameStartAway = 0
@@ -1017,7 +1162,9 @@ class FramesFormat(GameFormat):
         N = self._frames(game)
         # Time remaining in the current 10-min frame (the mini-game clock).
         frameLen = self._regSeconds(game) / N if N else 0
-        frameRem = max(0, int(round(frameLen - (self._elapsed(game) % frameLen)))) if frameLen else 0
+        frameRem = self.secsToFrameEnd(game)
+        if frameRem is None:   # overtime: past all frames (the UI shows the OT clock)
+            frameRem = int(round(frameLen)) if frameLen else 0
         # Frames + points BOTH tied at the end of regulation -> the match goes to standard,
         # points-decided OVERTIME (checkEarlyEnd defers to OT; winnerSide breaks the still-
         # level frames on points), NOT a 7th frame. Flag it so the UI shows the OT clock
@@ -1067,6 +1214,7 @@ class BustFormat(GameFormat):
     change. The decision tree inverts: near X, don't kick a busting FG or chase a busting
     TD — dink the exact remainder with a FG / hoop."""
     key = 'bust'
+    clockWinProbability = False
     label = 'Darts'
 
     def bundledRules(self) -> dict:

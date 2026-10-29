@@ -126,7 +126,8 @@ class CardCalcContext:
     chanceBonus: float = 0.0  # Sum of Providence + Catalyst + innate synergy + Fortunate modifier
     chanceCardCount: int = 0  # Number of chance cards in hand (for synergy effects)
     hasAdvantage: bool = False  # Advantage card present
-    advantageRolls: int = 2     # Advantage rolls N times (tier+1), keeps the best
+    advantageRolls: int = 2     # Advantage rolls N times (rollCount + tier - 1), keeps the best
+    catalystJackpotBoost: float = 0.0  # Catalyst: share added to every chance jackpot that hits
     kickerSeasonFgMisses: int = 0  # Season-long kicker FG misses (for Good Neighbor)
 
     # Streak card infrastructure
@@ -200,6 +201,10 @@ class CardCalcContext:
     # _secondPassEqIds.
     _secondPassBreakdowns: Optional[List] = None
     _secondPassEqIds: Optional[List[int]] = None
+    # effectName -> bool for the stat amplifiers (doubler / surveyor / sharpshooter):
+    # did the pre-pass actually scale a roster stat this week? Read by Group Project,
+    # which credits an amplifier only when it amplified something.
+    _statAmpFired: Dict[str, bool] = field(default_factory=dict)
 
 
 @dataclass
@@ -273,6 +278,10 @@ class CardBreakdown:
     gateThreshold: float = 0.0  # the position FP threshold this card's bar needs
     gateInverse: bool = False   # inverse gate — the effect is active WHILE under the threshold
     gateAllPro: bool = False    # All-Pro card: its bar is lowered 30% (CARD_GATE_ALLPRO_MULT)
+    # The raw gate ratio behind gateActive: 1.0 / 0.0 live, the player's CLEAR PROBABILITY
+    # in an expected projection. Internal (not in the stored breakdown): the amplifiers
+    # scale their projected boost by it. See _ampGateWeight.
+    gateRatio: Optional[float] = None
 
     # ── Glitch (docs/GLITCH_CARDS.md) ──
     # `glitched` marks the card; the rest describe THIS week's roll. `glitchOutcome` is the
@@ -449,10 +458,10 @@ _SECOND_PASS_EFFECTS = frozenset({
     "high_roller",
     "fortitude",
     "charmed",  # FP per chance card trigger this week
-    # Full House (Diamond): fires only if EVERY first-pass card cleared its power
-    # bar this week, so it must run after every first-pass gate is resolved. It
-    # reads the snapshot taken right after the first pass (ctx._firstPassGatedCount
-    # / _firstPassGatedOn), not per-card breakdowns.
+    # Full House (Diamond): fires only if EVERY gated card in the lineup cleared its
+    # power bar this week. It reads the snapshot taken right after the first pass
+    # (ctx._fullHouseGatedCount / _fullHouseGatedOn / _fullHouseGateProduct), which
+    # covers first- and second-pass cards alike.
     "full_roster",
 })
 
@@ -460,6 +469,13 @@ _SECOND_PASS_EFFECTS = frozenset({
 _TRADEOFF_EFFECTS = frozenset({
     "double_down", "last_resort",
 })
+
+# The accuracy stats Sharpshooter multiplies for every other card.
+SHARPSHOOTER_STATS = (
+    ("passing_stats", ("comp", "goodThrows")),
+    ("receiving_stats", ("contestedCatches",)),
+    ("kicking_stats", ("fgs", "fgYards")),
+)
 
 # Pure marker / structural cards: they produce no FP of their own — they only
 # amplify or modify OTHER cards. They must never accrue a position-conditional
@@ -480,12 +496,13 @@ def _wouldSecondPassTrigger(eq, firstPassBreakdowns: List, ctx) -> bool:
     ec = template.effect_config or {}
     effectName = ec.get("effectName", "")
     primary = ec.get("primary", {}) or {}
-    fpTriggered = sum(1 for b in firstPassBreakdowns
-                      if b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0)
+    from managers.cardEffects import cardProducedOutput
+    fpTriggered = sum(1 for b in firstPassBreakdowns if cardProducedOutput(b))
     if effectName == "chain_reaction":
         return fpTriggered > 0
     if effectName == "bonus_round":
-        return fpTriggered >= 4
+        from managers.cardEffects import _BONUS_ROUND_THRESHOLD
+        return _firstPassTriggerCount(firstPassBreakdowns, firstPassBreakdowns, ctx) >= _BONUS_ROUND_THRESHOLD
     if effectName == "last_resort":
         # Modern config (baseFP) always pays out → triggered.
         # Legacy config (rewardValue only) fires only when nothing else
@@ -498,7 +515,17 @@ def _wouldSecondPassTrigger(eq, firstPassBreakdowns: List, ctx) -> bool:
     if effectName == "copycat":
         return any(b.totalFP > 0 for b in firstPassBreakdowns)
     if effectName == "double_down":
-        return any(b.totalFP > 0 and b.effectName != "double_down" for b in firstPassBreakdowns)
+        # Triggered = it is live and has a card to multiply, by the rule
+        # _applyTradeoffEffects uses (see _lemonsCounts). Its breakdown does not exist
+        # yet here, so Grounded and its own power bar are read directly.
+        if getattr(ctx, "activeModifier", "") == "grounded":
+            return False
+        gate = ec.get("gate")
+        if gate:
+            from managers.cardEffects import gateRatio
+            if gateRatio(gate, ctx, template.player_id) <= 0.5:
+                return False
+        return _lemonsTarget(firstPassBreakdowns) is not None
     if effectName == "high_roller":
         return any(b.chanceTriggered for b in firstPassBreakdowns)
     if effectName == "charmed":
@@ -577,13 +604,38 @@ def computeEminenceData(session, season: int, currentWeek: int) -> tuple:
 
 class _AdvantageRNG:
     """Wraps an RNG so .random() returns the best of N rolls (lower = better for
-    chance cards). N = Advantage's roll count, which scales with its tier."""
-    def __init__(self, rng: _random.Random, rolls: int = 2):
+    chance cards). N = Advantage's roll count, which scales with its tier.
+
+    Every call's rolls are recorded (sorted) in `record` so the calculator can tell
+    afterwards whether a SECOND roll also hit, which pays the jackpot twice."""
+    def __init__(self, rng: _random.Random, rolls: int = 2, record=None):
         self._rng = rng
         self._rolls = max(2, int(rolls))
+        self._record = record
 
     def random(self) -> float:
-        return min(self._rng.random() for _ in range(self._rolls))
+        rolls = sorted(self._rng.random() for _ in range(self._rolls))
+        if self._record is not None:
+            self._record.append(rolls)
+        return rolls[0]
+
+
+def catalystJackpotBoost(primary: dict, playerFP: float) -> float:
+    """Catalyst's share added to every chance jackpot that hits: `perFpPct` per FP its
+    player scores over `baselineSolo`, capped at `maxBoost`. `primary` is tier-scaled."""
+    baseline = primary.get("baselineSolo", 12)
+    perFp = primary.get("perFpPct", 0.0)
+    cap = primary.get("maxBoost", 0.0)
+    return max(0.0, min(cap, (float(playerFP or 0) - baseline) * perFp))
+
+
+def advantageDoubleChance(p: float, rolls: int) -> float:
+    """P(at least two of `rolls` independent rolls hit at odds p): Advantage's
+    double-jackpot chance, for the expected projection."""
+    p = max(0.0, min(1.0, p))
+    miss = (1 - p) ** rolls
+    one = rolls * p * (1 - p) ** (rolls - 1)
+    return max(0.0, 1.0 - miss - one)
 
 
 class _ProjectionRNG:
@@ -627,13 +679,21 @@ def _chanceRoll(ctx: CardCalcContext, userCardId: int, seedExtra: str = "") -> _
     take the triggered path — the caller scales by the threshold to
     produce expected value.
     """
+    # A forced miss is honored LIVE too: Advantage's double jackpot is the hit minus
+    # what the card pays on a miss, and that is asked of the same compute.
+    if getattr(ctx, 'projectionForceMiss', False):
+        return _ProjectionMissRNG()
     if getattr(ctx, 'isProjection', False):
-        return _ProjectionMissRNG() if getattr(ctx, 'projectionForceMiss', False) else _ProjectionRNG()
+        return _ProjectionRNG()
     seedStr = f"{ctx.userId}-{ctx.season}-{ctx.weekNumber}-{userCardId}-{seedExtra}"
     seedHash = int(hashlib.sha256(seedStr.encode()).hexdigest(), 16) % (2**32)
     rng = _random.Random(seedHash)
     if getattr(ctx, 'hasAdvantage', False):
-        return _AdvantageRNG(rng, getattr(ctx, 'advantageRolls', 2))
+        rolls = getattr(ctx, '_advantageRolls', None)
+        if rolls is None:
+            rolls = ctx._advantageRolls = {}
+        return _AdvantageRNG(rng, getattr(ctx, 'advantageRolls', 2),
+                             record=rolls.setdefault(userCardId, []))
     return rng
 
 
@@ -682,8 +742,9 @@ def _rescaleEquationValue(equation, tierMult):
 def _computeMissedOutcome(effectConfig, ctx, cardPlayerId, eqId, firstPassBreakdowns):
     """What this chance effect pays when the roll MISSES — its guaranteed floor.
 
-    Runs the same compute a second time with the RNG forced to miss. Cheap (projection
-    only, chance cards only) and side-effect free: no chance compute mutates the context.
+    Runs the same compute a second time with the RNG forced to miss. Cheap (projection,
+    and Advantage's double jackpot live; chance cards only) and side-effect free: no
+    chance compute mutates the context.
     Returns None if anything goes wrong, which puts the floor at zero — the old
     behavior, so a bad answer here can never inflate a projection.
     """
@@ -789,10 +850,47 @@ def _computeCardPass(
         floorFP = missed.fpBonus if missed else 0.0
         floorFloobits = missed.floobits if missed else 0
         floorMult = missed.multBonus if (missed and missed.multBonus > 1) else 1.0
-        primary.fpBonus = floorFP + (primary.fpBonus - floorFP) * threshold
-        primary.floobits = int(round(floorFloobits + (primary.floobits - floorFloobits) * threshold))
+        # Advantage: N rolls keep the best (hit at 1-(1-p)^N), and a second hit pays the
+        # jackpot again. The projection used to price chance cards at the single-roll
+        # odds whatever Advantage was equipped.
+        jackpotWeight = threshold
+        if getattr(ctx, 'hasAdvantage', False):
+            n = getattr(ctx, 'advantageRolls', 2)
+            jackpotWeight = (1 - (1 - threshold) ** n) + advantageDoubleChance(threshold, n)
+        jackpotWeight *= 1.0 + getattr(ctx, 'catalystJackpotBoost', 0.0)
+        primary.fpBonus = floorFP + (primary.fpBonus - floorFP) * jackpotWeight
+        primary.floobits = int(round(floorFloobits + (primary.floobits - floorFloobits) * jackpotWeight))
         if primary.multBonus > 1:
-            primary.multBonus = floorMult + (primary.multBonus - floorMult) * threshold
+            primary.multBonus = floorMult + (primary.multBonus - floorMult) * jackpotWeight
+    elif (not getattr(ctx, 'isProjection', False)
+            and primary.chanceTriggered and primary.chanceThreshold > 0
+            and not getattr(primary, 'chanceMetaGrowth', False)):
+        # A chance card that HIT, live. Two amplifiers act on its jackpot (what the hit
+        # pays over the miss), both owner 2026-10-07:
+        #   ⚠️ ADVANTAGE: when a second roll ALSO beat the odds, the jackpot pays again.
+        #      It used to only raise the hit rate, and built around chance cards it
+        #      measured 14 FP a week against ~60 for the best synergy cards.
+        #   ⚠️ CATALYST: the jackpot grows by ctx.catalystJackpotBoost.
+        calls = (getattr(ctx, '_advantageRolls', None) or {}).get(eq.id) or []
+        doubled = bool(getattr(ctx, 'hasAdvantage', False) and calls and len(calls[-1]) > 1
+                       and calls[-1][1] < primary.chanceThreshold)
+        boost = getattr(ctx, 'catalystJackpotBoost', 0.0)
+        if doubled or boost > 0:
+            missed = _computeMissedOutcome(effectConfig, ctx, cardPlayerId, eq.id,
+                                           firstPassBreakdowns)
+            if missed is not None:
+                k = (2.0 if doubled else 1.0) * (1.0 + boost) - 1.0
+                primary.fpBonus = round(primary.fpBonus + k * max(0.0, primary.fpBonus - missed.fpBonus), 2)
+                primary.floobits = int(round(primary.floobits + k * max(0, primary.floobits - missed.floobits)))
+                if primary.multBonus > 1:
+                    floorMult = missed.multBonus if missed.multBonus > 1 else 1.0
+                    primary.multBonus = round(primary.multBonus + k * max(0.0, primary.multBonus - floorMult), 3)
+                notes = []
+                if doubled:
+                    notes.append("Advantage: two rolls hit, jackpot doubled")
+                if boost > 0:
+                    notes.append(f"Catalyst: jackpot +{boost:.0%}")
+                primary.equation = f"{primary.equation}. " + ". ".join(notes)
 
     # 1b. Card upgrade tier. Self-reporting cards scale their own output by
     # CARD_TIER_MULT; structural cards (amplifiers / meta — no own output) get a
@@ -910,14 +1008,19 @@ def _computeCardPass(
     # FP power-bar gate outcome for this card — computeEffect (above) stashed the
     # on/off ratio on ctx._gateRatios[eq.id] for gated cards.
     _gate = effectConfig.get("gate") or {}
-    _gateThreshold = _gate.get("threshold", 0) or 0
+    # The bar IN FORCE (live format applied) — the breakdown, the lineup snapshot and
+    # Captain's overshoot all read this, and it must match what gateRatio judged against.
+    from managers.cardEffects import effectiveGateThreshold
+    _gateThreshold = effectiveGateThreshold(_gate.get("threshold", 0) or 0)
     _gateInverse = bool(_gate.get("inverse"))
     _gateAllPro = bool(_gate.get("allPro"))
     _gateActive = None
+    _gateRatioValue = None
     if _gateThreshold:
         _ratio = (getattr(ctx, "_gateRatios", None) or {}).get(eq.id)
         if _ratio is not None:
             _gateActive = _ratio >= 1.0
+            _gateRatioValue = float(_ratio)
 
     return CardBreakdown(
         slotNumber=eq.slot_number,
@@ -955,6 +1058,7 @@ def _computeCardPass(
         streakActive=ctx.liveStreakConditionsMet.get(eq.id) if category == "streak" and not (effectConfig.get("streakConfig") or {}).get("noReset") else None,
         streakCount=ctx.streakCounts.get(eq.id, 0) if category == "streak" and not (effectConfig.get("streakConfig") or {}).get("noReset") else 0,
         gateActive=_gateActive,
+        gateRatio=_gateRatioValue,
         gateThreshold=_gateThreshold,
         gateInverse=_gateInverse,
         gateAllPro=_gateAllPro,
@@ -996,6 +1100,10 @@ def calculateWeekCardBonuses(
         ctx.equippedCardEffectNames.append(ec.get("effectName", ""))
 
     # Pre-scan for chance card synergy, Providence amplifier, Advantage, and Catalyst
+    ctx.hasAdvantage = False
+    ctx.advantageRolls = 2
+    ctx.catalystJackpotBoost = 0.0
+    ctx._advantageRolls = {}
     chanceCardCount = 0
     for eq in equippedCards:
         ec = eq.user_card.card_template.effect_config or {}
@@ -1012,9 +1120,11 @@ def calculateWeekCardBonuses(
             chanceCardCount += 1
         if effectName == "advantage":
             ctx.hasAdvantage = True
-            # Roll count scales with Advantage's tier: tier I = 2, IV = 5.
+            # Roll count: the card's own rollCount (3 since 2026-10-07; older cards 2) plus
+            # one per tier above I. This read `tier + 1` and ignored rollCount entirely.
             _at = getattr(eq.user_card, "tier", 1) or 1
-            ctx.advantageRolls = max(ctx.advantageRolls, _at + 1)
+            _base = int((ec.get("primary") or {}).get("rollCount", 2) or 2)
+            ctx.advantageRolls = max(ctx.advantageRolls, _base + _at - 1)
         if effectName == "catalyst":
             primary = ec.get("primary", {})
             from managers.cardEffects import tierScaledStrength
@@ -1025,19 +1135,16 @@ def calculateWeekCardBonuses(
             # This ran on ctx.weekRawFP (a whole roster, ~120 FP) against a baseline of
             # 25 sized for ONE player, so it sat near its cap every week. Falls back to
             # the roster-era keys so a card minted before the rebase still behaves.
-            fpPer1Pct = _scaled.get("fpPer1PctSolo",
-                                    primary.get("fpPer1PctSolo",
-                                                primary.get("fpPer1Pct", 5)))
-            baseline = primary.get("baselineSolo", primary.get("baseline", 12))
-            maxBoost = _scaled.get("maxBoost", primary.get("maxBoost", 0.10))
+            # ⚠️ CATALYST ENLARGES JACKPOTS, IT NO LONGER RAISES ODDS (owner, 2026-10-07).
+            # Raising odds duplicated Advantage and Providence, and built around chance
+            # cards it measured 22 FP a week. Now Advantage makes hits more likely,
+            # Catalyst makes them bigger, and High Roller pays per hit.
             _cardPid = getattr(eq.user_card.card_template, "player_id", None)
             playerFP = float(((ctx.weekPlayerStats or {}).get(_cardPid) or {})
                              .get("fantasyPoints", 0) or 0)
-            if playerFP > baseline:
-                boost = min(maxBoost, (playerFP - baseline) / fpPer1Pct / 100)
-            else:
-                boost = 0.0
-            ctx.chanceBonus += boost
+            # tierScaledStrength returns only the keys a tier changes ({} at tier I).
+            ctx.catalystJackpotBoost = max(ctx.catalystJackpotBoost,
+                                           catalystJackpotBoost({**primary, **_scaled}, playerFP))
     ctx.chanceCardCount = chanceCardCount
     # Innate chance synergy: each chance card boosts all others by +0.04
     if chanceCardCount > 1:
@@ -1046,7 +1153,7 @@ def calculateWeekCardBonuses(
     # Pre-scan for streak card synergy (season streaks only — weekly accumulators excluded)
     # A streak is "active" only if its condition is being met THIS week,
     # not merely because streak_count > 0 from a prior week.
-    from managers.cardEffects import STREAK_CONFIGS, checkStreakCondition
+    from managers.cardEffects import STREAK_CONFIGS, checkStreakCondition, cardBarThreshold
     streakCardCount = 0
     activeStreakCount = 0
     for eq in equippedCards:
@@ -1066,7 +1173,8 @@ def calculateWeekCardBonuses(
                 continue
             streakCardCount += 1
             cardPlayerId = eq.user_card.card_template.player_id
-            if checkStreakCondition(effectName, ctx, cardPlayerId):
+            if checkStreakCondition(effectName, ctx, cardPlayerId,
+                                    barThreshold=cardBarThreshold(ec)):
                 activeStreakCount += 1
     ctx.streakCardCount = streakCardCount
     ctx.activeStreakCount = activeStreakCount
@@ -1125,11 +1233,31 @@ def calculateWeekCardBonuses(
             return False
         tmpl = eq.user_card.card_template
         ec = tmpl.effect_config or {}
-        thr = (ec.get("gate") or {}).get("threshold", CARD_GATE_FP_THRESHOLDS.get(tmpl.position, 0))
+        from managers.cardEffects import effectiveGateThreshold
+        # The bar in force, like every other card's: an Innings week raises it for all.
+        thr = effectiveGateThreshold(
+            (ec.get("gate") or {}).get("threshold", CARD_GATE_FP_THRESHOLDS.get(tmpl.position, 0)))
         fp = ((ctx.weekPlayerStats or {}).get(tmpl.player_id, {}) or {}).get("fantasyPoints", 0) or 0
         return fp >= thr
 
+    # Did an active stat amplifier have anything of the roster's to scale? Group Project
+    # credits it as a trigger only then (see _amplifierDidWork). Reset per calculation:
+    # the context is reused across re-derivations.
+    ctx._statAmpFired = {}
+
+    def _rosterHas(catKey, fields):
+        for pid in (ctx.rosterPlayerIds or ()):
+            stats = ((ctx.weekPlayerStats or {}).get(pid, {}) or {}).get(catKey)
+            if isinstance(stats, dict) and any((stats.get(f) or 0) > 0 for f in fields):
+                return True
+        return False
+
     if "surveyor" in equippedNames and _amplifierActive("surveyor"):
+        ctx._statAmpFired["surveyor"] = any(
+            _rosterHas(k, f) for k, f in (("passing_stats", ("passYards",)),
+                                          ("rushing_stats", ("runYards",)),
+                                          ("receiving_stats", ("rcvYards", "yac")),
+                                          ("kicking_stats", ("fgYards",))))
         yardMult = _ampFactor("surveyor", 1.5, "yardMult")
         for ps in (ctx.weekPlayerStats or {}).values():
             for catKey, fields in [
@@ -1145,15 +1273,23 @@ def calculateWeekCardBonuses(
                     if f in stats and isinstance(stats[f], (int, float)):
                         stats[f] = int(round(stats[f] * yardMult))
 
+    # ⚠️ SHARPSHOOTER IS A PRECISION AMPLIFIER (owner, 2026-10-07). It used to double field
+    # goals only, and only kicker cards read field goals, so a lineup with one kicker slot
+    # held at most ONE card it could act on; built around, it measured 24 FP a week against
+    # ~60 for the best synergy cards. Now every accuracy stat counts: completions and
+    # well-placed throws (QB), contested catches (WR/TE), and field goals (K).
     if "sharpshooter" in equippedNames and _amplifierActive("sharpshooter"):
+        ctx._statAmpFired["sharpshooter"] = any(
+            _rosterHas(k, f) for k, f in SHARPSHOOTER_STATS)
         fgMult = _ampFactor("sharpshooter", 2.0, "fgMult")
         for ps in (ctx.weekPlayerStats or {}).values():
-            kStats = ps.get("kicking_stats")
-            if not isinstance(kStats, dict):
-                continue
-            for f in ("fgs", "fgYards"):
-                if f in kStats and isinstance(kStats[f], (int, float)):
-                    kStats[f] = int(round(kStats[f] * fgMult))
+            for catKey, fields in SHARPSHOOTER_STATS:
+                stats = ps.get(catKey)
+                if not isinstance(stats, dict):
+                    continue
+                for f in fields:
+                    if f in stats and isinstance(stats[f], (int, float)):
+                        stats[f] = int(round(stats[f] * fgMult))
 
     # Pre-pass: Alchemy converts roster K FGs into TDs for other cards' tallies
     # (Cornucopia, Touchdown Piñata, etc.). Must run before any card computes, or cards in
@@ -1185,6 +1321,7 @@ def calculateWeekCardBonuses(
             ctx.rosterTotalTds += fgsMade
 
     if "doubler" in equippedNames and _amplifierActive("doubler"):
+        ctx._statAmpFired["doubler"] = (ctx.rosterTotalTds or 0) > 0
         tdMult = _ampFactor("doubler", 2.0, "tdMult")
         ctx.rosterTotalTds = int(round((ctx.rosterTotalTds or 0) * tdMult))
         for ps in (ctx.weekPlayerStats or {}).values():
@@ -1207,23 +1344,38 @@ def calculateWeekCardBonuses(
         breakdown = _computeCardPass(eq, ctx)
         firstPassBreakdowns.append(breakdown)
 
-    # Snapshot first-pass gate outcomes for Full House (full_roster). Its gate is
-    # applied per-card inside computeEffect, which stashes each first-pass card's
-    # ratio (1.0 on / 0.0 off) into ctx._gateRatios. Freeze the tally here, before
-    # any second-pass card computes and adds its own ratio, so Full House reads a
-    # clean, order-independent count of the first-pass value cards only. Cards with
-    # no gate (the no-effect floor cards) aren't in _gateRatios and so don't count.
-    _fpGate = getattr(ctx, "_gateRatios", None) or {}
-    ctx._firstPassGatedCount = len(_fpGate)
-    ctx._firstPassGatedOn = sum(1 for r in _fpGate.values() if r >= 1.0)
-    # Product of the first-pass gate ratios — Full House scales its reward by it. Live
-    # ratios are 1.0/0.0 so this is 1.0 iff every first-pass card cleared (else 0.0), an
-    # exact fire/no-fire. In the expected projection the ratios are fractional clear
-    # probabilities, so the product is the JOINT chance all of them clear (its true EV).
+    # Snapshot the power-bar outcome of EVERY gated card in the lineup for Full House
+    # (full_roster), first pass and second pass alike (owner, 2026-10-12: "full house needs
+    # to just check the power bar for all cards, it shouldnt matter if they are first or
+    # second pass"). It used to read ctx._gateRatios here, which holds FIRST-PASS cards
+    # only, so a lineup with Lemons and Group Project beside Full House counted 3 cards
+    # against a floor of 4 and could never fire however everyone played.
+    #
+    # A card's bar is a pure function of its depicted player's week (gateRatio), so the
+    # second-pass cards' bars can be read now, before any of them computes. Full House
+    # cards themselves are left out: each one's own bar is applied centrally afterward,
+    # and counting it here would square its clear probability in a projection. Cards with
+    # no bar (floor prints, chance cards, floobit cards, the ungated set) don't count.
+    from managers.cardEffects import gateRatio as _gateRatioFn
+    _fhRatios = []
+    for _eq in equippedCards:
+        _ec = _eq.user_card.card_template.effect_config or {}
+        if _ec.get("effectName") == "full_roster" or not _ec.get("gate"):
+            continue
+        _r = (getattr(ctx, "_gateRatios", None) or {}).get(_eq.id)
+        if _r is None:
+            _r = _gateRatioFn(_ec["gate"], ctx, _eq.user_card.card_template.player_id)
+        _fhRatios.append(_r)
+    ctx._fullHouseGatedCount = len(_fhRatios)
+    ctx._fullHouseGatedOn = sum(1 for r in _fhRatios if r >= 1.0)
+    # Product of the gate ratios — Full House scales its reward by it. Live ratios are
+    # 1.0/0.0 so this is 1.0 iff every card cleared (else 0.0), an exact fire/no-fire. In
+    # the expected projection the ratios are fractional clear probabilities, so the
+    # product is the JOINT chance all of them clear (its true EV).
     _prod = 1.0
-    for _r in _fpGate.values():
+    for _r in _fhRatios:
         _prod *= _r
-    ctx._firstPassGateProduct = _prod
+    ctx._fullHouseGateProduct = _prod
 
     # Pre-trigger pass: for each second-pass card, determine whether it would
     # produce non-zero output given only first-pass results. Stash on ctx so
@@ -1248,9 +1400,19 @@ def calculateWeekCardBonuses(
     # Lemons / fortitude don't depend on cross-second-pass info.
     if secondPassCards:
         actualTriggers = {
-            eq.id: (b.totalFP > 0 or b.floobitsEarned > 0 or b.primaryMult > 0)
+            eq.id: _producedOutput(b)
             for eq, b in zip(secondPassCards, secondPassBreakdowns)
         }
+        # ⚠️ Lemons' own output is only a MARKER (its multiplier, zeroed after the fact by
+        # _applyTradeoffEffects), so reading it as a trigger credited Lemons whether or not
+        # it had anything to multiply. It triggered iff it has a target — by the rule it
+        # applies — and Group Project is excluded as a target so the two cannot justify
+        # each other. See _amplifierDidWork.
+        _lemonsPool = firstPassBreakdowns + [b for b in secondPassBreakdowns
+                                             if b.effectName != "bonus_round"]
+        for eq, b in zip(secondPassCards, secondPassBreakdowns):
+            if b.effectName == "double_down":
+                actualTriggers[eq.id] = _lemonsCounts(b, _lemonsPool)
         savedPreTriggers = ctx._secondPassPreTriggers
         ctx._secondPassPreTriggers = actualTriggers
         ctx._secondPassBreakdowns = secondPassBreakdowns
@@ -1426,6 +1588,188 @@ def _applyGlitchSurges(breakdowns: List[CardBreakdown], equippedCards, ctx) -> N
             b.primaryMult = round(b.primaryMult + extraMult, 3)
 
 
+# ── What each amplifier would touch ──────────────────────────────────────────
+# ⚠️ ONE DEFINITION PER AMPLIFIER, READ BY TWO CALLERS: the boost that applies it, and
+# Group Project's trigger count. An amplifier produces nothing of its own, so the only
+# honest meaning of "it triggered" is "it amplified something" — and the amplifiers run
+# AFTER Group Project counts, so the count has to ask the same question in advance. Two
+# copies of the rule would let the count credit a boost that never happened.
+
+def _lemonsTarget(breakdowns) -> Optional[CardBreakdown]:
+    """The card Lemons multiplies: the lowest-earning flat-FP card, by its own effect
+    output (primaryFP) — never a tradeoff card, never an FPx or Floobit card."""
+    cands = [b for b in breakdowns
+             if b.effectName not in _TRADEOFF_EFFECTS and b.primaryFP > 0 and b.outputType == "fp"]
+    return min(cands, key=lambda b: b.primaryFP) if cands else None
+
+
+def _lemonsLive(ddBreakdown) -> bool:
+    """Whether Lemons' own multiplier is in force: its player cleared the power bar (a
+    miss leaves exactly 1.0) and the week is not Grounded (which zeroes it). In an
+    expected projection the bar is a probability, so this is true whenever there is any
+    chance, and the multiplier itself carries the expected value."""
+    return (ddBreakdown.primaryMult or 0) > 1.0
+
+
+def _lemonsCounts(ddBreakdown, others) -> bool:
+    """Whether Lemons counts as having triggered, for Group Project and Chain Reaction:
+    it is live AND has a card to multiply. Like Captain and Conductor, a projected Lemons
+    counts only when its player is more likely than not to clear the bar."""
+    return (_lemonsLive(ddBreakdown) and _ampGateWeight(ddBreakdown) > 0.5
+            and _lemonsTarget(others) is not None)
+
+
+def _conductorTargets(breakdowns) -> List[CardBreakdown]:
+    """Every other flat-FP card with effect output — what Conductor lifts."""
+    return [b for b in breakdowns
+            if b.effectName != "conductor" and b.outputType == "fp" and b.primaryFP > 0]
+
+
+def _captainTargets(breakdowns, ctx) -> List[tuple]:
+    """(breakdown, overshoot) for every other card with output whose player scored OVER
+    its power bar — what Captain lifts."""
+    stats = getattr(ctx, "weekPlayerStats", None) or {}
+    out = []
+    for b in breakdowns:
+        # Lemons' multiplier is a MARKER, cleared before Captain boosts anything, so it is
+        # never a target. Reading it as an FPx card made Group Project credit Captain for
+        # a boost that never happens.
+        if b.effectName in ("captain", "double_down"):
+            continue
+        hasOutput = ((b.outputType == "fp" and b.primaryFP > 0)
+                     or (b.outputType == "floobits" and b.floobitsEarned > 0)
+                     or (b.outputType == "mult" and b.primaryMult > 1.0))
+        if not hasOutput:
+            continue
+        playerFP = (stats.get(b.playerId, {}) or {}).get("fantasyPoints", 0) or 0
+        overshoot = max(0.0, playerFP - (b.gateThreshold or 0))
+        if overshoot > 0:
+            out.append((b, overshoot))
+    return out
+
+
+def _ampGateWeight(ampBreakdown) -> float:
+    """How much of an amplifier's boost applies, from its OWN power bar.
+
+    ⚠️ LIVE this is exactly 1 or 0, so nothing changes there. In an EXPECTED PROJECTION
+    the gate ratio is the player's PROBABILITY of clearing the bar, and `gateActive`
+    (ratio >= 1.0) read that as "didn't clear" for any p < 1 — so Captain and Conductor
+    projected no boost at all, and a hand built around them projected below what it
+    scores. Every other gated card projects at output x p; the amplifiers now project
+    at boost x p, the same expected value. Ungated (no ratio recorded) = full weight."""
+    ratio = getattr(ampBreakdown, "gateRatio", None)
+    if ratio is None:
+        return 0.0 if ampBreakdown.gateActive is False else 1.0
+    return max(0.0, min(1.0, ratio))
+
+
+# Cards that produce nothing of their own and only amplify others.
+_AMPLIFIER_EFFECTS = frozenset({
+    "captain", "conductor", "double_down", "doubler", "surveyor", "sharpshooter",
+    "advantage",
+})
+
+
+def _amplifierDidWork(ampBreakdown, others, ctx) -> bool:
+    """Whether an amplifier amplified something this week, by the same rule it applies.
+    `others` must exclude the card asking (Group Project), or it would count itself."""
+    name = ampBreakdown.effectName
+    if name == "double_down":
+        return _lemonsCounts(ampBreakdown, others)
+    # A trigger count is all-or-nothing, so a projected amplifier counts when it is MORE
+    # likely than not to clear its bar — strictly, because a player with no weekly history
+    # projects at exactly 0.5 ("unknown"), which is not a reason to count it. Live the
+    # weight is exactly 1 or 0.
+    if name == "conductor":
+        return _ampGateWeight(ampBreakdown) > 0.5 and bool(_conductorTargets(others))
+    if name == "captain":
+        return _ampGateWeight(ampBreakdown) > 0.5 and bool(_captainTargets(others, ctx))
+    if name == "advantage":
+        # Every chance card rolls with it (best of N, set in the pre-scan with no bar
+        # check), so it has boosted something whenever a chance card hit.
+        return any(b.chanceTriggered for b in others)
+    if name in ("doubler", "surveyor", "sharpshooter"):
+        # Stat amplifiers scale the roster's stats in the pre-pass, before any card
+        # computes; the pre-pass records whether it actually scaled something.
+        return bool((getattr(ctx, "_statAmpFired", None) or {}).get(name))
+    return False
+
+
+def _producedOutput(b) -> bool:
+    from managers.cardEffects import cardProducedOutput
+    return cardProducedOutput(b)
+
+
+def _firstPassTriggerCount(firstPassBreakdowns, others, ctx) -> int:
+    count = 0
+    for b in firstPassBreakdowns or []:
+        if b.effectName in _AMPLIFIER_EFFECTS:
+            count += _amplifierDidWork(b, others, ctx)
+        else:
+            count += _producedOutput(b)
+    return count
+
+
+def groupProjectTriggerCount(ctx, firstPassBreakdowns, eqId) -> int:
+    """How many of Group Project's OTHER cards triggered: produced output, or (for an
+    amplifier) amplified something. Second-pass cards come from the pre-trigger map,
+    which the calculator fills with this same amplifier rule for Lemons."""
+    first = list(firstPassBreakdowns or [])
+    spBds = getattr(ctx, "_secondPassBreakdowns", None) or []
+    spIds = getattr(ctx, "_secondPassEqIds", None) or []
+    # Group Project is never a target when judging whether an amplifier worked: a boost
+    # that only lands on Group Project would let the two cards justify each other.
+    others = first + [b for i, b in zip(spIds, spBds) if i != eqId and b.effectName != "bonus_round"]
+    count = _firstPassTriggerCount(first, others, ctx)
+    preTriggers = getattr(ctx, "_secondPassPreTriggers", None) or {}
+    count += sum(1 for otherId, t in preTriggers.items() if otherId != eqId and t)
+    return count
+
+
+def groupProjectFireProbability(ctx, firstPassBreakdowns, eqId, threshold) -> float:
+    """EXPECTED PROJECTION ONLY: the probability that `threshold`+ of Group Project's
+    other cards trigger, from each card's own chance.
+
+    ⚠️ A COUNT OF EV-SCALED OUTPUTS IS NOT A PROBABILITY. In an expected projection a
+    gated card outputs value x p, which is above zero whenever p is, so the plain count
+    read every gated card as triggered and projected Group Project as firing outright.
+    Measured on real season-7 hands with real history: 34 of 40 projected fires against 20
+    live, over-projecting those hands by up to +350 FP. The count is all-or-nothing, so the
+    honest expected value is reward x P(count >= threshold) — computed exactly (a
+    Poisson-binomial over each card's trigger chance), never by thresholding the mean.
+
+    Per card: a gated card triggers with its clear probability when it would pay at all;
+    an ungated one with certainty if it paid; Captain/Conductor with their own clear
+    probability when they have a target; the other amplifiers and the second-pass cards
+    are already resolved to yes/no."""
+    first = list(firstPassBreakdowns or [])
+    spBds = getattr(ctx, "_secondPassBreakdowns", None) or []
+    spIds = getattr(ctx, "_secondPassEqIds", None) or []
+    others = first + [b for i, b in zip(spIds, spBds) if i != eqId and b.effectName != "bonus_round"]
+    probs = []
+    for b in first:
+        if b.effectName in ("captain", "conductor"):
+            hasTarget = bool(_captainTargets(others, ctx) if b.effectName == "captain"
+                             else _conductorTargets(others))
+            probs.append(_ampGateWeight(b) if hasTarget else 0.0)
+        elif b.effectName in _AMPLIFIER_EFFECTS:
+            probs.append(1.0 if _amplifierDidWork(b, others, ctx) else 0.0)
+        elif not _producedOutput(b):
+            probs.append(0.0)
+        else:
+            probs.append(1.0 if b.gateRatio is None else max(0.0, min(1.0, b.gateRatio)))
+    preTriggers = getattr(ctx, "_secondPassPreTriggers", None) or {}
+    probs += [1.0 if t else 0.0 for otherId, t in preTriggers.items() if otherId != eqId]
+    dist = [1.0]                      # dist[k] = P(exactly k triggered so far)
+    for p in probs:
+        nxt = [0.0] * (len(dist) + 1)
+        for k, q in enumerate(dist):
+            nxt[k] += q * (1 - p)
+            nxt[k + 1] += q * p
+        dist = nxt
+    return sum(dist[threshold:]) if threshold < len(dist) else 0.0
+
+
 def _applyTradeoffEffects(breakdowns: List[CardBreakdown]) -> None:
     """Mutate breakdowns in-place for tradeoff effects like Lemons and Feast or Famine."""
     tradeoffNames = {b.effectName for b in breakdowns if b.effectName in _TRADEOFF_EFFECTS}
@@ -1443,10 +1787,18 @@ def _applyTradeoffEffects(breakdowns: List[CardBreakdown]) -> None:
         # amplifies it. This also excludes pure markers (0 effect output) for
         # free, and keeps flat-FP only so FPx/floobits cards aren't mistreated.
         ddBreakdown = next((b for b in breakdowns if b.effectName == "double_down"), None)
-        multValue = float(ddBreakdown.primaryMult) if ddBreakdown and ddBreakdown.primaryMult else 2.5
-        nonZeroFP = [b for b in normalBreakdowns if b.primaryFP > 0 and b.outputType == "fp"]
-        if nonZeroFP:
-            lowest = min(nonZeroFP, key=lambda b: b.primaryFP)
+        # Rounded to 2 dp so the applied multiplier is the one the card text and the
+        # lineup pill print (tierScaledStrength rounds the same expression).
+        #
+        # ⚠️ NO FALLBACK. A multiplier of 1.0 means Lemons' own player missed the power
+        # bar, and 0 means the week is Grounded; both mean Lemons does nothing. This read
+        # `... if primaryMult else 2.5`, so Grounded's 0 paid a full untiered x2.5 (the
+        # modifier that disables FPx effects left this one running), and a missed bar
+        # "applied" x1.0 and tagged the target card "× 1.0 (Lemons)".
+        multValue = (round(float(ddBreakdown.primaryMult), 2)
+                     if ddBreakdown and _lemonsLive(ddBreakdown) else None)
+        lowest = _lemonsTarget(normalBreakdowns)
+        if multValue is not None and lowest is not None:
             originalFP = lowest.primaryFP
             bonusFP = round(originalFP * (multValue - 1), 1)
             lowest.primaryFP = round(lowest.primaryFP + bonusFP, 1)
@@ -1454,6 +1806,18 @@ def _applyTradeoffEffects(breakdowns: List[CardBreakdown]) -> None:
             lowest.equation = f"{lowest.equation} × {multValue} (Lemons)"
         # Clear the marker mult so it doesn't stack on the global FPx aggregation
         if ddBreakdown:
+            # Lemons' OWN row states what happened. Its compute writes the untiered value
+            # and the tier rescale leaves "× 2.5 on …" alone (a number followed by a word
+            # reads as context), so a tier II card's row said x2.5 beside a boosted card
+            # tagged "x 2.72 (Lemons)".
+            if multValue is not None and lowest is not None:
+                ddBreakdown.equation = f"× {multValue} on your lowest-earning FP card"
+            elif ddBreakdown.preMatchMult > 1 and (ddBreakdown.primaryMult or 0) <= 1:
+                ddBreakdown.equation = "Grounded: FPx effects are disabled this week"
+            elif (ddBreakdown.primaryMult or 0) <= 1:
+                ddBreakdown.equation = "Lemons didn't clear their bar"
+            else:
+                ddBreakdown.equation = "No FP-earning cards to amplify"
             ddBreakdown.primaryMult = 0
 
 
@@ -1472,7 +1836,9 @@ def _applyConductorBoost(breakdowns: List[CardBreakdown], equippedCards) -> None
     if conductorBreakdown is None:
         return
     # The Conductor has to show up to conduct — no boost if their own player was cold.
-    if conductorBreakdown.gateActive is False:
+    # Projected, the boost is weighted by the chance they clear (see _ampGateWeight).
+    weight = _ampGateWeight(conductorBreakdown)
+    if weight <= 0:
         conductorBreakdown.equation = "Conductor didn't clear their bar"
         return
     boostPct = 20
@@ -1487,18 +1853,14 @@ def _applyConductorBoost(breakdowns: List[CardBreakdown], equippedCards) -> None
             tier = getattr(eq.user_card, "tier", 1) or 1
             boostPct = tierScaledStrength("conductor", prim, CARD_TIER_MULT.get(tier, 1.0)).get("boostPct", boostPct)
             break
+    if weight < 1.0:
+        boostPct = round(boostPct * weight, 1)
     factor = 1.0 + (boostPct / 100.0)
     boosted = 0
-    for b in breakdowns:
-        if b.effectName == "conductor":
-            continue
-        if b.outputType != "fp":
-            continue
-        # Boost the card's own effect output (primaryFP), not totalFP — the
-        # position-conditional performance bonus isn't part of the effect, and
-        # this skips pure markers (0 effect output) for free.
-        if b.primaryFP <= 0:
-            continue
+    # Boost the card's own effect output (primaryFP), not totalFP — the
+    # position-conditional performance bonus isn't part of the effect, and
+    # this skips pure markers (0 effect output) for free.
+    for b in _conductorTargets(breakdowns):
         bonus = round(b.primaryFP * (factor - 1.0), 1)
         b.primaryFP = round(b.primaryFP + bonus, 1)
         b.totalFP = round(b.totalFP + bonus, 1)
@@ -1522,7 +1884,9 @@ def _applyCaptainBoost(breakdowns: List[CardBreakdown], equippedCards, ctx) -> N
     if captainBd is None:
         return
     # The Captain has to show up to lead — no boost if their own player was under the bar.
-    if captainBd.gateActive is False:
+    # Projected, the boost is weighted by the chance they clear (see _ampGateWeight).
+    weight = _ampGateWeight(captainBd)
+    if weight <= 0:
         captainBd.equation = "Captain didn't clear their bar"
         return
     perPct = 0.0
@@ -1538,17 +1902,9 @@ def _applyCaptainBoost(breakdowns: List[CardBreakdown], equippedCards, ctx) -> N
             break
     if perPct <= 0:
         return
-    stats = getattr(ctx, "weekPlayerStats", None) or {}
     boosted = 0
-    for b in breakdowns:
-        if b.effectName == "captain":
-            continue
-        thr = b.gateThreshold or 0
-        playerFP = (stats.get(b.playerId, {}) or {}).get("fantasyPoints", 0) or 0
-        overshoot = max(0.0, playerFP - thr)
-        if overshoot <= 0:
-            continue
-        factor = min(overshoot * perPct, 1.0)  # cap at +100% (2x)
+    for b, overshoot in _captainTargets(breakdowns, ctx):
+        factor = min(overshoot * perPct, 1.0) * weight  # cap at +100% (2x)
         if factor <= 0:
             continue
         if b.outputType == "fp" and b.primaryFP > 0:
