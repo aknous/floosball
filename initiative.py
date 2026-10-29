@@ -3911,6 +3911,10 @@ TIP_KEEP = (0.10, 0.35)          # share of its speed across the ground a tip ke
 TIP_TURN_SD = {'drop': 30.0, 'breakup': 60.0, 'bat': 75.0, 'juggle': 45.0}   # degrees off its line, sd
 TIP_POP_VZ = (1.5, 4.0)          # yd/s it pops up
 TIP_DOWN_VZ = (2.0, 5.0)         # ...or is swatted down into the turf (a bat that kills it, `_tipBall`)
+TIP_OFF_VZ = (-1.0, 1.0)         # ...or falls off a receiver's hands (a drop nobody popped, `_tipBall`)
+TIP_TOUCH_FLIES = _os.environ.get('FLOOS_TIP_TOUCH_FLIES', '1') not in ('0', 'False')   # every touch is flown (`_tipBall`)
+TIP_REACT_BY_REDIRECT = _os.environ.get('FLOOS_TIP_REACT_REDIRECT', '1') not in ('0', 'False')   # (`_readsTheTip`)
+TIP_DIVES = _os.environ.get('FLOOS_TIP_DIVES', '1') not in ('0', 'False')   # a man may lay out for a loose ball (`_tipContact`)
 # ⚠️ A FINGERTIP DOES NOT STOP A THROW (owner, 2026-10-28: *"a batted ball could be tipped just enough to keep traveling and
 # still be caught or picked off, it would just affect the trajectory"*). A glancing touch leaves most of its pace and
 # nearly its line, a little up or down, and it flies on, live for whoever it reaches -- its receiver included.
@@ -3964,13 +3968,25 @@ class HuntTip(_fs.Objective):
 def _tipBall(fld, pos, vel, kind, toucher, rnd, down=False):
     """The ball off a hand: dead (None) or popped up, off its line and slower, as a ball in flight (`BallInAir`).
     `down`: swatted into the turf instead -- the dead ball a bat at the line leaves, played on so the film shows it."""
-    glance = False
+    glance, shape = False, 'down' if down else 'pop'
     if not down:
         u = rnd.random()
         pop, gl = TIP_POP.get(kind, 0.0), TIP_GLANCE.get(kind, 0.0)
         if u >= pop + gl:
-            return None
-        glance = u >= pop
+            if not TIP_TOUCH_FLIES:
+                return None
+            # ⚠️ A TOUCH THAT DOES NOT POP IT STILL SENDS IT SOMEWHERE (owner, 2026-10-29: *"the engine should be telling the
+            # viewer where the ball goes after its knocked down ... we need to be modeling what the ball does after something
+            # changes its trajectory"*). Called dead on the spot, the film invented a path for it -- a third of its pace,
+            # popped up -- that could come down beside a man who never played it, everyone stopped. Knocked down, it is
+            # swatted toward the turf; off a receiver's hands, it falls off them. Flown either way, so whoever is there plays
+            # it, and the hands decide (`_handsInTime`): a ball driven into the grass is all but uncatchable, one dropping
+            # off his hands beside a defender is not.
+            down, shape = True, ('off' if kind == 'drop' else 'down')
+        else:
+            glance = u >= pop
+            shape = 'glance' if glance else 'pop'
+    vx, vy = vel[0], vel[1]
     vx, vy = vel[0], vel[1]
     if glance:
         keep = TIP_GLANCE_KEEP[0] + (TIP_GLANCE_KEEP[1] - TIP_GLANCE_KEEP[0]) * rnd.random()
@@ -3980,7 +3996,9 @@ def _tipBall(fld, pos, vel, kind, toucher, rnd, down=False):
         t = _math.radians(rnd.gauss(0.0, TIP_TURN_SD.get(kind, 45.0)))
     c, s_ = _math.cos(t), _math.sin(t)
     hx, hy = (vx * c - vy * s_) * keep, (vx * s_ + vy * c) * keep
-    if down:
+    if down and shape == 'off':
+        vz = TIP_OFF_VZ[0] + (TIP_OFF_VZ[1] - TIP_OFF_VZ[0]) * rnd.random()
+    elif down:
         vz = -(TIP_DOWN_VZ[0] + (TIP_DOWN_VZ[1] - TIP_DOWN_VZ[0]) * rnd.random())
     elif glance:
         vz = vel[2] * keep + TIP_GLANCE_VZ[0] + (TIP_GLANCE_VZ[1] - TIP_GLANCE_VZ[0]) * rnd.random()
@@ -3991,8 +4009,28 @@ def _tipBall(fld, pos, vel, kind, toucher, rnd, down=False):
     T = (vz + _math.sqrt(vz * vz + 2.0 * g * z0)) / g
     ball = _fs.BallInAir(frm=toucher, to=None, at=(pos[0] + hx * T, pos[1] + hy * T), seconds=T, z=0.0,
                          origin=(pos[0], pos[1]), z0=z0, total=T)
-    ball.tippedBy, ball.tippedAt, ball.glanced = toucher, fld.clock, glance
+    ball.tippedBy, ball.tippedAt, ball.glanced, ball.shape = toucher, fld.clock, glance, shape
+    # how much the touch changed it: the turn of its course (in its 3-d direction, as a share of a right angle) or the share
+    # of its pace it lost, whichever is more -- a glance a little, a ball popped up, swatted down or off his hands all of it
+    v0 = _math.sqrt(vel[0] ** 2 + vel[1] ** 2 + (vel[2] if len(vel) > 2 else 0.0) ** 2)
+    v1 = _math.sqrt(hx * hx + hy * hy + vz * vz)
+    if v0 > 1e-6 and v1 > 1e-6:
+        cosT = (vel[0] * hx + vel[1] * hy + (vel[2] if len(vel) > 2 else 0.0) * vz) / (v0 * v1)
+        turn = _math.degrees(_math.acos(max(-1.0, min(1.0, cosT)))) / 90.0
+        ball.redirect = max(0.0, min(1.0, max(turn, 1.0 - v1 / v0)))
+    else:
+        ball.redirect = 1.0
     return ball
+
+
+def _readsTheTip(a, b, since) -> bool:
+    """Has he read where the touched ball is going, `since` seconds after the touch: his own reaction (`reaction`, his
+    instinct) to as much of it as the touch changed (`ball.redirect`). ⚠️ (owner, 2026-10-29: *"there also needs to be
+    reaction time, depending on the type of redirect"*): a flat `TIP_REACT` for everyone made a ball that glanced on along
+    its line as hard to stay on as one popped straight up off a man's hands."""
+    if not TIP_REACT_BY_REDIRECT:
+        return since >= TIP_REACT
+    return since >= float(getattr(a, 'reaction', _fs.REACTION_SECONDS)) * float(getattr(b, 'redirect', 1.0))
 
 
 def _tipContact(fld, dt, last):
@@ -4011,18 +4049,56 @@ def _tipContact(fld, dt, last):
         for a in fld.actors.values():
             if getattr(a, 'downFor', 0.0) > 0.0:
                 continue
-            seen = (fld.clock + u - getattr(b, 'tippedAt', 0.0)) >= TIP_REACT
+            seen = _readsTheTip(a, b, fld.clock + u - getattr(b, 'tippedAt', 0.0))
             if a.slot == last and fld.clock + u - getattr(b, 'tippedAt', 0.0) < 0.15:
                 continue                                  # it has only just come off him
+            # ⚠️ HIS OWN SWAT HE GETS BACK ONLY BY LAYING OUT FOR IT (owner, 2026-10-29: *"a defender can definitely catch a
+            # ball they just batted if it pops up into the air and theres enough time to get to it, they can also dive for it,
+            # but that should be pretty rare"*). Knocking it down is driving it away from himself, his hand going on with it;
+            # flown, 32 of the 34 knocked-down balls intercepted were the man who knocked it down taking it standing on its
+            # way to the grass. One that pops up off his hand he plays like anybody.
+            swat = a.slot == getattr(b, 'tippedBy', None) and getattr(b, 'shape', None) == 'down'
             reach = _fs.standingReachAt(a, bz, _fs.JUMP_FOR_BALL)
-            if reach < 0.0:
-                continue
             d = _math.hypot(bx - (a.x + a.vxs * u), by - (a.y + a.vys * u))
-            if d <= reach and (seen or a.slot == last or d <= 0.8):
+            standing = reach >= 0.0 and d <= reach and not swat
+            # ...and anybody may lay out for a loose ball past his standing reach, low enough to dive at (`catchRadius`,
+            # the catch point's own dive): his hands get there less often, and a dive lands him on the grass (`_liveTip`)
+            dive = (not standing and TIP_TOUCH_FLIES and TIP_DIVES and bz <= _fs.catchShoulderZ(a)
+                    and d <= _fs.catchRadius(a))
+            if dive:
+                # ...if he is a man who lays out for it: his makeup and how far it is, the catch point's own call
+                # (`receiverDives`: past the routine stretch a full layout is a move he owns) -- left to every man in reach,
+                # 27 of 65 touches on a loose ball were dives
+                stand0 = _fs.standingCatchReach(a)
+                share = (d - stand0) / max(1e-6, _fs.catchRadius(a) - stand0)
+                # going back for the ball he just swatted away is no routine lunge: a full layout, a move he must own (21 of
+                # 29 dives were the knocker on his own swat while any short dive was free)
+                dive = _fs.receiverDives(a, 1.0 if swat else max(0.0, share), False)
+            if not (standing or dive):
+                continue
+            if (seen or a.slot == last or d <= 0.8):
+                if TIP_TOUCH_FLIES:
+                    # ⚠️ ONE CHANCE A MAN A BALL, ON THE HANDS OF A MAN REACHING FOR ONE GOING BY (owner, 2026-10-29). Any
+                    # man the loose ball came within reach of touched it, so once every touch was flown, the bodies round a
+                    # knocked-down ball or a drop touched nearly all of them and each touch popped it again: tipped 1.8 ->
+                    # 7.1% of attempts, interceptions 2.29 -> 4.33%. He gets a hand to it as `_handChance` says -- square to
+                    # it, deep in his reach -- once.
+                    tried = b.__dict__.setdefault('touchTried', set())
+                    if a.slot in tried:
+                        continue
+                    tried.add(a.slot)
+                    bv = b.velAt(t0 + u)
+                    rr = _fs.sideRandom(fld, a.slot, 'touch', round(fld.clock + u, 3))
+                    if dive:
+                        hand = _fs.squareToBall(a, (bx, by), (-bv[0], -bv[1])) * max(0.0, 1.0 - d / max(1e-6, _fs.catchRadius(a)))
+                    else:
+                        hand = _handChance(a, bx, by, bz, a.x + a.vxs * u, a.y + a.vys * u, (-bv[0], -bv[1]))
+                    if rr is not None and rr.random() >= hand:
+                        continue
                 if best is None or d < best[1]:
-                    best = (a.slot, d)
+                    best = (a.slot, d, dive)
         if best is not None:
-            return (u, best[0])
+            return (u, best[0], best[2])
     return None
 
 
@@ -4106,19 +4182,23 @@ def _pickChance(a, rcvHands, pos, vel, gap=None, square=None) -> float:
     if _fs.standingReachAt(a, pos[2], False) < 0.0:
         pick -= _fs.jumpLandingCost(a, pos[2])                # up for it
     if IN_FLIGHT_HANDS and gap is not None:
-        # ⚠️ A BALL GOING BY IS IN HIS REACH FOR AS LONG AS IT TAKES TO CROSS IT (owner, 2026-10-29: *"yea lets try that"*).
-        # Priced as a defender first to the ball -- a man under it, his hands set -- a hand on a ball whipping past was a
-        # pick 40% of the time, where the NFL keeps about one in five balls a defender gets to (2.3% of attempts picked
-        # against 9.6% broken up). His hands have to get from his body to the ball's line (`HAND_SPEED`) and close on it
-        # (`CATCH_SECURE_SECONDS`) while it is still inside his reach -- the receiver's own catch physics -- and with one
-        # hand out to it, its drop too (`oneHandExtraDrop`). What his hands do not hold is a touch: a knockdown or a live tip.
-        reach = max(1e-6, _fs.standingReachAt(a, pos[2], _fs.JUMP_FOR_BALL))
-        g = min(float(gap), reach)
-        window = 2.0 * _math.sqrt(max(0.0, reach * reach - g * g)) / max(1.0, _math.hypot(speed, vel[2] if len(vel) > 2 else 0.0))
-        need = g / _fs.HAND_SPEED + _fs.CATCH_SECURE_SECONDS
-        pick *= min(1.0, window / need)
-        pick *= 1.0 - _fs.oneHandExtraDrop(a, g, pos[2], _fs.standingReachAt(a, pos[2], False) < 0.0, skill)
+        pick *= _handsInTime(a, pos, vel, gap)
+        pick *= 1.0 - _fs.oneHandExtraDrop(a, min(float(gap), max(1e-6, _fs.standingReachAt(a, pos[2], _fs.JUMP_FOR_BALL))),
+                                           pos[2], _fs.standingReachAt(a, pos[2], False) < 0.0, skill)
     return max(0.02, min(0.85, pick))
+
+
+def _handsInTime(a, pos, vel, gap) -> float:
+    """The share of a catch his hands have time for on a ball going by: its time inside his reach (the chord over its
+    speed) against his hands reaching its line (`HAND_SPEED`) and closing (`CATCH_SECURE_SECONDS`). 1 for a slow ball."""
+    speed = _math.hypot(vel[0], vel[1])
+    reach = max(1e-6, _fs.standingReachAt(a, pos[2], _fs.JUMP_FOR_BALL))
+    g = min(float(gap), reach)
+    window = 2.0 * _math.sqrt(max(0.0, reach * reach - g * g)) / max(1.0, _math.hypot(speed, vel[2] if len(vel) > 2 else 0.0))
+    need = g / _fs.HAND_SPEED + _fs.CATCH_SECURE_SECONDS
+    return min(1.0, window / need)
+
+
 
 
 def _reachInFlight(fld, dt, rcvSlot, releaseAt):
@@ -4233,11 +4313,14 @@ def _liveTip(state, fld, rng, toucher, kind, pos, vel):
                 fld.ball = None
                 state.now = fld.clock
             return ('incomplete', None) if touches == 0 else ('incomplete', last)
-        state.tipped = True
+        if getattr(ball, 'shape', 'pop') in ('pop', 'glance'):
+            state.tipped = True                           # a ball popped or glanced on, not one knocked into the grass
         fld.ball = ball
         for a in fld.actors.values():
             if _math.hypot(a.x - ball.at[0], a.y - ball.at[1]) <= TIP_HUNT_YARDS and not isinstance(a.objective, HuntTip):
-                a.objective = HuntTip(a.objective, fld.clock + (0.0 if a.slot == last else TIP_REACT))
+                react = (float(getattr(a, 'reaction', _fs.REACTION_SECONDS)) * float(getattr(ball, 'redirect', 1.0))
+                         if TIP_REACT_BY_REDIRECT else TIP_REACT)
+                a.objective = HuntTip(a.objective, fld.clock + (0.0 if a.slot == last else react))
         hit = None
         while fld.ball is not None and fld.ball.seconds > 1e-9:
             dt = min(_fs.STEP_SECONDS, fld.ball.seconds)
@@ -4249,16 +4332,27 @@ def _liveTip(state, fld, rng, toucher, kind, pos, vel):
             fld.step(dt)
         state.now = fld.clock
         if hit is None:
+            state.tipLanded = fld.ball                # where it came down, for the film after the whistle
             fld.ball = None
-            return ('incomplete', None)               # it came down on the grass
+            return ('incomplete', None) if touches == 0 else ('incomplete', last)   # it came down on the grass
         slot = hit[1]
+        dived = len(hit) > 2 and hit[2]
         a = fld.get(slot)
         b = fld.ball
         bx, by, bz = b.posAt(b.flown())
         bv = b.velAt(b.flown())
+        if dived:
+            fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, None, 'dive for ball')]
+            a.downFor = max(float(getattr(a, 'downFor', 0.0) or 0.0), _fs.DIVE_GROUND_SECONDS)   # laid out, on the grass
         skill = float(getattr(a, 'hands' if a.side == _fs.OFFENSE else 'ballSkills', 80.0))
         p = TIP_CATCH_BASE * _fs.squareToBall(a, (bx, by), (-bv[0], -bv[1])) + (skill - 80.0) * TIP_CATCH_SKILL
-        p = max(0.05, min(0.85, p))
+        if TIP_TOUCH_FLIES and IN_FLIGHT_HANDS:
+            p *= _handsInTime(a, (bx, by, bz), bv, _math.hypot(bx - a.x, by - a.y))   # a ball driven past him is gone
+        if dived:
+            stand = _fs.standingCatchReach(a)
+            share = (_math.hypot(bx - a.x, by - a.y) - stand) / max(1e-6, _fs.catchRadius(a) - stand)
+            p -= _fs.diveLandingCost(a, share)                # coming down with it from a full layout
+        p = max(0.01 if TIP_TOUCH_FLIES else 0.05, min(0.85, p))
         fld.ball = None
         if rnd.random() < p:
             if _fs.FEET_DOWN and not (_fs.inBounds(a.pos, fld) and _fs.feetComeDown(a, fld)):
@@ -4741,7 +4835,7 @@ def _resolveThrow(state, receiver, openness, rng):
         # ⚠️ KNOCKED DOWN, NOT GONE (owner, 2026-10-29, film g31 Q1 1:17: *"the ball just disappears at the spot where its
         # broken up"*). A ball he got a hand to and that died is the after-whistle film's to knock away (`_afterTheWhistle`,
         # 'broken up'), as at the catch point; a tip that stayed live has already been played (`_liveTip`).
-        flying = b if (outcome == 'incomplete' and not getattr(state, 'tipped', False)) else None
+        flying = None if TIP_TOUCH_FLIES else (b if (outcome == 'incomplete' and not getattr(state, 'tipped', False)) else None)
     else:
         fld._jarLater = _fs.CATCH_HIT_ON_CONTACT       # a hit coming lands when he gets there (`field_state.jarOnContact`)
         outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
@@ -4757,6 +4851,8 @@ def _resolveThrow(state, receiver, openness, rng):
             if live != 'incomplete' or getattr(state, 'tipped', False):
                 outcome, byWho = live, (who if live != 'incomplete' else byWho)
                 flying = None
+            elif TIP_TOUCH_FLIES:
+                flying = None                                  # flown to the grass (`_tipBall`); the film picks it up there
     if outcome in ('complete', 'intercepted') and getattr(state, 'tipped', False):
         off = getattr(state, 'battedBy', None) or (note0.get('by') if batted is None else None)
         if outcome == 'complete':
@@ -5171,6 +5267,9 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
     fld.whistleClock = fld.clock
     lb = None
     kind = (note or {}).get('kind')
+    landed = getattr(st, 'tipLanded', None)
+    if landed is not None and not throwAway:
+        ball, kind = landed, None                     # a touched ball the engine flew to the grass: it goes on from there
     if throwAway:
         q = fld.get('qb')
         if q is None:

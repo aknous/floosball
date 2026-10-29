@@ -42,8 +42,20 @@ class LiveTips(unittest.TestCase):
         return I._tipBall(NS(clock=1.0), (30.0, 2.0, 1.5), (20.0, 0.0, -2.0), kind, 'wr1', Dice(*rolls))
 
     def testMostTouchesKillTheBall(self):
-        self.assertIsNone(self._tip('breakup', 0.99))
-        self.assertIsNone(self._tip('drop', 0.99))
+        # ⚠️ KILLED, NOT GONE (owner, 2026-10-29): a touch that does not pop it is flown too -- knocked into the turf, or
+        # off his hands -- so whoever is there can play it and the film shows where it went (`initiative.TIP_TOUCH_FLIES`)
+        down = self._tip('breakup', 0.99)
+        self.assertEqual(down.shape, 'down')
+        self.assertLess(down.posAt(0.05)[2], 1.5)                 # driven down, not up
+        self.assertLess(down.total, 0.6)                          # ...and on the grass at once
+        off = self._tip('drop', 0.99)
+        self.assertEqual(off.shape, 'off')
+        self.assertLess(off.total, 1.0)                           # it falls off his hands near him
+        I.TIP_TOUCH_FLIES = False
+        try:
+            self.assertIsNone(self._tip('breakup', 0.99))         # the old rule: dead on the spot
+        finally:
+            I.TIP_TOUCH_FLIES = True
 
     def testAPoppedBallRisesSlowerAndComesDown(self):
         b = self._tip('breakup', 0.0)
