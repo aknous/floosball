@@ -13077,6 +13077,11 @@ def _fumble(field, rb, holders) -> None:
         rb.fallLeft = None
     rb.heldV, rb.pileBest, rb.pileStall, rb.ballStretch = None, None, 0.0, 0.0
     field.giveBall(None)
+    everybodyChases(field)
+
+
+def everybodyChases(field) -> None:
+    """A live ball on the ground: every man on the field drops what he was doing and goes for it (`ChaseLooseBall`)."""
     for a in field.actors.values():
         a.objective, a.assignment = ChaseLooseBall(), None
         a.engagedWith, a.engagedSeconds = None, 0.0
@@ -19821,6 +19826,11 @@ class FieldState:
         self.fumble = {'by': who, 'forcedBy': None, 'x': bx, 'y': by, 'side': OFFENSE,
                        'clock': self.clock, 'near': 0, 'nearOther': 0, 'toss': True}
         self.moveLog = getattr(self, 'moveLog', []) + [(who, None, 'toss on the ground')]
+        # ⚠️ AND EVERYBODY GOES FOR IT, AS FOR ANY FUMBLE (owner, 2026-10-28, Q2 10:17: *"the runner fumbles the pitch,
+        # but just keeps running as if he has the ball, and nobody else attempts to recover it"*). The ball was put on
+        # the ground and every man kept his job -- the back his sweep, the line its blocks -- until the loose ball's
+        # guard ran out eight seconds later and it was called dead where it lay, read as the back recovering it.
+        everybodyChases(self)
 
     def changePossession(self, carrier):
         """The other team has the ball: turn the field round so they attack +x, and give it to `carrier`.
