@@ -524,6 +524,80 @@ PU_BODY = {'qb': 'qb', 'rb': 'rb', 'wr1': 'wr', 'wr2': 'wr', 'te': 'te', 'k': ''
 
 
 # ── the play ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+# ⚠️ THE KICKER RUNS UP TO IT (owner, 2026-10-28: *"on kickoffs, the kicker should do a running kick"*). The play started at
+# the kick with him standing at the tee, so the film showed a man kicking from a standstill. He now starts
+# `RUNUP_BACK` behind the tee and `RUNUP_WIDE` to the side, the soccer-style angle, and runs through the ball: the kick is
+# the moment he reaches it. The coverage line walks up its last half yard as he comes (NFL BDB 2022: 1.7 behind the tee a
+# second before the kick, 1.2 at it -- the 2018 rules took away the running start, so it is a walk). The return team
+# holds. None of it is game time: the clock starts when the receiving team touches the ball (`_result`).
+KICKOFF_RUNUP = FS._os.environ.get('FLOOS_KICKOFF_RUNUP', '1') not in ('0', 'False')
+RUNUP_BACK = 7.0                 # yards behind the tee he starts his run
+RUNUP_WIDE = 2.5                 # ...and to the side
+RUNUP_THROUGH = 2.0              # ...aimed this far past the tee: he runs through the ball, he does not stop on it
+RUNUP_MAX_SECONDS = 2.5
+COVER_WALK_UP = 0.5              # yards the coverage line walks up while he comes
+
+
+class RunUp(FS.Objective):
+    """The kicker's approach: run through the ball (`_runUp`)."""
+    def __init__(self, through):
+        self.through = through
+
+    def intent(self, a, field):
+        return 'run up'
+
+    def arrive(self, a, field):
+        return False
+
+    def target(self, a, field, at):
+        return self.through
+
+
+class WalkUp(FS.Objective):
+    """The coverage line: walk up to the line as the kicker comes, by the kick (`_runUp`)."""
+    def __init__(self, spot, until):
+        self.spot, self.until = spot, until
+
+    def intent(self, a, field):
+        return 'set'
+
+    def arrive(self, a, field):
+        return True
+
+    def pace(self, a, field):
+        real = getattr(field, 'field', field)
+        return max(1e-3, self.until - real.clock)
+
+    def target(self, a, field, at):
+        return self.spot
+
+
+def _runUp(field, k, tee):
+    """Play the kicker's approach before the kick (`KICKOFF_RUNUP`); the kick is the moment he reaches the tee."""
+    if not KICKOFF_RUNUP or k is None:
+        return
+    spot = (k.x, k.y)
+    k.x, k.y = spot[0] + RUNUP_BACK, spot[1] - RUNUP_WIDE
+    dx, dy = spot[0] - k.x, spot[1] - k.y
+    n = _m.hypot(dx, dy)
+    k.objective = RunUp((spot[0] + dx / n * RUNUP_THROUGH, spot[1] + dy / n * RUNUP_THROUGH))
+    until = field.clock + FS.timeToCover(k, n)
+    for a in field.side(FS.DEFENSE):
+        if a is not k:
+            line = (a.x, a.y)
+            a.x += COVER_WALK_UP
+            a.objective = WalkUp(line, until)
+    for a in field.side(FS.OFFENSE):
+        if a.objective is None:
+            a.objective = PU.Hold('set')          # the return team holds where it is set until the kick
+    t0 = field.clock
+    while _m.hypot(k.x - spot[0], k.y - spot[1]) > 0.35 and field.clock - t0 < RUNUP_MAX_SECONDS:
+        field.step(FS.STEP_SECONDS)
+        if (k.x - spot[0]) * dx + (k.y - spot[1]) * dy > 0.0:
+            break                                  # he has reached the ball
+    field.moveLog.append(('k', None, 'run up'))
+
+
 def _field(rng, hashY=0.0, fromYard=KICKOFF_FROM):
     tee = FS.GOAL_LINE + FS.OWN_GOAL - fromYard
     field = FS.FieldState(lineOfScrimmage=tee, rng=rng, hashY=-hashY)
@@ -563,9 +637,12 @@ def resolveKickoff(kicking, receiving, rng, hashY=0.0, onside=False, recorder=No
     out = {'outcome': None, 'kind': 'kickoff', 'style': kind, 'safety': safety, 'roles': roles,
            'returner': roles.get('pr'), 'returnCall': call}
     k, pr = field.get('k'), field.get('pr')
+    fromHand = safety and rng.random() < SAFETY_PUNT_SHARE
+    if not fromHand:
+        _runUp(field, k, tee)
     if kind == 'squib':
         return _squib(field, rng, k, tee, out, recorder)
-    if safety and rng.random() < SAFETY_PUNT_SHARE:
+    if fromHand:
         # from the hand, as a punt: no tee, no snap (`punt.kickPunt`, his longest punt)
         ball, kick = PU.kickPunt(field, k, 'distance', None, 0.0, rng)
         kick = {'speed': round(kick['speed'], 2), 'angle': round(kick['angle'], 2), 'hang': round(kick['hang'], 2),
@@ -798,6 +875,7 @@ def resolveOnside(kicking, receiving, rng, hashY=0.0, recorder=None, surprise=Fa
     roles = alignKickoff(field, kicking, receiving, tee, onside=not surprise, side=side)
     out = {'outcome': None, 'kind': 'surprise onside' if surprise else 'onside', 'roles': roles, 'side': side}
     k = field.get('k')
+    _runUp(field, k, tee)
     acc = _share(getattr(k, 'accuracy', 80.0))
     err = 1.0 + rng.gauss(0.0, ONSIDE_PACE_ERR[0] + (ONSIDE_PACE_ERR[1] - ONSIDE_PACE_ERR[0]) * acc)
     r, style = rng.random() * sum(w for _k, w in ONSIDE_KICKS), ONSIDE_KICKS[-1][0]

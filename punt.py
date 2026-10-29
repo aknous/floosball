@@ -35,6 +35,7 @@ PUNTER_DEPTH = 14.0              # yards behind the line the punter stands (NFL 
 SNAP_SECONDS = 0.86              # the long snap's flight
 CATCH_TO_KICK_SECONDS = 1.27     # the punter's catch, his steps and the drop to his foot
 PUNTER_STEP_YARDS = 1.5          # ...those steps
+PUNTER_DROP_SECONDS = 0.3        # ...and the last of it, the ball held out and dropped to his foot (`Punter.pace`)
 PUNT_CONTACT_Z = 0.8             # yards off the ground where the foot meets the ball
 
 # ── the kick ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -736,9 +737,24 @@ class Shield(FS.LeadBlock):
 
 
 class Punter(FS.Objective):
-    """Catch the snap, take his steps; once it is gone he is the last man back."""
+    """Catch the snap, take his steps; once it is gone he is the last man back.
+
+    ⚠️ HIS STEPS FILL THE OPERATION (owner, 2026-10-28: *"on punts, the kicker gets the ball, takes a step, freezes for a
+    beat, and then kicks it"*). He covered his yard and a half in under half a second and stood until the kick, which comes
+    `CATCH_TO_KICK_SECONDS` after the catch (NFL BDB 2022). He paces them to finish as he drops the ball to his foot
+    (`PUNTER_DROP_SECONDS` before the kick, `field.puntStepsUntil`), as a back paces to the exchange."""
     def intent(self, a, field):
         return 'punt'
+
+    def arrive(self, a, field):
+        return True
+
+    def pace(self, a, field):
+        real = getattr(field, 'field', field)
+        until = getattr(real, 'puntStepsUntil', None)
+        if until is None or real.ballCarrier != a.slot:
+            return None
+        return max(1e-3, until - real.clock)
 
     def target(self, a, field, at):
         real = getattr(field, 'field', field)
@@ -1737,6 +1753,7 @@ def resolvePunt(kicking, receiving, rng, los=30.0, hashY=0.0, recorder=None, obs
     hurry = min(1.0, coming / PUNT_HURRY_RUSHERS)
     operation -= PUNT_HURRY_SECONDS * hurry
     kickAt = field.clock + operation
+    field.puntStepsUntil = kickAt - PUNTER_DROP_SECONDS      # his steps end as he drops it to his foot (`Punter.pace`)
     while field.clock < kickAt - 1e-9:
         field.step(min(FS.STEP_SECONDS, kickAt - field.clock))
     field.kickProtect = None

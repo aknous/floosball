@@ -424,6 +424,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   // where the ball met a catcher, off his body in tape units (x, y, height), from the catch event at or just before frame `fi`
   const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
+  const CATCH_HANDS_DRAWN = 0.35, CATCH_LUNGE_IN = 0.25, CATCH_LUNGE_OUT = 0.35;   // yards his drawn hands reach; seconds (`findDives`)
   function catchOff(k, fi) {
     for (const e of film().events) if (e.kind === 'catch' && e.who === k && e.off && Math.abs(e.f - fi) <= 1) return e.off;
     return null;
@@ -435,7 +436,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let carrier = -1;
     for (let k = 0; k < f.team.length; k++) {
       const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
-      const X = toX(s.x, dir), Z = toZ(s.y, dir);
+      let X = toX(s.x, dir), Z = toZ(s.y, dir);
+      const lg = LUNGES[k];
+      if (lg && t > lg.t - CATCH_LUNGE_IN && t < lg.t + CATCH_LUNGE_OUT) {
+        const u = t <= lg.t ? (t - (lg.t - CATCH_LUNGE_IN)) / CATCH_LUNGE_IN : 1 - (t - lg.t) / CATCH_LUNGE_OUT;
+        const w = u * u * (3 - 2 * u) * (lg.d - CATCH_HANDS_DRAWN) / lg.d;
+        X += dir * lg.ox * w; Z += -dir * lg.oy * w;
+      }
       let dx = dir * Math.cos(s.face);
       // ⚠️ HE DIVES AT THE BALL, NOT THE WAY HE WAS FACING (owner, 2026-10-27, the STL/ARI film Q1 13:13: *"the receiver had to
       // dive for the ball but the viewer shows it diving the other way while physically moving toward the ball"*). Running
@@ -2132,6 +2139,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else if (ev.kind === 'catch' && ev.great) word = 'GREAT CATCH!';
       else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
       if (ev.kind === 'dropped' && ev.effort) word = 'FINGERTIPS';    // he went and got it and could not hold on: no drop
+      if (ev.kind === 'broken up' && ev.batted) word = 'BATTED';       // a hand up in the lane at the line (`initiative._batAtLine`)
+      if ((ev.kind === 'dropped' || ev.kind === 'broken up') && ev.tip) word = 'TIPPED';   // and somebody came down with it
       if (ev.kind === 'fumble') word = 'FUMBLE';
       if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
       if (ev.who < 0 || !word) continue;
@@ -2417,9 +2426,20 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
   }
   // the dives for the ball on this play: who, when, and which way along the field the ball was from him (`model`)
-  let DIVES = {}, REACHES = {};
+  let DIVES = {}, REACHES = {}, LUNGES = {};
   function findDives(f) {
-    DIVES = {}; REACHES = {};
+    DIVES = {}; REACHES = {}; LUNGES = {};
+    // ⚠️ AND THE BALL ENDS ON HIM (owner, 2026-10-28: *"ideally all throws should end on the receivers hands or body"*). The
+    // engine takes a ball out to his arm's length and a step (half of catches meet it half a yard or more from his middle,
+    // one in ten past 1.1, up to 1.4), and the frames draw his hands up or out in front -- so a ball taken at full stretch
+    // ended in the air beside him. Through the reach (`CATCH_LUNGE_IN` before it, `CATCH_LUNGE_OUT` after) he is drawn
+    // moved toward where it met him by as much of that as his drawn hands do not cover (`CATCH_HANDS_DRAWN`). A dive
+    // already lays him out to it.
+    for (const e of f.events) {
+      if ((e.kind !== 'catch' && e.kind !== 'dropped') || e.who < 0 || !e.off) continue;
+      const d = Math.hypot(e.off[0], e.off[1]) / 10;
+      if (d > CATCH_HANDS_DRAWN) LUNGES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], ox: e.off[0] / 10, oy: e.off[1] / 10, d };
+    }
     // ⚠️ AND HE REACHES FOR IT WHERE IT IS (owner, 2026-10-28, the SEO/BOS film Q1 5:43: *"the receiver is shown like they
     // are leaning the opposite direction to make the catch"*): a ball that meets him behind his run is reached back for,
     // not caught leaning on downfield. Through the reach (`frameName`'s reach0 / stretch0) he faces where the ball met him.
@@ -2430,6 +2450,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (const e of f.events) {
       if (e.kind !== 'dive for ball' || e.who < 0) continue;
       const m = f.events.find(o => o.who === e.who && o.off && Math.abs(o.f - e.f) <= 1 && (o.kind === 'catch' || o.kind === 'dropped'));
+      if (m) delete LUNGES[e.who];                                         // laid out to it: the dive is the reach
       if (!m || Math.abs(m.off[0]) < 3) continue;                        // tenths of a yard: a ball beside him keeps his facing
       DIVES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(m.off[0]) };
     }

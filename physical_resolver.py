@@ -171,7 +171,9 @@ class PhysicalResolver(_seam.PlayResolver):
         play.passType = getattr(PassType, tier, None)
         play.intendedPassTier = tier
         target = r.get('target')
-        play.receiver = off.get(target) if target else None
+        # a tipped ball caught by somebody else is his catch (`initiative._liveTip`)
+        catcher = r.get('caughtBy') if r.get('outcome') == 'complete' and r.get('caughtBy') else target
+        play.receiver = off.get(catcher) if catcher else None
         # ⚠️ THE ROUTE HE THREW, NOT THE CALL (2026-10-20, the film page): the quarterback reads the concept and takes
         # whoever is open, so a deep call can end in a checkdown -- and the play text ("goes deep to") and the game's
         # pass-by-tier count read `passType` as the throw (`initiative_resolver`, the legacy `selectedTarget['route']`).
@@ -356,7 +358,8 @@ def _passRecord(r, concept, name, target, route):
             'throwawayWhy': r.get('throwawayWhy'), 'outOfPocket': r.get('outOfPocket'), 'throwSpeed': r.get('throwSpeed'), 'releaseAt': r.get('releaseAt'),
             'coverage': r.get('coverage'),
             'qbAccuracy': (concept.get('_qbAccuracy')), 'releaseSigma': r.get('releaseSigma'),
-            'throwFlinch': r.get('throwFlinch'), 'airYards': r.get('airYards')}
+            'throwFlinch': r.get('throwFlinch'), 'airYards': r.get('airYards'),
+            'tipped': bool(r.get('tipped')), 'caughtBy': r.get('caughtBy'), 'battedBy': r.get('battedBy')}
 
 
 def _runRecord(r):

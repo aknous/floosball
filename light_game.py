@@ -95,6 +95,7 @@ def play(games, seed=20260927):
                    ret=phys.get('ret'), fumble=phys.get('fumble'),
                    note=((phys.get('rec') or {}).get('catchNote') or {}).get('kind'),
                    great=bool(((phys.get('rec') or {}).get('catchNote') or {}).get('great')),
+                   tipped=bool((phys.get('rec') or {}).get('tipped')), batted=(phys.get('rec') or {}).get('battedBy'),
                    effort=bool(((phys.get('rec') or {}).get('catchNote') or {}).get('effort')),
                    bpath=((phys.get('rec') or {}).get('catchNote') or {}).get('path'),
                    bdetail=((phys.get('rec') or {}).get('catchNote') or {}).get('detail'),
@@ -183,6 +184,17 @@ def report(rows, games):
               f"other {pct(sum(noteOf(r) not in ('dropped', 'broken up', 'off target') for r in inc), len(att)):.1f}%   "
               f"NFL 3.7 / 9.6 / 13.9 / 4.1")
         nG = len({r.get('game') for r in passes}) or 1
+        # ⚠️ TIPPED BALLS (`initiative._liveTip`), against NFL tracking (BDB 2021, 2018 weeks 1-8): 2.2% of attempts tipped,
+        # 1.9% at or behind the line; of tipped balls 8% caught, 12% intercepted; 11% of interceptions off a tip
+        live = [r for r in att if r.get('tipped') or r.get('batted')]
+        bat = [r for r in att if r.get('batted')]
+        ints = [r for r in att if r['outcome'] == 'interception']
+        if att:
+            print(f"  TIPPED {pct(len(live), len(att)):.2f}% of attempts (batted at the line {pct(len(bat), len(att)):.2f}%): "
+                  f"caught {pct(sum(r['outcome'] == 'complete' for r in live), len(live) or 1):.0f}%, "
+                  f"intercepted {pct(sum(r['outcome'] == 'interception' for r in live), len(live) or 1):.0f}%; "
+                  f"{pct(sum(bool(r.get('tipped') or r.get('batted')) for r in ints), len(ints) or 1):.0f}% of interceptions off a tip"
+                  f"   NFL 2.2% (1.9), 8%, 12%; 11%")
         print(f"  GREAT CATCHES {sum(bool(r.get('great')) for r in att)}: {sum(bool(r.get('great')) for r in att) / nG:.2f} a game")
     rets = [r['ret'] for r in passes if r.get('ret')]
     if rets:

@@ -52,10 +52,14 @@ def slim(t, f, every=2):
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     # a great catch rides the catch (`field_state.GREAT_CATCH_CHANCE`); a ball he went and got and lost rides the drop
     greatBy = {e.get('who') for e in t['events'] if e.get('kind') == 'catch how' and e.get('great')}
+    # a drop or a breakup that somebody then caught or picked off was a tip, not the end of it (`initiative._liveTip`)
+    lastTake = max((e['t'] for e in t['events'] if e.get('kind') in ('catch', 'interception')), default=-1)
     ev = [dict({'f': e['t'] // every, 'kind': e['kind'], 'who': slots.index(e['who']) if e.get('who') in slots else -1},
                **({'move': e['move']} if e['kind'] == 'move' else {}),
                **({'great': 1} if e['kind'] == 'catch' and e.get('who') in greatBy else {}),
                **({'effort': 1} if e['kind'] == 'dropped' and e.get('effort') else {}),
+               **({'batted': 1} if e['kind'] == 'broken up' and e.get('how') == 'batted' else {}),
+               **({'tip': 1} if e['kind'] in ('dropped', 'broken up') and e['t'] < lastTake else {}),
                **({'off': e['off']} if e['kind'] in ('catch', 'dropped') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
                    'hands': [slots.index(h) for h in e.get('hands', []) if h in slots]} if e['kind'] == 'whistle' and 'how' in e else {}))

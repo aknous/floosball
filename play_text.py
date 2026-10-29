@@ -196,6 +196,8 @@ def _catchHow(rec):
     great = bool(note.get('great'))            # one he had little chance to hold (`field_state.GREAT_CATCH_CHANCE`)
     if 'toe tap' in str(note.get('how') or ''):
         return ', a great toe-tap catch on the sideline' if great else ', toe-tapping the sideline'
+    if 'tipped' in tags:
+        return ', caught off a deflection'
     if great:
         if style and 'contested' in tags:
             return f', a spectacular {style} catch in traffic'
@@ -241,6 +243,12 @@ def _pass(play, rec):
         return ('Under pressure, ' if pressured else '') + f'{qb} throws it away'
 
     thing = label or 'pass'
+    if outcome == 'complete' and rec.get('caughtBy') and rec.get('caughtBy') != target:
+        # a tipped ball caught by somebody else (`initiative._liveTip`)
+        catcher = rec.get('caughtBy')
+        off = _name(play, (rec.get('catchNote') or {}).get('off')) or rcv
+        main = f"{qb}'s pass to {rcv} deflects off {off} into the hands of {_name(play, catcher)} {_yards(yds)}"
+        return main + _beats(play, rec, catcher) + _ending(play, rec, catcher) + _extras(play, rec, catcher)
     if outcome == 'complete':
         if label == 'checkdown':
             main = f'{qb} checks down to {rcv} {_yards(yds)}'
@@ -260,17 +268,23 @@ def _pass(play, rec):
     if outcome == 'interception':
         d = _name(play, rec.get('interceptedBy'))
         how = str(note.get('how') or '') if kind == 'pick how' else ''
-        result = (f'intercepted by {d}' if d else 'intercepted') + (', a diving pick' if 'diving' in how else '')
+        tipped = _name(play, note.get('off')) if 'tipped' in how else None
+        result = ((f'intercepted by {d}' if d else 'intercepted') + (f' off {tipped}\'s hands' if tipped else '')
+                  + (', a diving pick' if 'diving' in how else ''))
     elif kind == 'dropped' and note.get('effort'):
         result = 'off his fingertips'          # he went and got it and could not hold on: no drop
     elif kind == 'dropped':
         result = 'dropped'
     elif kind == 'broken up':
         d = _name(play, note.get('by'))
-        verb = {'hands': 'knocked away', 'hit': 'jarred loose'}.get(note.get('how'), 'broken up')
+        verb = {'hands': 'knocked away', 'hit': 'jarred loose', 'batted': 'batted down at the line'}.get(note.get('how'), 'broken up')
         result = f'{verb} by {d}' if d else verb
     elif kind == 'off target':
         result = 'off target'
+    elif kind == 'feet out':
+        # he came down with it, but not in bounds (`field_state.feetComeDown`)
+        by = note.get('by')
+        result = 'caught, but out of bounds' if by == target else f'caught out of bounds by {_name(play, by) or "the defense"}'
     else:
         result = 'incomplete'
     flat = thing == 'flat'                     # "a pass to X in the flat", never "the flat to X"

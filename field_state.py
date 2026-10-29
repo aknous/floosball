@@ -4075,6 +4075,32 @@ def _outBy(pos, field) -> float:
     return max(side, end)
 
 
+FEET_DOWN = _os.environ.get('FLOOS_FEET_DOWN', '1') not in ('0', 'False')   # (`resolveArrival`)
+FEET_DOWN_SECONDS = 0.15         # his next step after the catch, at his speed
+# ⚠️ ...AND A MAN CARRIED OUT CAN STILL DRAG HIS FEET IN. Asking only where his next step lands made 1.1% of attempts
+# catches out of bounds (0.03% before), when NFL receivers drag a toe in on most of them. Carried out, he gets his feet
+# down on his body control and focus -- a receiver mostly (`FEET_DRAG_AT_EVEN`), a defender, who does not practise it, half
+# as often -- and the further out his momentum takes him, the less often (`FEET_DRAG_YARDS`).
+FEET_DRAG_AT_EVEN = 0.85
+FEET_DRAG_DEFENSE = 0.5          # ...for a defender
+FEET_DRAG_SKILL = 0.01           # per point of agility over 80 (and half that of focus)
+FEET_DRAG_YARDS = 0.6            # his next step this far out halves it
+
+
+def feetComeDown(a, field) -> bool:
+    """Does he get his feet down in bounds after a catch: his next step (`FEET_DOWN_SECONDS` at his speed) is in, or he
+    drags them in on the play's private dice (`FEET_DRAG_AT_EVEN`)."""
+    nxt = (a.x + a.vxs * FEET_DOWN_SECONDS, a.y + a.vys * FEET_DOWN_SECONDS)
+    if inBounds(nxt, field):
+        return True
+    base = FEET_DRAG_AT_EVEN if a.side == OFFENSE else FEET_DRAG_DEFENSE
+    odds = base + (float(getattr(a, 'agility', 80.0)) - 80.0) * FEET_DRAG_SKILL \
+        + (float(getattr(a, 'focus', 80.0)) - 80.0) * FEET_DRAG_SKILL * 0.5
+    odds *= 0.5 ** (_outBy(nxt, field) / FEET_DRAG_YARDS)
+    rr = sideRandom(field, a.slot, 'feet down')
+    return rr is not None and rr.random() < max(0.02, min(0.97, odds))
+
+
 def _toeTaps(field, who) -> bool:
     """Does he get his feet down in bounds: close enough to the line, and his body control and focus on the play's
     private dice (`sideRandom`, so nothing else on the play moves)."""
@@ -8673,6 +8699,7 @@ def resolveArrival(field, rng):
     field._arrivalAtSpot = None
     field.pendingJar = None
     field.catchChance = None
+    field.pickOffHands = None
     if CATCH_ALONG_PATH and getattr(field, 'ball', None) is not None:
         _carryToCatch(field)
     # where the ball and its receiver met, kept for the film (`export.Tape.reach`); it decides nothing
@@ -8688,6 +8715,17 @@ def resolveArrival(field, rng):
     out = _resolveArrival(field, rng)
     if CATCH_NEEDS_FEET_IN and out[0] in ('intercepted', 'complete') and out[1]:
         who = field.get(out[1])
+        # ⚠️ AND HIS NEXT STEP COMES DOWN IN BOUNDS (owner, 2026-10-28, the MIA/VAN film Q1 4:20: *"it seems really
+        # improbable that a tip interception would happen, its at the corner of the endzone right on the sideline"*). Only
+        # where he stood at the catch was asked: a corner 0.15 yd inside the sideline, running at it at 3 yd/s, picked it and
+        # was out the next frame. A catch is two feet down in bounds; where his momentum puts his next step
+        # (`FEET_DOWN_SECONDS`) has to be in, or he owns the toe tap and makes it (`_toeTaps`).
+        if (who is not None and FEET_DOWN and inBounds(who.pos, field) and not feetComeDown(who, field)
+                and not (ownsToeTap(who) and _toeTaps(field, who))):
+            field.catchNote = {'kind': 'feet out', 'by': out[1]}
+            field.moveLog = getattr(field, 'moveLog', []) + [(who.slot, None, 'feet out')]
+            _landDives(field)
+            return ('incomplete', out[1], out[2], out[3])
         if (who is not None and not inBounds(who.pos, field) and out[0] == 'complete'
                 and ownsToeTap(who) and _toeTaps(field, who)):
             field.catchNote = _graded(field, {'kind': 'catch how', 'by': out[1], 'how': 'toe tap'})
@@ -8756,7 +8794,13 @@ def catchNote(field, out):
         return note if tags or note.get('great') else None
     if kind == 'intercepted':
         tags = how(field.get(who), dD)
-        return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags)} if tags else None
+        # ⚠️ A BALL OFF THE RECEIVER'S HANDS SAYS SO (owner, 2026-10-28, the BUF/TAM film Q1 2:14: *"the ball goes right to
+        # the receiver, but then it redirects into the defenders arms, almost like it bounced off the receiver"*). It did:
+        # he was there first with a man a yard behind him, did not hold it, and the man behind him laid out for it.
+        off = getattr(field, 'pickOffHands', None)
+        if off:
+            tags.append('tipped')
+        return {'kind': 'pick how', 'by': who, 'how': ' '.join(tags), **({'off': off} if off else {})} if tags else None
     if who is not None:
         return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None),
                 'path': getattr(field, 'breakupPath', None), 'detail': getattr(field, 'breakupDetail', None)}
@@ -8978,6 +9022,8 @@ def _resolveArrival(field, rng):
         if rng.random() < holdR:
             return ('complete', b.to, dR, dD)
         if rng.random() < holdD:
+            if lateR <= 0.0:
+                field.pickOffHands = r.slot     # his hands were on it first (`catchNote`)
             return ('intercepted', best.slot, dR, dD)
         field.breakupHow, field.breakupPath = 'ball', 'both'
         return ('incomplete', best.slot, dR, dD)
@@ -9090,6 +9136,8 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     pick = CATCH_DICE_I0 * _m.exp(CATCH_DICE_IA * air / 10.0) * (CATCH_DICE_IN if nearer < 0 else 1.0 / CATCH_DICE_IN)
     pick *= _m.exp(-tilt * 0.5)
     if rng.random() < min(0.7, pick):
+        if nearer > 0:
+            field.pickOffHands = r.slot         # he got there first and could not hold it: off his hands (`catchNote`)
         return ('intercepted', d.slot, dR, dD)
     # ⚠️ A BALL NOBODY TOUCHED IS NOT A BREAKUP (owner, 2026-10-26). The dice credited the defender with every contested
     # ball not caught; with the receiver there first and the ball outside the defender's reach, it is the receiver's (a
@@ -16216,12 +16264,19 @@ class CarryTheBall(Objective):
         leaves late enough to hit the exchange at speed. `timeToCover` is the engine's own inverse of
         how he moves, so the moment he goes is his, not a constant.
         """
-        if self.concept != 'draw' or self.tookIt:
+        if self.concept != 'draw' or self.tookIt or getattr(self, '_drawLeft', False):
             return False
         at = self.meshAt(field)
         mx, my = self.meshPoint(a, field)
         need = timeToCover(a, _field.distance(a.pos, (mx, my)))
-        return at - field.clock > need + getattr(field, 'sliceSeconds', 0.0)
+        if at - field.clock > need + getattr(field, 'sliceSeconds', 0.0):
+            return True
+        # ⚠️ HE LEAVES ONCE (owner, 2026-10-28: *"occassionally on handoffs, the RB hesitates when getting the ball"*). Asked
+        # again every step, the question came back yes once he was moving -- a man at speed needs less time to reach the
+        # exchange than the one standing who asked it -- so he set, went, stopped dead on the spot for a third of a second,
+        # and went again (2% of handoffs: every draw).
+        self._drawLeft = True
+        return False
 
     def meshPoint(self, a, field):
         return self.mesh if self.mesh is not None else meshPoint(field.los, a.y, self.gap)
@@ -16245,8 +16300,8 @@ class CarryTheBall(Objective):
         # ⚠️ AND WHILE HE IS READING AT THE SPEED OF THE PLAY (`CARRIER_READING_PACE`): `pace` only throttles a man
         # who is arriving, so without this the reading pace was computed and ignored -- measured byte-identical.
         read = self._readingSpeed(a, field)
-        ctl = self._trafficSpeed(a, field) if (CONTROL_IN_TRAFFIC and field.clock >= self.meshAt(field)) else None
-        return ((field.clock < self.meshAt(field) and not withBall) or (self.following and FOLLOW_PACES)
+        ctl = self._trafficSpeed(a, field) if (CONTROL_IN_TRAFFIC and not self._beforeMesh(a, field)) else None
+        return ((self._beforeMesh(a, field) and not withBall) or (self.following and FOLLOW_PACES)
                 or self.easing or (read is not None and read < a.topSpeed - 1e-6)
                 or (ctl is not None and ctl < a.topSpeed - 1e-6))
 
@@ -16285,6 +16340,18 @@ class CarryTheBall(Objective):
         cs = top * CRITICAL_SPEED_SHARE
         d = max(0.0, min(1.0, (float(getattr(a, 'discipline', 80.0)) - 60.0) / 40.0))
         return cs + (top - cs) * d
+
+    def _beforeMesh(self, a, field) -> bool:
+        """Is the exchange still ahead of him?
+
+        ⚠️ NOT ONCE THE BALL IS IN HIS HANDS (owner, 2026-10-28, the TOR/SLC film Q1 10:02 and 9:19: *"there still seems to
+        be some hesitation by the RB on the handoff"*). Once the passer has let go, the exchange is the play's set moment
+        (`meshSeconds`, about a second on an inside run); a passer who got to him early handed it over at 0.69 s, and the
+        back went on to the exchange point and stood there holding it until the second was up -- a quarter-second stop with
+        the ball. In his hands, the exchange is done and he runs."""
+        if field.ballCarrier == a.slot and not (self.reverseTo and self.revMesh is not None):
+            return False
+        return field.clock < self.meshAt(field)
 
     def meshAt(self, field) -> float:
         """When the exchange can happen: the called moment, or when his quarterback gets there.
@@ -16328,7 +16395,7 @@ class CarryTheBall(Objective):
         if self.reverseTo and self.revMesh is not None and field.ballCarrier == a.slot:
             return self._revPace(a, field)
         at = self.meshAt(field)
-        if field.clock >= at:
+        if not self._beforeMesh(a, field):
             if CONTROL_IN_TRAFFIC and a.heldTarget is not None:
                 ctl = self._trafficSpeed(a, field)
                 read0 = self._readingSpeed(a, field)
@@ -16425,7 +16492,7 @@ class CarryTheBall(Objective):
             # and 3.5 onto the sweep side, so the back's sweep runs through that, timed to it (`pace`).
             sgn = 1.0 if GAPS.get(self.gap, 0.0) >= 0.0 else -1.0
             return (self.revMesh[0], self.revMesh[1] + sgn * END_AROUND_RUN_THROUGH)
-        if field.clock < self.meshAt(field) and not withBall:
+        if self._beforeMesh(a, field) and not withBall:
             if self._drawSet(a, field):
                 return (a.x, a.y)
             if self.throughMesh and self.mesh is not None:
