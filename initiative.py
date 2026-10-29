@@ -3676,6 +3676,21 @@ THROW_FLINCH_YARDS = 3.0         # a free rusher this close as he throws can mak
 THROW_FLINCH_SHARE = float(_os.environ.get('FLOOS_THROW_FLINCH_SHARE', '4.0'))   # ...this x (nearness x lack of poise), capped at all of it
 THROW_FLINCH_SPREAD = float(_os.environ.get('FLOOS_THROW_FLINCH_SPREAD', '1.0'))   # release sd x (1 + this x his flinch)
 THROW_FLINCH_JUDGE = float(_os.environ.get('FLOOS_THROW_FLINCH_JUDGE', '0.15'))   # lead and carry sd x (1 + this x his flinch)
+# ⚠️ IN THE GRASP HE GETS IT OFF, BUT NOT WELL (owner, 2026-10-29: *"yes take on the miss under pressure"*). A passer a
+# rusher has hold of (`wrapping`) still throws (`_throwingMotion`: forced, under duress) -- and threw it as well as from a
+# clean pocket: of the sim's throws with a rusher inside 1.5 yd, 62% were made in a man's grasp, caught 59% and picked
+# 7.1%, where the NFL completes 35% with a rusher that close and 39% when PFF charged a hit (BDB 2023,
+# `bdb2023_throw_pressure.py`). His feet and his trunk are the man's, so his release spreads like an off-platform throw
+# (the flinch and the imbalance beside it). ⚠️ ANCHORED, NOT DERIVED, like `SACK_STRIP_K`: set against those NFL rates.
+# ⚠️ ZERO, AND WHY (2026-10-29): spreading the held release only moved the misses onto defenders -- 1x: caught 56% / picked
+# 10.9%; 2x: 53% / 7.2%; 4x: 38% / 10.1%, against the NFL's 39% / 5.2% with the passer hit. The decision is the lever
+# (`HELD_THROWS_AWAY`), not the miss.
+THROW_HELD_SPREAD = float(_os.environ.get('FLOOS_THROW_HELD_SPREAD', '0.0'))
+# ⚠️ OFF, AND WHY (2026-10-29). Held, his own throws come right: caught 59 -> 38% (NFL 39% hit), picked 7.1 -> 6.5% (5.2).
+# The league does not: 3 seeds x 60, throwaways 7.8 -> 10.5% of attempts (NFL 4.1), completion 64.4 -> 61.2 (65), Y/A 7.08
+# -> 6.68 (7.1), INT 3.31 -> 3.21. The NFL's hit passer mostly throws a bad ball that falls incomplete; ours, given the
+# choice, throws it away -- and a bad ball here is either in a defender's reach or deliberate. That is the open question.
+HELD_THROWS_AWAY = _os.environ.get('FLOOS_HELD_AWAY', '0') not in ('0', 'False')   # (`_resolveThrow`)
 ROLLOUT_SET_SHARE = 1.5         # a rollout is planted once he is down to this x his stepping pace (`_onTimeRelease`)
 THROW_STEP_PACE = float(_os.environ.get('FLOOS_THROW_STEP_PACE', '2.0'))     # yd/s: the pace of a step into a throw
 THROW_STEP_REF = float(_os.environ.get('FLOOS_THROW_STEP_REF', '2.0'))       # yd/s toward his man at the release: all of it
@@ -3816,6 +3831,7 @@ def _throwingMotion(state, rng, receiver=None):
             q.throwDrive = drive
             q.throwPower = (1.0 - THROW_LEGS_SHARE) + THROW_LEGS_SHARE * max(0.0, min(1.0, drive / ref))
             q.releaseImbalance = float(getattr(q, 'imbalance', 0.0))
+            q.releaseHeld = any(d.wrapping == 'qb' for d in fld.side(_fs.DEFENSE))   # a man has hold of him (`THROW_HELD_SPREAD`)
             q.balanceOn = bool(_fs.PASSER_BALANCE)
             q.chosenSpeed = keptSpeed
     return None
@@ -4280,6 +4296,26 @@ def _resolveThrow(state, receiver, openness, rng):
     state.releaseAt = state.field.clock if state.field is not None else None          # when he let it go (a report)
     if THROW_MOTION and _throwingMotion(state, rng, receiver) == 'sack':
         return _out(state)
+    _qh = state.field.get('qb') if state.field is not None else None
+    if HELD_THROWS_AWAY and _qh is not None and getattr(_qh, 'releaseHeld', False):
+        # ⚠️ IN A MAN'S GRASP HE MAKES THE PRESSURED PASSER'S CALL (owner, 2026-10-29: *"yes try it"*). Held, he always
+        # forced it to his man -- never once threw it away -- and of those throws 59% were caught and 7.1% picked, where
+        # the NFL completes 39% with the passer hit (BDB 2023, `bdb2023_throw_pressure.py`). Widening his miss instead
+        # made it worse (at 5x: 38% caught, ~10% picked: a wild ball finds a defender). The choice is his temper, as
+        # under pressure everywhere else (`Passer.desire`): the reckless man forces it, the rest get rid of it where the
+        # rules let them (`_throwItAway`, `GROUNDING`), and with nowhere legal to put it he throws to his man.
+        # in the order the pocket answers the rush (`_answerTheRush`): a man open enough gets it; then his temper
+        _openEnough = _seenOpenness(state, openness, receiver['slot']) >= (state.concept.get('throwBar') if getattr(state, 'concept', None)
+                                                                        and state.concept.get('throwBar') else _windowHeTakes(state))
+        _hr = _fs.sideRandom(state.field, 'qb', 'heldaway', round(state.field.clock, 3))
+        if not _openEnough and _hr is not None and _hr.random() >= _fs.recklessOf(_qh):
+            _job = _fs.liveObjective(_qh)
+            _was = getattr(_job, 'scrambling', None)
+            done = _throwItAway(state, openness, 'heldAway')
+            if done is not None:
+                return done
+            if _job is not None and _was is not None:
+                _job.scrambling = _was              # held, he cannot leave: he throws to his man (`_throwItAway`'s fallback)
     d = state.defenders.get(receiver['slot'], {})
     air = _routes.tierYards(_routes.routeSpec(receiver['route'])['tier'])
     sep = _cov.separationFrom(openness)
@@ -4539,7 +4575,9 @@ def _resolveThrow(state, receiver, openness, rng):
                 # ⚠️ AND FALLING AWAY FROM IT IS AN OFF-PLATFORM THROW: the more of his step went away from the rusher, the
                 # wider his release (NFL, a rusher within 1.5 yd: the miss p75 3.00 against 2.29 clean, the median not
                 # moving). From a standstill the flinch is a launch, not a brake, so the balance meter does not see it.
-                * (1.0 + THROW_FLINCH_SPREAD * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0) * _run))
+                * (1.0 + THROW_FLINCH_SPREAD * float(getattr(fld.get('qb'), 'throwFlinch', 0.0) or 0.0) * _run)
+                # ⚠️ AND A MAN WHO HAS HOLD OF HIM HAS TAKEN HIS PLATFORM (`THROW_HELD_SPREAD`)
+                * (1.0 + (THROW_HELD_SPREAD if getattr(fld.get('qb'), 'releaseHeld', False) else 0.0)))
         _th = (_rr.gauss if _rr is not None else rng.gauss)(0.0, _math.radians(_sig))
         _lat = _td * _math.tan(_th)
         aimX, aimY = aimX - _uy * _lat, aimY + _ux * _lat
