@@ -177,11 +177,7 @@ class PlayerDevelopment:
         # Per-player decline severity: scale the drop so some players age gracefully
         # and others fall off a cliff, instead of every vet following the same arc.
         if ctx.phase == CareerPhase.DECLINING and change < 0:
-            change = change * ctx.declineFactor * decline
-            if decline == 1.0:
-                change = round(change)
-        elif change > 0:
-            change = change * rise
+            change = round(change * ctx.declineFactor)
         # Positive growth is capped at TRUE SKILL (the reliable target). A gated
         # per-season overshoot roll — likelier with good coaching/facilities —
         # lifts the cap to the potential ceiling, letting a few players exceed

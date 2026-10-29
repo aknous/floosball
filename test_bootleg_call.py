@@ -33,7 +33,8 @@ class TheCall(unittest.TestCase):
     def _calls(self, bias, resolver, n=4000):
         team = types.SimpleNamespace()
         game = types.SimpleNamespace(offensiveTeam=team, homeTeam=team,
-                                     homeOffGameplan=types.SimpleNamespace(bootBias=bias))
+                                     homeOffGameplan=types.SimpleNamespace(bootBias=bias),
+                                     _finalSnapIsAHeave=lambda: False)   # no drive clock (`Game._finalSnapIsAHeave`)
         was = PR.activeName
         PR.activeName = lambda: resolver
         G._random.seed(7)

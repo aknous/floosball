@@ -21,19 +21,21 @@ from test_frames_buzzer import framesGame
 
 
 def mustThrowOn(g):
-    """The mustThrow the pass play hands target selection, on one real pass snap."""
+    """The mustThrow the pass play decides on one real pass snap (`Play._mustThrowNow`): the pocket walk reads it when
+    it is on, target selection when it is not, so the rule is what is spied on rather than either of its readers."""
     seen = []
-    orig = FG.Play.selectPassTarget
+    orig = FG.Play._mustThrowNow
 
     def spy(self, *a, **kw):
-        seen.append(kw.get('mustThrow'))
-        return orig(self, *a, **kw)
-    FG.Play.selectPassTarget = spy
+        out = orig(self, *a, **kw)
+        seen.append(out)
+        return out
+    FG.Play._mustThrowNow = spy
     try:
         random.seed(0); np.random.seed(0); clear_all_batch_caches()
         g.play.passPlay(g._selectPassPlay('medium'))
     finally:
-        FG.Play.selectPassTarget = orig
+        FG.Play._mustThrowNow = orig
     return seen[0] if seen else None
 
 

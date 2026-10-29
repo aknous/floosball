@@ -43,7 +43,7 @@ screens = 0
 for i in range(40):
     random.seed(i); np.random.seed(i)
     s = Scenario().situation(quarter=2, clock=3, down=1, distance=10, ballOn=42)
-    s.game.play.passPlay('Play9')
+    s.game.play.passPlay('HailMary1')
     screens += (s.game.play.insights.get('pass') or {}).get('checkdown') == 'screen'
 constants.RB_SCREEN_CHANCE = _saved
 expect(f"the screen never replaces the heave ({screens} of 40)", screens == 0)

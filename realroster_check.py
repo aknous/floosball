@@ -306,6 +306,8 @@ def callPass(sit, rng):
     stub = types.SimpleNamespace(down=sit['down'], yardsToFirstDown=sit['ytg'],
                                  gameRules=types.SimpleNamespace(downsPerSeries=4),
                                  yardsToEndzone=sit['toEndzone'])
+    stub._decisionYardsToGo = lambda: sit['ytg']        # no drive clock: the marker (`Game._decisionYardsToGo`)
+    stub._driveClockFinalSnap = lambda: False
     w = _G.Game._applyFieldDepthGate(stub, _G.Game._getBasePlayWeights(stub))
     tiers = ('short', 'medium', 'long', 'deep')
     pick = rng.random() * sum(w[t] for t in tiers)

@@ -5584,7 +5584,7 @@ class Game:
         # tier the caller asked for (`_finalSnapIsAHeave`).
         if self._finalSnapIsAHeave():
             self.play.insights['playCall'] = 'hailMary'
-            return 'Play9'
+            return 'HailMary1'
         import routes as _routes
         from constants import CONCEPT_COVERAGE_WEIGHT
         pools = PASS_POOLS_BY_TIER
@@ -5989,7 +5989,7 @@ class Game:
         """Sample from the weight distribution and execute the chosen play."""
         if self._finalSnapIsAHeave():
             self.play.insights['playCall'] = 'hailMary'
-            self.play.passPlay('Play9')
+            self.play.passPlay('HailMary1')
             self.play.targetSideline = False
             return
         playCall = _random.choices(
@@ -20326,6 +20326,31 @@ class Play():
             openness *= _rtsep.coverageEdge(route, coverage)
         return self._compressOpenness(max(0, min(100, openness))), round(effectiveRouteRunning)
     
+    def _mustThrowNow(self) -> bool:
+        """Desperation: the QB must force a throw because throwing it away would end the drive or the game unfavorably
+        (4th down while trailing, time expiring while trailing, a drive clock's last snaps). Read through
+        `_situationalClock`, so in Frames trailing is IN THE FRAME and late is the frame's end. ⚠️ ONE RULE FOR BOTH
+        DECIDERS: the pocket walk (`qb_decision`, this branch) makes the throwaway call when it is on and the target read
+        when it is not; the walk had its own rule -- any last down, or Q4's last 30 s, whatever the score -- so the Frames
+        fix below never reached it (merge with main, 2026-10-28)."""
+        _sq, _ss, _sm = self.game._situationalClock()
+        if _sm is None:
+            _sm = (self.game.homeScore - self.game.awayScore) * (1 if self.offense == self.game.homeTeam else -1)
+        isTrailing = _sm < 0
+        isTied = _sm == 0
+        isFourthDown = self.game.down == self.game.gameRules.downsPerSeries
+        isTimeExpiring = _ss <= 30
+        isLateGame = _sq >= 4
+        mustThrow = isFourthDown and (isTrailing or (isTied and self.game.currentQuarter >= 5))
+        if not mustThrow and isLateGame and isTimeExpiring and isTrailing:
+            mustThrow = True
+        # Drive-clock do-or-die: on the last snap of a winding-down possession clock,
+        # a throwaway/checkdown just hands over the ball — force a real attempt (when
+        # there's a reason to press: trailing or tied).
+        if not mustThrow and self.game._driveClockLow() and (isTrailing or isTied):
+            mustThrow = True
+        return mustThrow
+
     def selectPassTarget(self, targetList: list, qbVision: int, qbDiscipline: int, mustThrow: bool = False, aggression: float = 0.0):
         """
         Stage 2: QB finds and selects a receiver based on vision and aggression.
@@ -21222,9 +21247,8 @@ class Play():
             from constants import POCKET_CHECKPOINTS_ENABLED as _POCKET_ON
             if _POCKET_ON and self._pocketSequence and targetList:
                 import qb_decision as _qd
-                _mustThrow = bool(
-                    self.game.down == self.game.gameRules.downsPerSeries
-                    or (self.game.currentQuarter >= 4 and self.game.gameClockSeconds <= 30))
+                # the same rule as the target read below (`_mustThrowNow`): the walk makes that call when it is on
+                _mustThrow = self._mustThrowNow()
                 _skills = set()
                 # ⚠️ OWNED, NOT DERIVED. This block used to fake the option-count model by
                 # reading mobility directly (escape at 82, tuck at 76), which made every
@@ -21427,22 +21451,7 @@ class Play():
             # Beans, down 4-8 in frame 3 with 0:43 left but up 19-17 overall, went for it
             # on 4th & 9 and the QB threw it away. `_situationalClock` is the real quarter,
             # clock and score in every other format.
-            _sq, _ss, _sm = self.game._situationalClock()
-            if _sm is None:
-                _sm = (self.game.homeScore - self.game.awayScore) * (1 if self.offense == self.game.homeTeam else -1)
-            isTrailing = _sm < 0
-            isTied = _sm == 0
-            isFourthDown = self.game.down == self.game.gameRules.downsPerSeries
-            isTimeExpiring = _ss <= 30
-            isLateGame = _sq >= 4
-            mustThrow = isFourthDown and (isTrailing or (isTied and self.game.currentQuarter >= 5))
-            if not mustThrow and isLateGame and isTimeExpiring and isTrailing:
-                mustThrow = True
-            # Drive-clock do-or-die: on the last snap of a winding-down possession clock,
-            # a throwaway/checkdown just hands over the ball — force a real attempt (when
-            # there's a reason to press: trailing or tied).
-            if not mustThrow and self.game._driveClockLow() and (isTrailing or isTied):
-                mustThrow = True
+            mustThrow = self._mustThrowNow()
             # ⚠️ THE WALK ALREADY MADE THIS CALL. Re-running `selectPassTarget` here would
             # be a SECOND opinion on the same question, and the two would disagree — the
             # walk knows about the pocket and this does not. Where a decision has been
