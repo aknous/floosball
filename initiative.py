@@ -4734,10 +4734,14 @@ def _resolveThrow(state, receiver, openness, rng):
         # knocked down or played on (`_reachInFlight`, `_liveTip`)
         b = fld.ball
         pos, vel = b.posAt(b.flown()), b.velAt(b.flown())
+        _endFlightHere(fld)                                    # the ball as it met his hand, for the film
         fld.ball = None
         outcome, byWho, dR, dD = _playInFlight(state, fld, rng, reached, receiver['slot'], pos, vel)
         note0 = {'kind': 'broken up', 'by': reached}           # a tip off him that somebody caught was off his hands
-        flying = None
+        # ⚠️ KNOCKED DOWN, NOT GONE (owner, 2026-10-29, film g31 Q1 1:17: *"the ball just disappears at the spot where its
+        # broken up"*). A ball he got a hand to and that died is the after-whistle film's to knock away (`_afterTheWhistle`,
+        # 'broken up'), as at the catch point; a tip that stayed live has already been played (`_liveTip`).
+        flying = b if (outcome == 'incomplete' and not getattr(state, 'tipped', False)) else None
     else:
         fld._jarLater = _fs.CATCH_HIT_ON_CONTACT       # a hit coming lands when he gets there (`field_state.jarOnContact`)
         outcome, byWho, dR, dD = _fs.resolveArrival(fld, rng)
