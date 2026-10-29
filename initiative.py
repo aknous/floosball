@@ -4145,6 +4145,9 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
 def _playInFlight(state, fld, rng, slot, rcvSlot, pos, vel):
     """He has his hands on a ball going by (`_reachInFlight`): caught, or off his hands. (outcome, byWho, dR, dD)."""
     a, r = fld.get(slot), fld.get(rcvSlot)
+    # where it met him, for the film (`export.Tape.reach`): his hands to it, at the catch point's own record; decides nothing
+    fld.arrivalPoint = dict(ball=(pos[0], pos[1], pos[2]), r=((r.x, r.y) if r is not None else (pos[0], pos[1])),
+                            to=rcvSlot, d={slot: (a.x, a.y)}, flipped=bool(getattr(fld, 'flipped', False)))
     pick = _pickChance(a, getattr(r, 'hands', 80.0) if r is not None else 80.0, pos, vel)
     rnd = _fs.sideRandom(fld, slot, 'reachcatch', round(fld.clock, 3)) or rng
     if rnd.random() < pick:
@@ -4155,7 +4158,7 @@ def _playInFlight(state, fld, rng, slot, rcvSlot, pos, vel):
         fld.catchNote = {'kind': 'pick how', 'by': slot, 'how': 'undercut'}
         fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, rcvSlot, 'undercuts it')]
         return ('intercepted', slot, 99.0, 0.0)
-    fld.catchNote = {'kind': 'broken up', 'by': slot, 'on': rcvSlot, 'how': 'hands', 'path': 'flight'}
+    fld.catchNote = {'kind': 'broken up', 'by': slot, 'on': rcvSlot, 'how': 'ball', 'path': 'flight'}   # his hands on it
     fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, rcvSlot, 'gets a hand to it')]
     live, who = _liveTip(state, fld, rng, slot, 'breakup', pos, vel)
     return (live, who if live != 'incomplete' else slot, 99.0, 0.0)

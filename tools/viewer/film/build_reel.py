@@ -61,6 +61,8 @@ def slim(t, f, every=2):
                **({'batted': 1} if e['kind'] == 'broken up' and e.get('how') == 'batted' else {}),
                **({'tip': 1} if e['kind'] in ('dropped', 'broken up') and e['t'] < lastTake else {}),
                **({'off': e['off']} if e['kind'] in ('catch', 'dropped') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
+               # ...and a defender's hands on a ball he knocked away (`export.Tape.handsOn`: `reachWho` is the man the hands are)
+               **({'off': e['off']} if e['kind'] == 'broken up' and e.get('off') and e.get('reachWho') == e.get('who') else {}),
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
                    'hands': [slots.index(h) for h in e.get('hands', []) if h in slots]} if e['kind'] == 'whistle' and 'how' in e else {}))
           for e in t['events'] if e.get('kind') in keep or (e.get('kind') == 'move' and e.get('move') in MOVES)]
