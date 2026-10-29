@@ -182,6 +182,10 @@ CAP_BLEEDS_AT_GRIP = True
 # what emerges, never a target.
 BALANCE_ENABLED = False
 SCRAMBLER_RUNS_AS_CARRIER = _os.environ.get('FLOOS_SCRAMBLER_CARRIER', '1') not in ('0', 'False')   # see `_withinGrip`
+ESCAPE_RUNS_THE_LANE = _os.environ.get('FLOOS_ESCAPE_LANE', '1') not in ('0', 'False')   # see `Passer._escapeLane`
+ESCAPE_ACCELERATES = _os.environ.get('FLOOS_ESCAPE_ACCEL', '1') not in ('0', 'False')   # (`Passer._escapeLane`)
+ESCAPE_LOOK_STEP = 0.1           # seconds between the points he checks along a heading
+ESCAPE_LOOK_SECONDS = 3.0        # ...and how far ahead
 BALANCE_SAFE_SHARE = 0.85          # of the grip the ground offers now; below it nothing builds
 # ⚠️ GROUNDED, AND THE FIRST GUESS FAILED IT: real players stay above 85% of their own limit for p50 0.2 / p99 0.6-0.7 /
 # max ~1.0 s (`bdb_envelope.py`, unbroken spells, four weeks, every position group alike) -- healthy men, every week. A
@@ -766,6 +770,7 @@ class Passer(Objective):
     scrambling: bool = False                 # he has left the pocket, and will not go back
     scrambleAt: Optional[float] = None       # play-clock time he did
     scrambleSide: float = 0.0                # the way he rolled, once chosen
+    escapeLane: Optional[Tuple[float, float]] = None   # the heading he escapes on, read once (`_escapeLane`)
     # ⚠️ A ROLLOUT IS NOT A SCRAMBLE (owner, 2026-10-13: *"lets add the rollout skill. it could be part of designed play
     # or from pressure"*). Both move him off the spot along the same roll (`target`), but a scramble is after the routes
     # -- whoever he sees open -- and a rollout is the play still running: he works his progression on the move, on its
@@ -892,10 +897,21 @@ class Passer(Objective):
         his own men are bodies too. It replaces 'is he agile enough', which sent half the most athletic passers in the
         league out of the pocket whatever was waiting for them (measured 2026-10-06: 46-48% of elite-presence
         dropbacks)."""
+        return self._escapeLane(a, field, d)[0]
+
+    def _escapeLane(self, a, field, d):
+        """(yards, ux, uy): the ground on his best heading out and the heading itself (`_groundToEscape`). ⚠️ THE ONE READ
+        OF WHERE HE GOES (owner, 2026-10-29: *"it does feel like the QB will kind of get trapped by their own lineman and run
+        into rushers because of it"*). He decided to leave on the ground this found -- his own men and the held rushers
+        bodies in the way -- and then ran somewhere else: away from the nearest FREE man on a fixed climb, which is often the
+        other side and straight into the bodies the read had steered round. 57% of the time a rusher first got within two
+        yards he wanted out, and a third of those ended in a sack. With `ESCAPE_RUNS_THE_LANE` he runs the heading this
+        found, and it looks both ways: the threat's own side scores short because the threat is in it."""
         vc = max(1.0, _field.yardsPerSecond(float(getattr(a, 'speed', 80.0))))
         side = -1.0 if d.y > a.y else 1.0
         if abs(d.y - a.y) < 0.5:
             side = -1.0 if a.y > 0.0 else 1.0
+        sides = (side, -side) if ESCAPE_RUNS_THE_LANE else (side,)
         speedOf = (field.rating if hasattr(field, 'rating')
                    else (lambda slot, name, default=80.0: float(getattr(field.get(slot), name, default))))
         men = []
@@ -909,16 +925,40 @@ class Passer(Objective):
             else:
                 vd = _field.yardsPerSecond(speedOf(m.slot, 'speed', 80.0))
                 men.append((m.x, m.y, vd, reactsReach(m, a, vd, tacklerReach(m)) if PASSER_DICE else tacklerReach(m)))
-        best = 0.0
-        for deg in (20.0, 35.0, 50.0, 65.0, 80.0, 95.0):
-            th = _m.radians(deg)
-            ux, uy = _m.cos(th), side * _m.sin(th)
-            t = 99.0
-            for mx, my, vd, reach in men:
-                tc = _contactTime(a.x - mx, a.y - my, ux, uy, vc, vd, reach)
-                if tc is not None and tc < t:
-                    t = tc
-            best = max(best, vc * t)
+        best = (0.0, _m.cos(_m.radians(50.0)), side * _m.sin(_m.radians(50.0)))
+        lo, hi = sidelines(field) if hasattr(field, 'hashY') else (-99.0, 99.0)
+        # ⚠️ HE STARTS FROM WHERE HIS FEET ARE, NOT AT TOP SPEED (owner, 2026-10-29, pocket decisions). Read at his full
+        # speed from the first instant, a passer planted in the pocket with a free man two yards off found ten yards of
+        # ground and pulled it down to run -- a third of the escapes at the moment pressure arrived ended in a sack, the
+        # passer standing still when it came. His ground is his own legs' (`distanceIn`, from the speed he has) against
+        # each man's reach and the ground that man covers at his pace.
+        acc = ESCAPE_ACCELERATES
+        ts = [ESCAPE_LOOK_STEP * k for k in range(1, int(ESCAPE_LOOK_SECONDS / ESCAPE_LOOK_STEP) + 1)] if acc else ()
+        run = [distanceIn(a, t) for t in ts] if acc else ()
+        for sd in sides:
+            for deg in (20.0, 35.0, 50.0, 65.0, 80.0, 95.0):
+                th = _m.radians(deg)
+                ux, uy = _m.cos(th), sd * _m.sin(th)
+                if acc:
+                    yards = run[-1]
+                    for t, s_ in zip(ts, run):
+                        px, py = a.x + ux * s_, a.y + uy * s_
+                        if any(_m.hypot(px - mx, py - my) <= reach + vd * t for mx, my, vd, reach in men):
+                            yards = s_
+                            break
+                else:
+                    t = 99.0
+                    for mx, my, vd, reach in men:
+                        tc = _contactTime(a.x - mx, a.y - my, ux, uy, vc, vd, reach)
+                        if tc is not None and tc < t:
+                            t = tc
+                    yards = vc * t
+                if ESCAPE_RUNS_THE_LANE and abs(uy) > 1e-6:
+                    # the sideline is in the way too
+                    room = ((hi - 1.0 - a.y) / uy) if uy > 0.0 else ((lo + 1.0 - a.y) / uy)
+                    yards = min(yards, max(0.0, room))
+                if yards > best[0]:
+                    best = (yards, ux, uy)
         return best
 
     def _escapeBar(self, a) -> float:
@@ -1297,7 +1337,13 @@ class Passer(Objective):
                 g = _m.hypot(d.x - a.x, d.y - a.y)
                 if g < gap:
                     worst, gap = d, g
-            if worst is not None:
+            if ESCAPE_RUNS_THE_LANE and self.escapeLane is None and not self.rolling:
+                _t, th = pocketThreat(field, a)
+                if th is not None:
+                    lane = self._escapeLane(a, field, th)
+                    self.escapeLane = (lane[1], lane[2])
+                    self.scrambleSide = 1.0 if lane[2] >= 0.0 else -1.0
+            if worst is not None or self.escapeLane is not None:
                 # ⚠️ HE ROLLS OUT, HE DOES NOT RETREAT. Fleeing straight away from the nearest
                 # threat -- usually the man coming through the middle -- ran him backwards: measured,
                 # a heading of ~165 degrees and 9-13 yards deep when he tucked it, so every run had to
@@ -1306,7 +1352,7 @@ class Passer(Objective):
                 # ⚠️ ONCE HE HAS CHOSEN A WAY HE KEEPS GOING. Re-choosing off whoever is nearest at
                 # each decision had him dithering left and right as the nearest man changed --
                 # measured, a median 1.8 yd/s nearly a second into the scramble.
-                if not self.scrambleSide:
+                if not self.scrambleSide and worst is not None:
                     dy = a.y - worst.y
                     if abs(dy) < 0.5:
                         dy = -a.y if abs(a.y) > 0.5 else 1.0
@@ -1345,9 +1391,13 @@ class Passer(Objective):
                 # there was nowhere left to go but sideways). Still looking to throw, he keeps room to
                 # set his feet and put it over his own line (`SCRAMBLE_THROW_DEPTH`).
                 cap = field.los - (SCRAMBLE_THROW_DEPTH if SCRAMBLE_DRIFTS else 1.0)
+                lo, hi = sidelines(field)
+                if self.escapeLane is not None:
+                    # the heading he read the ground on (`_escapeLane`), climbing no further than a throwing depth
+                    ux, uy = self.escapeLane
+                    return (min(cap, a.x + ux * SCRAMBLE_STEP), max(lo + 2.0, min(hi - 2.0, a.y + uy * SCRAMBLE_STEP)))
                 tx = (min(cap, a.x + SCRAMBLE_STEP) if SCRAMBLE_CLIMBS
                       else min(a.x, field.los - 1.0))
-                lo, hi = sidelines(field)
                 ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))
                 return (tx, ty)
         if POCKET_MOVES and want in ('hold', 'stand') and self._set(a, field):

@@ -2373,6 +2373,11 @@ def _answerTheRush(st, qb, passer, concept, rng, decided, want):
             worst = min((d for d in st.field.side(_fs.DEFENSE) if getattr(d, 'engagedWith', None) is None),
                         key=lambda d: (d.x - qb.x) ** 2 + (d.y - qb.y) ** 2, default=None)
             side = (1.0 if qb.y - worst.y >= 0.0 else -1.0) if worst is not None else (1.0 if qb.y <= 0.0 else -1.0)
+            _t, th = _fs.pocketThreat(st.field, qb)
+            if _fs.ESCAPE_RUNS_THE_LANE and th is not None:
+                lane = passer._escapeLane(qb, st.field, th)        # the side his ground is on (`Passer._escapeLane`)
+                passer.escapeLane = (lane[1], lane[2])
+                side = 1.0 if lane[2] >= 0.0 else -1.0
             passer.rolling, passer.rollAt = side, float(st.now)
             return None
         passer.scrambling, passer.scrambleAt = True, float(st.now)
