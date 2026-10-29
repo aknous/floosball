@@ -9520,10 +9520,33 @@ def _pocketClosest(field, qb):
             continue
         if closing <= 0.2:
             continue                                     # not actually coming
+        if POCKET_PASSES_BY and _passesBy(qb, d, dx, dy):
+            continue                                     # their courses do not bring him within reach
         t = gap / closing
         if best is None or t < best:
             best, who = t, d
     return best, who
+
+
+# ⚠️ A MAN HE RUNS PAST IS NOT A MAN ABOUT TO HAVE HIM (owner, 2026-10-29: throwaways *"definitely noticeable in game how
+# often it happens"*). A held rusher's clock was the gap over how fast it shrinks, which is a head-on reading: a scrambler
+# flushed one way and running along behind his line past a tackle still on his block read that man -- two yards off, the
+# gap closing at the scrambler's own pace -- as half a second away, ran out of time and threw it away. Measured over 30
+# light games, 90% of scramblers who gave up the down did it on a rusher still held, 4.0 of the 4.7 yd/s closing his own
+# running (`scrambleGiveUp`, 55% of all throwaways; the NFL's 1.8% in-pocket and 12% out-of-pocket are a third and three
+# quarters of ours). Their two courses held as they are: if the closest they come is outside the rusher's reach, he goes
+# by him. Head on, nothing changes.
+POCKET_PASSES_BY = _os.environ.get('FLOOS_POCKET_PASSES_BY', '1') not in ('0', 'False')
+
+
+def _passesBy(qb, d, dx, dy) -> bool:
+    """Held to their present velocities, does the passer's course take him past this rusher outside his reach?"""
+    wx, wy = getattr(qb, 'vxs', 0.0) - d.vxs, getattr(qb, 'vys', 0.0) - d.vys
+    ww = wx * wx + wy * wy
+    if ww < 1e-9:
+        return False
+    tca = max(0.0, -(dx * wx + dy * wy) / ww)            # when they are closest
+    return _m.hypot(dx + wx * tca, dy + wy * tca) > tacklerReach(d)
 
 
 # ── a blocker looks for work, and reads what his teammates are doing ─────────
