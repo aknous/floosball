@@ -5323,6 +5323,8 @@ def _afterTheWhistle(st, ball=None, note=None, throwAway=False):
     for a in fld.actors.values():
         a.objective = _PullUp()
         a.engagedWith, a.diceBody = None, False
+    if lb is not None and (throwAway or kind not in ('late',)):
+        lb.digs = True                            # a thrown ball into the grass dies (`field_state.BALL_DIGS_IN`)
     fld.looseBall = lb
     end = fld.clock + (max(FILM_AFTER_WHISTLE, secs + 0.4) if throwAway else FILM_AFTER_WHISTLE)
     # ⚠️ THE BALL MOVES WITH THE STEP, NOT AFTER IT (owner, 2026-10-28, Q3 14:08: *"just past the apex it stutters

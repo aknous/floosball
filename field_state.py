@@ -8529,6 +8529,9 @@ CATCH_SECURE_SECONDS = 0.15      # ball in the hands to under control
 HAND_SPEED = 4.5                 # yd/s: a reaching hand, the slowest his hands close on the ball
 
 
+BALL_SEEN_IN_FRONT = _os.environ.get('FLOOS_BALL_IN_FRONT', '1') not in ('0', 'False')   # (`squareToBall`)
+
+
 def squareToBall(a, at, incoming=None) -> float:
     """How square he is to the ball, 0 (back turned) to 1 (looking right at it).
 
@@ -8551,7 +8554,18 @@ def squareToBall(a, at, incoming=None) -> float:
     if incoming is not None:
         n = _m.hypot(incoming[0], incoming[1])
         if n > 1e-6:
-            return max(0.0, min(1.0, (a.fx * incoming[0] + a.fy * incoming[1]) / n * 0.5 + 0.5))
+            sq = max(0.0, min(1.0, (a.fx * incoming[0] + a.fy * incoming[1]) / n * 0.5 + 0.5))
+            # ⚠️ AND THE BALL HAS TO BE IN FRONT OF HIM (owner, 2026-10-29, the MEX/TAM film Q1 5:35: *"the defender isnt shown
+            # looking at the pass ... how does that interception happen?"*). Facing up its flight path is seeing it only until
+            # it has gone by: a lineman in the lane, facing the passer, let a checkdown pass him at his knees and picked it a
+            # yard BEHIND him at the arrival, scored fully square. Off his body, the ball counts as much as it is in front
+            # of him -- in front all of it, beside him half, at his back none (`BALL_SEEN_IN_FRONT`).
+            if BALL_SEEN_IN_FRONT:
+                dx, dy = at[0] - a.x, at[1] - a.y
+                m = _m.hypot(dx, dy)
+                if m > BODY_RADIUS:
+                    sq *= max(0.0, min(1.0, (a.fx * dx + a.fy * dy) / m * 0.5 + 0.5))
+            return sq
     dx, dy = at[0] - a.x, at[1] - a.y
     n = _m.hypot(dx, dy)
     if n < 1e-6:
@@ -12872,6 +12886,7 @@ BALL_RESTITUTION = 0.35          # a football off grass keeps about a third of i
 BALL_BOUNCE_SCATTER = 70.0       # degrees a bounce can turn it -- a prolate ball does not bounce true
 BALL_BOUNCE_KEEP = (0.45, 0.85)  # share of its ground speed a bounce keeps
 BALL_SKID_DECEL = 3.5            # yd/s^2 a ball sliding on grass loses
+BALL_DIGS_IN = _os.environ.get('FLOOS_BALL_DIGS_IN', '1') not in ('0', 'False')   # (`LooseBall.digs`)
 RECOVER_REACH = 0.8              # a ball this close, near the ground, is one he can get his hands on
 RECOVER_HEIGHT = 0.45            # ...and this low: a man bending or diving gets his hands under his knees, not his chest
 RECOVER_TRY_SECONDS = 0.25       # a man who fumbles it gets another go after this long
@@ -12893,6 +12908,7 @@ class LooseBall:
     vz: float
     age: float = 0.0
     tried: Dict[str, float] = _dcField(default_factory=dict)
+    digs: bool = False               # a thrown ball: one driven into the turf dies (`BALL_DIGS_IN`)
 
     @property
     def pos(self) -> Tuple[float, float]:
@@ -12907,10 +12923,21 @@ class LooseBall:
             self.vz -= GRAVITY_YPSS * dt
             if self.z <= 0.0:
                 self.z = 0.0
-                up = -self.vz * BALL_RESTITUTION
+                down = -self.vz                          # how fast it meets the ground
+                up = down * BALL_RESTITUTION
                 self.vz = up if up > 1.0 else 0.0
                 turn = _m.radians((rnd.random() * 2.0 - 1.0) * BALL_BOUNCE_SCATTER)
                 keep = BALL_BOUNCE_KEEP[0] + (BALL_BOUNCE_KEEP[1] - BALL_BOUNCE_KEEP[0]) * rnd.random()
+                if self.digs and BALL_DIGS_IN:
+                    # ⚠️ A BALL DRIVEN INTO THE TURF DIES (owner, 2026-10-29, the MEX/TAM film Q1 10:07: *"throwaway looks kind
+                    # of weird, it floats in the air above the line weirdly and then stops"*). The bounce keeps were set for
+                    # a fumble squirting out low; a throwaway spiked at a back's feet came off the grass at two thirds of its
+                    # pace and skated five yards to the line of scrimmage. The steeper it comes in, nose first, the less of
+                    # its pace it keeps -- the cosine squared of the angle it meets the ground at. Thrown balls only (the
+                    # film after the whistle); a fumble, a punt and a kickoff keep the bounce they were fitted with.
+                    vh = _m.hypot(self.vx, self.vy)
+                    cosA = vh / max(1e-6, _m.hypot(vh, max(0.0, down)))
+                    keep *= cosA * cosA
                 c, s = _m.cos(turn), _m.sin(turn)
                 self.vx, self.vy = (self.vx * c - self.vy * s) * keep, (self.vx * s + self.vy * c) * keep
             return
