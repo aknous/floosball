@@ -17794,6 +17794,12 @@ def meshPoint(los, backY, gap):
     return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
 
 
+# ⚠️ A CONVOY MAN TAKES WHO IS IN FRONT OF HIM, NOT IN FRONT OF THE BALL (owner, 2026-09-28: *"the blockers immediately turn
+# around and run towards the RB instead of hunting for defenders"*; 2026-10-30, back screens). Counting anybody up the field
+# of the catch, a lineman five yards ahead of the back picked a defender between the two of them and turned back to him --
+# the turn-round the 09-28 fix was for, and `test_screens` convoy failing since 10-06. Back screens: yards after the catch
+# 3.80 -> 4.32 (2 seeds x 20), 10+ 7% -> 13%, blockers on a let-through rusher 69% -> 53%.
+CONVOY_BLOCKS_FORWARD = _os.environ.get('FLOOS_CONVOY_FORWARD', '1') not in ('0', 'False')   # (`ScreenBlock.target`)
 SCREEN_BACK_SWINGS = _os.environ.get('FLOOS_SCREEN_BACK_SWINGS', '0') not in ('0', 'False')   # (`ScreenRelease.swings`)
 SCREEN_DRIFT_YARDS = 1.5          # how far a screen target drifts outside after stepping back
 SCREEN_RELEASE_SECONDS = 1.0      # the one-count the line and the back hold the rush on a back screen
@@ -17954,7 +17960,7 @@ class ScreenBlock(LeadBlock):
             taken = assignedMen(field, a)
             ahead = [d for d in field.side(DEFENSE)
                      if not getattr(d, 'engagedWith', None) and d.slot not in taken
-                     and d.x >= c.x - 0.5]
+                     and d.x >= (a.x - BODY_RADIUS if CONVOY_BLOCKS_FORWARD else c.x - 0.5)]
             if not ahead:
                 return (a.x + SCREEN_CLIMB_YARDS, a.y)
             self.stalk = self.committed = min(ahead, key=lambda d: _field.distance(d.pos, a.pos)).slot
@@ -18937,6 +18943,16 @@ CATCH_SECURE_TURNS = _os.environ.get('FLOOS_CATCH_SECURE_TURNS', '1') not in ('0
 # the ball, tucking it, turning up the field. At 0.85: receivers' yards after the catch 5.10 -> 4.68 (NFL 4.44), the spread
 # between them (true sd) 1.55 -> 0.98 (1.11), league Y/A 7.68 -> 7.36 (7.08); completion, picks, sacks and the run unmoved.
 CATCH_SECURE_PACE = float(_os.environ.get('FLOOS_CATCH_SECURE_PACE', '0.85'))   # of the speed he caught it at
+# ⚠️ CAUGHT SLOW, HE STILL GETS GOING AS HE TUCKS IT (owner, 2026-10-30, back screens: *"it used to work well"*). Held to
+# the speed he caught it at, a back screen -- caught at 4 yd/s behind the line, the rush the play let through five yards
+# off -- gave up the 0.4 s in the backfield: yards after the catch 3.94 (median 2.6) against 6.06 / 5.2 with no securing,
+# and 5.9 / 5.6 on 09-28 before it existed. The NFL's slow catches speed up through the securing (`bdb_after_catch_race.py`,
+# 2018 weeks 1-6): screens 3.4 yd/s at the catch -> 4.2 half a second on -> 4.9 at a second; hitches 2.5 -> 3.0 -> 3.3.
+# It is his drive that securing takes: caught below `CATCH_SECURE_GATHER` he may run up to it. Sim (`sim_after_catch_race`,
+# 1500): screens 3.7 / 4.3 / 4.6, 3.0 yd gained by 1 s (NFL 2.8); all catches 66% heading downfield, 2.7 yd (NFL 69%, 2.4).
+# ⚠️ CAUGHT STILL HE STILL GATHERS ON THE SPOT. Starting him up the field instead took back screens to 5.14, but hitches
+# went 92% downfield a second on (NFL 68%) and gained 2.8 yd (1.3) -- the turn-at-once the securing exists to stop.
+CATCH_SECURE_GATHER = float(_os.environ.get('FLOOS_CATCH_SECURE_GATHER', '4.0'))   # yd/s he can reach while he secures it
 
 
 def secureTheCatch(field, a):
@@ -18948,7 +18964,7 @@ def secureTheCatch(field, a):
     # his line, unless it is taking him back toward his own goal: then he stops on it (a screen caught drifting back)
     a.secureDir = (a.vxs / s, a.vys / s) if s >= CATCH_SECURE_STILL and a.vxs >= 0.0 else None
     a.secureAt = (a.x, a.y)
-    a.secureSpeed = max(CATCH_SECURE_STILL, s * CATCH_SECURE_PACE)      # and no faster than he caught it
+    a.secureSpeed = max(CATCH_SECURE_GATHER, s * CATCH_SECURE_PACE)     # and no faster than he caught it, or a gather
 
 
 def _secureSpot(a, field):
