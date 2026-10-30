@@ -2160,6 +2160,7 @@ LEAD_SOLVE_PASSES = 8             # a runaway guard; it settles in three or four
 # the passer aims at the receiver's far hand -- his body and his arms on the side the defender comes from -- and his
 # anticipation error still applies on top of it.
 PLACE_AWAY = _os.environ.get('FLOOS_PLACE_AWAY', '1') not in ('0', 'False')
+SCREEN_TO_THE_SPOT = _os.environ.get('FLOOS_SCREEN_TO_SPOT', '1') not in ('0', 'False')   # a screen is thrown to its spot
 # ⚠️ NO PASS HANGS LONGER THAN A 45-DEGREE THROW OVER ITS DISTANCE (owner, 2026-10-24, seed 146 Q1 4:47: *"the ball basically
 # looks like it goes straight up in the air"*). A timing ball waits in the air for the man to turn (`timingWait`), and
 # nothing bounded the wait: answering the rush, the passer threw an RB screen while the back was still drifting out to
@@ -4536,6 +4537,14 @@ def _resolveThrow(state, receiver, openness, rng):
     # The projection is a POSITION he can reach in the flight, not an aiming point past his
     # break -- the round-paced target it replaced had to be clamped to his reach for that reason.
     aimX, aimY = lead
+    # ⚠️ A SCREEN IS A SET PLAY (owner, 2026-10-30: *"a WR screen is meant to be a set play. QB gets the snap and throws the
+    # screen to a set spot"*). The throw went through the reads a covered man gets: anticipation's pull (`pull`) and the
+    # ball placed away from the nearest defender (`PLACE_AWAY`), who on a screen is always close. Aimed past the line on 17%
+    # of receiver screens (one traced 2.5 yd ahead of his path), he sprinted up to it and caught it past the line on 30%. The
+    # spot is the play: the ball goes where his screen path meets it, and only the throw's own miss moves it.
+    _rj = _fs.liveObjective(rcv) if rcv is not None else None
+    setSpot = (SCREEN_TO_THE_SPOT and isinstance(_rj, (_fs.RunRoute, _fs.CheckRelease))
+               and getattr(_rj, 'route', None) in _fs.SCREEN_COME_PACE)
     if rcv is not None:
         # ⚠️ `accuracy` IS ANTICIPATION, NOT A SCATTER CIRCLE (owner, 2026-09-06: *"arm
         # strength and accuracy mean something. how hard to throw it, and where to throw it
@@ -4563,6 +4572,8 @@ def _resolveThrow(state, receiver, openness, rng):
                 + rng.gauss(0.0, ANTICIPATION_SPREAD
                             * (1.0 - anticip) ** ANTICIPATION_SPREAD_EXP * _flinch))
         pull = max(ANTICIPATION_PULL_MIN, min(ANTICIPATION_PULL_MAX, pull))
+        if setSpot:
+            pull = 1.0                           # the spot is the play, not a read of where he will be
         state.overthrown = pull > 1.0
         aimX = rcv.x + (aimX - rcv.x) * pull
         aimY = rcv.y + (aimY - rcv.y) * pull
@@ -4604,7 +4615,7 @@ def _resolveThrow(state, receiver, openness, rng):
             aimX, aimY = nx, ny
             if settled:
                 break
-    if PLACE_AWAY and rcv is not None:
+    if PLACE_AWAY and rcv is not None and not setSpot:
         # ⚠️ WHO CAN GET TO IT, NOT WHERE HE IS DRIFTING. A straight projection of each defender found nobody near the
         # catch on most tight windows -- separation at release was 2.2 yards and the window closed in the air, when the
         # defender broke on the ball. The passer reads leverage: a defender who can reach the spot before the ball does

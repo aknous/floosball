@@ -1466,6 +1466,7 @@ ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybod
 # ...and he comes forward to MEET it: from his spot as soon as he was there, he walked 2-3 yards past the line before the
 # ball (thrown on the NFL's clock: 1.2 s, 1.1 in the air; NFL 1.4 / 1.0) got there. He sets on his spot until it is thrown.
 SCREEN_SETS = _os.environ.get('FLOOS_SCREEN_SETS', '1') not in ('0', 'False')
+SCREEN_ROOM_KEEPS_PACE = _os.environ.get('FLOOS_SCREEN_ROOM_PACE', '1') not in ('0', 'False')   # (`RunRoute.driftShare`)
 SCREEN_SET_PACE = 0.5            # yd/s: sat on his spot, square to the ball
 SCREEN_COME_PACE = {'nowScreen': float(_os.environ.get('FLOOS_SCREEN_PACE', '3.0')),
                     'rbScreen': float(_os.environ.get('FLOOS_RB_SCREEN_PACE', '4.0'))}
@@ -1554,6 +1555,7 @@ class RunRoute(Objective):
     window: Optional[Tuple[float, float]] = None   # where a settle route has sat down (`_settleWindow`)
     release: Optional[Tuple[float, float, float]] = None   # his stem's lean: (y sign, across per yard up, most across)
     lane: float = 0.0                        # how far across his release had taken him at the break
+    driftShare: float = 1.0                  # his screen pace kept once the sideline takes his drift (`SCREEN_ROOM_KEEPS_PACE`)
     foundSpeed: Optional[float] = None      # his speed when he found a ball thrown to him (`cruise`)
     releaseRead: bool = False                # he reads it once, at his first look (`stemY` is usually set by the call)
     faked: Optional[bool] = None             # a double move's turn: his man bit, read it, or not yet (`_doubleMoveBite`)
@@ -1805,6 +1807,8 @@ class RunRoute(Objective):
             hold = max(ROUTE_TRACK_FLOOR_YPS, self.foundSpeed) + ROUTE_TRACK_GAIN_YPS
             if SCREEN_SETS and self.route in SCREEN_COME_PACE:
                 hold = SCREEN_COME_PACE[self.route]       # a screen man meets it gathered (`SCREEN_COME_PACE`)
+                if SCREEN_ROOM_KEEPS_PACE:
+                    hold *= self.driftShare               # ...less the drift the sideline took (`outByRoom`, `routeCap`)
             b = getattr(field, 'ball', None)
             if ROUTE_TRACK_CATCHES_UP and b is not None and b.seconds > 0.0:
                 # ⚠️ ...UNLESS GETTING UNDER IT TAKES MORE (2026-10-14, adjusting to the throw). Held at the speed he had,
@@ -1871,6 +1875,8 @@ class RunRoute(Objective):
         by the break point."""
         spec = _routes.ROUTE_TREE.get(self.route or '') or {}
         cap = routePace(a, self.route or '', self.brokeOn is not None)
+        if SCREEN_ROOM_KEEPS_PACE and self.brokeOn is not None and self.route in SCREEN_COME_PACE:
+            cap *= self.driftShare                # what the sideline took of his drift (`outByRoom`)
         if GET_OPEN_PLANTS and getattr(self, 'gettingOpen', False):
             # ⚠️ GETTING OPEN, A TURN BACK IS A PLANT, NOT A LOOP (owner, 2026-10-27, the PHI/SFP film, Q4 14:11: *"they
             # circled back toward the LOS and ended up behind the LOS ... Receivers do need to come back closer to the LOS
@@ -2231,7 +2237,14 @@ class RunRoute(Objective):
                 # -0.04 of his heading, 20% out of bounds), 12-18 yd +0.42, 18+ +0.87 -- the slot man drifts, the wide man
                 # does not.
                 room = (y - bounds[0]) if side < 0 else (bounds[1] - y)
+                full = _m.hypot(across, down)
                 across *= max(0.0, min(1.0, (room - spread[0]) / max(1e-6, spread[1] - spread[0])))
+                # ⚠️ ...AND WHAT HE DOES NOT DRIFT OUT HE DOES NOT RUN UP (owner, 2026-10-30: *"it should be a quick pass out
+                # to the WR behind the line but it still seems to drift past the line"*). Renormalised, the drift the
+                # sideline took went into the field: his whole meeting pace (`SCREEN_COME_PACE`) went upfield where 0.51 of it
+                # had, and screens caught past the line went 1% -> 43% (31% today; median 0.5 behind, NFL 1.2). He keeps his
+                # pace up the field and drops only the drift (`cruise`).
+                self.driftShare = _m.hypot(across, down) / max(1e-6, full)
             n = max(1e-6, (across * across + down * down) ** 0.5)
             # ⚠️ ITS DIRECTION FROM WHERE HE IS, NOT A POINT ON THE LINE FROM THE BREAK (2026-10-12, route running). Run
             # as a curve (`ROUTE_CURVES`), the turn carries him off the line drawn from the break point, and steering
@@ -3574,6 +3587,7 @@ class CheckRelease(Objective):
     released: bool = False
     committed: bool = False
     swungOut: bool = False                   # past the box on his release (`CHECK_SWING`)
+    swings = True                            # a checkdown swings clear of the box; a screen back does not (`ScreenRelease`)
 
     def __post_init__(self):
         if self.protect is None:
@@ -3631,7 +3645,7 @@ class CheckRelease(Objective):
 
     def target(self, a, field, at):
         live = self._live(a, field)
-        if CHECK_SWING and self.released and live is self.runner and not self.swungOut:
+        if CHECK_SWING and self.swings and self.released and live is self.runner and not self.swungOut:
             # ⚠️ HE SWINGS OUT BEHIND THE PILE, THEN TURNS UP (owner, 2026-10-27: *"fix the RB release"*). Released, he ran
             # his stem on a diagonal from five yards deep toward the line -- straight into the backs of his own blockers
             # and the men they were holding: read 0.75 s later he was 3.8 yd behind the line and 2.4 wide, in the pile, on
@@ -17780,6 +17794,7 @@ def meshPoint(los, backY, gap):
     return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
 
 
+SCREEN_BACK_SWINGS = _os.environ.get('FLOOS_SCREEN_BACK_SWINGS', '0') not in ('0', 'False')   # (`ScreenRelease.swings`)
 SCREEN_DRIFT_YARDS = 1.5          # how far a screen target drifts outside after stepping back
 SCREEN_RELEASE_SECONDS = 1.0      # the one-count the line and the back hold the rush on a back screen
 SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from the line: behind the scrum
@@ -17984,6 +17999,12 @@ class ScreenRelease(CheckRelease):
     ball over it."""
     at: float = SCREEN_RELEASE_SECONDS
     side: float = -1.0
+    # ⚠️ HE DOES NOT SWING (owner, 2026-10-30: *"screens hadnt been looking right recently"*). The swing out of the box
+    # (`CHECK_SWING`, 2026-10-27) is a checkdown's, to get clear of the pile before he settles; this job inherited it, so
+    # the back ran flat out across before heading to his spot while the passer timed the ball for his path to it -- and
+    # it got there before he had turned: 43% of back screens arrived with his eyes off it, 50% caught (the 7faf6937 code,
+    # 78%). His spot is already outside the box behind the line (`SCREEN_DRIFT_YARDS`). Off: 12% unseen, 80% caught.
+    swings = SCREEN_BACK_SWINGS
 
     def _live(self, a, field):
         # ⚠️ A BLITZER IN HIS HANDS KEEPS HIM IN (2026-09-28). The rush the screen invites is the
