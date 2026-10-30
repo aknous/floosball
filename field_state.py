@@ -4227,6 +4227,29 @@ def playTheBall(a, field, mine=False):
     return at
 
 
+# ⚠️ A DEFENDER PLAYING THE BALL LOOKS AT IT (owner, 2026-10-29, the MEX/TAM film Q1 5:35: *"the defender isnt shown
+# looking at the pass, they're watching the receiver"*; 2026-10-30: *"go ahead with the head turn"*). A receiver's head
+# comes round to the ball (`RunRoute.look`); no coverage job said where a defender's eyes were once the ball was up, so a
+# corner breaking on a throw ran with his eyes on his hips -- and a trailing corner, hips downfield, could not see the
+# ball he was playing (`squareToBall` counts it only as far as it is in front of his eyes). Once he plays the ball
+# (`playTheBall`, his own job's call) his head turns to it, as far as it goes (`HEAD_TURN_DEGREES`).
+DEFENDER_EYES_ON_THROW = _os.environ.get('FLOOS_DEF_EYES_ON_THROW', '1') not in ('0', 'False')
+DICE_PICK_NEEDS_EYES = _os.environ.get('FLOOS_DICE_PICK_EYES', '1') not in ('0', 'False')   # (`_diceCatch`)
+
+
+def eyesOnTheThrow(a, field, playing):
+    """Where a defender playing the ball in the air has his eyes: on it. None if he is not playing it."""
+    if not DEFENDER_EYES_ON_THROW or playing is None:
+        return None
+    b = getattr(field, 'ball', None)
+    if b is None or b.seconds <= 0.0:
+        return None
+    bx, by = b.posAt(b.flown())[:2]
+    dx, dy = bx - a.x, by - a.y
+    n = _m.hypot(dx, dy)
+    return (dx / n, dy / n) if n > 1e-6 else None
+
+
 ZONE_CARRY = _os.environ.get('FLOOS_ZONE_CARRY', '1') not in ('0', 'False')   # (`CoverZone.target`)
 ZONE_CARRY_YARDS = 6.0           # yards past his zone's depth he carries a vertical (a 6 yd flat to 12, the NFL's carry)
 ZONE_CARRY_RELEASE = 4.0         # ...and he lets him go this far past that: the deep help has him
@@ -4256,6 +4279,9 @@ class CoverZone(Objective):
         if playTheBall(a, field) is not None:
             return 'break'
         return 'carry' if self.entered else 'hold'
+
+    def look(self, a, field, at):
+        return eyesOnTheThrow(a, field, playTheBall(a, field))
 
     def facing(self, a, field, at):
         """⚠️ EYES ON THE PASSER WHILE HE HOLDS -- that is what playing zone looks like, and
@@ -4371,6 +4397,9 @@ class DeepHelp(Objective):
         back to his landmark and stopped, while the go route ran past him: traced, 16 deep and standing
         still at the release of a ball caught at 24. His head turns back to the man he has, as far as
         it goes (`HEAD_TURN_DEGREES`); before that, his eyes are on the passer (`facing`)."""
+        eyes = eyesOnTheThrow(a, field, playTheBall(a, field))
+        if eyes is not None:
+            return eyes                     # playing the ball: his eyes are on it
         if not self.turned or not self.carrying:
             return None
         t = field.get(self.carrying)
@@ -8532,6 +8561,18 @@ HAND_SPEED = 4.5                 # yd/s: a reaching hand, the slowest his hands 
 BALL_SEEN_IN_FRONT = _os.environ.get('FLOOS_BALL_IN_FRONT', '1') not in ('0', 'False')   # (`squareToBall`)
 
 
+def ballInEyes(a, at) -> float:
+    """How far a ball at `at` is in front of his eyes (`lookOf`): 1 straight ahead or at his body, half beside him,
+    0 behind where he is looking (`BALL_SEEN_IN_FRONT`)."""
+    dx, dy = at[0] - a.x, at[1] - a.y
+    m = _m.hypot(dx, dy)
+    if m <= BODY_RADIUS:
+        return 1.0
+    lx, ly = lookOf(a)
+    ln = _m.hypot(lx, ly) or 1.0
+    return max(0.0, min(1.0, (lx * dx + ly * dy) / (ln * m) * 0.5 + 0.5))
+
+
 def squareToBall(a, at, incoming=None) -> float:
     """How square he is to the ball, 0 (back turned) to 1 (looking right at it).
 
@@ -8564,12 +8605,7 @@ def squareToBall(a, at, incoming=None) -> float:
             # ball? they just need to be seeing the ball in the air, not fully facing it"*): a man running with his head
             # turned back to it sees it (`lookOf`); his hips are the squareness above.
             if BALL_SEEN_IN_FRONT:
-                dx, dy = at[0] - a.x, at[1] - a.y
-                m = _m.hypot(dx, dy)
-                if m > BODY_RADIUS:
-                    lx, ly = lookOf(a)
-                    ln = _m.hypot(lx, ly) or 1.0
-                    sq *= max(0.0, min(1.0, (lx * dx + ly * dy) / (ln * m) * 0.5 + 0.5))
+                sq *= ballInEyes(a, at)
             return sq
     dx, dy = at[0] - a.x, at[1] - a.y
     n = _m.hypot(dx, dy)
@@ -9216,6 +9252,13 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
         return ('complete', b.to, dR, dD)
     pick = CATCH_DICE_I0 * _m.exp(CATCH_DICE_IA * air / 10.0) * (CATCH_DICE_IN if nearer < 0 else 1.0 / CATCH_DICE_IN)
     pick *= _m.exp(-tilt * 0.5)
+    # ⚠️ HE CATCHES ONLY WHAT HE SEES; HE BREAKS IT UP EITHER WAY (owner, 2026-10-30: *"defenders who are only playing
+    # their man and not tracking the ball can still make a pass break up by reacting to when the receiver puts their arms
+    # up for the catch"*). The roll gave a pick to a man with his eyes on the receiver as readily as to one looking at the
+    # ball. A pick needs the ball in front of his eyes (`ballInEyes`, his head on it once he plays it -- `eyesOnTheThrow`);
+    # what he cannot see he can still knock out of the receiver's hands, below.
+    if DICE_PICK_NEEDS_EYES:
+        pick *= ballInEyes(d, b.at)
     if rng.random() < min(0.7, pick):
         if nearer > 0:
             field.pickOffHands = r.slot         # he got there first and could not hold it: off his hands (`catchNote`)
@@ -10928,6 +10971,9 @@ class CoverMan(Objective):
         hx, hy = r.x + hip[0], r.y + hip[1]
         behind = (hx - a.x) * ux + (hy - a.y) * uy        # + the hip is ahead of him along his man's line
         return max(0.5, speed + MAN_MATCH_GAIN * behind)
+
+    def look(self, a, field, at):
+        return eyesOnTheThrow(a, field, self._playingBall(a, field))
 
     def intent(self, a, field) -> str:
         if self._playingBall(a, field) is not None:
