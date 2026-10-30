@@ -8539,6 +8539,18 @@ def catchDifficulty(a, at, ballSpeed: float, skill: float, away: bool = True) ->
 PICK_AT_EVEN = 0.550              # a defender first to the ball, at even skill
 PICK_SWING = 0.006
 PICK_FACING_EXP = 1.40           # how hard being turned away costs him the catch
+# ⚠️ A DEFENDER CATCHES WHAT HE SEES (2026-10-30, owner: *"is it possible some breakups could be turned into interceptions?"*). A defender first
+# to the ball was picked 11.9% of the time, and the median man there scored 0.19 square: his HIPS, facing away from a
+# ball he had turned his head to, cost him the catch. The owner's rule is that he has to SEE it, not face it (*"they
+# just need to be seeing the ball in the air, not fully facing it"*), and the receiver's catch works that way -- eyes,
+# plus the over-the-shoulder cost of a steep ball (`overShoulderExtraDrop`). `PICK_BY_EYES` gives the defender the same.
+PICK_BY_EYES = _os.environ.get('FLOOS_PICK_BY_EYES', '1') not in ('0', 'False')   # (`pickFacing`)
+# ⚠️ ON, AND TRIMMED (owner, 2026-10-30: *"turn it on and trim it down"*). 3 seeds x 60 light games, same seeds: hips
+# (off) INT 1.68% / breakups 14.8%; eyes at 0.55 2.77% / 13.5%; at 0.40 2.16% / 13.6%; at 0.30 2.23% / 14.6% (NFL 2.3 /
+# 9.6). 0.40 and 0.30 are inside run noise of each other (the same code reads ~0.25 pts apart across runs); 0.40 is the
+# smaller departure from `PICK_AT_EVEN` and keeps more of the breakups-into-picks it was turned on for. ⚠️ ANCHORED to the
+# league rate, like `CATCH_DICE_I0`, not derived.
+PICK_EYES_AT_EVEN = float(_os.environ.get('FLOOS_PICK_EYES_AT_EVEN', '0.40'))   # `PICK_AT_EVEN` under `PICK_BY_EYES`
 # a clean catch he still puts on the floor. ⚠️ 0.06 -> 0.03 with the bad ball (`initiative.BAD_BALL_SHARE`, 2026-10-26):
 # the field dropped 6.7% of attempts against the NFL's 3.7 (FTN 2023) because its misses landed in reach; halved, 4.6%.
 # The rest is the contested and one-handed drop, which keep their own numbers (`CONTEST_DROP`, `ONE_HAND_DROP_EXPONENT`).
@@ -8571,6 +8583,19 @@ def ballInEyes(a, at) -> float:
     lx, ly = lookOf(a)
     ln = _m.hypot(lx, ly) or 1.0
     return max(0.0, min(1.0, (lx * dx + ly * dy) / (ln * m) * 0.5 + 0.5))
+
+
+def pickAtEven() -> float:
+    """A defender first to the ball, at even skill, square to it: what he comes down with (`PICK_BY_EYES`)."""
+    return PICK_EYES_AT_EVEN if PICK_BY_EYES else PICK_AT_EVEN
+
+
+def pickFacing(d, b, bv) -> float:
+    """How much of a catch-point pick a defender's body allows: square to the ball (`squareToBall`), or with
+    `PICK_BY_EYES` the ball in his eyes, less what a steep ball over his shoulder costs (the receiver's rule)."""
+    if PICK_BY_EYES:
+        return max(0.0, ballInEyes(d, b.at) ** PICK_FACING_EXP - overShoulderExtraDrop(d, b, float(getattr(d, 'ballSkills', 80.0))))
+    return squareToBall(d, b.at, (-bv[0], -bv[1])) ** PICK_FACING_EXP
 
 
 def squareToBall(a, at, incoming=None) -> float:
@@ -9087,7 +9112,7 @@ def _resolveArrival(field, rng):
         edge += (dR - dD) * 0.06 - stretchD * 0.30
         # ...and whether he is looking at it. A man running with his back to the throw gets a
         # hand to it; he does not come down with it.
-        chance = (PICK_AT_EVEN + edge) * squareToBall(best, b.at, (-_bv[0], -_bv[1])) ** PICK_FACING_EXP
+        chance = (pickAtEven() + edge) * pickFacing(best, b, _bv)
         # ⚠️ THE SAME PHYSICS AS THE RECEIVER'S. A defender running away from the ball, or one
         # meeting a bullet with poor ball skills, does not come down with it either.
         chance -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
@@ -9115,8 +9140,7 @@ def _resolveArrival(field, rng):
             drop += jumpLandingCost(r, z)
         drop += catchDifficulty(r, b.at, ballSpeed, r.hands, away=not (CATCH_TECHNIQUE and squaredToBall(r, b)))
         holdR = 1.0 - max(0.01, min(0.95, drop))
-        pick = (PICK_AT_EVEN + (best.ballSkills - r.hands) * PICK_SWING - stretchD * 0.30) \
-            * squareToBall(best, b.at, (-_bv[0], -_bv[1])) ** PICK_FACING_EXP
+        pick = (pickAtEven() + (best.ballSkills - r.hands) * PICK_SWING - stretchD * 0.30) * pickFacing(best, b, _bv)
         pick -= catchDifficulty(best, b.at, ballSpeed, best.ballSkills)
         if jumpD:
             pick -= jumpLandingCost(best, z)
