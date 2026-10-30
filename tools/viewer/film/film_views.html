@@ -425,6 +425,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // where the ball met a catcher, off his body in tape units (x, y, height), from the catch event at or just before frame `fi`
   const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
   const CATCH_HANDS_DRAWN = 0.35, CATCH_LUNGE_IN = 0.25, CATCH_LUNGE_OUT = 0.35;   // yards his drawn hands reach; seconds (`findDives`)
+  const DIVE_HANDS_DRAWN = 0.8;          // yards the laid-out dive frames' arms reach from his body
   function catchOff(k, fi) {
     for (const e of film().events) if (e.kind === 'catch' && e.who === k && e.off && Math.abs(e.f - fi) <= 1) return e.off;
     return null;
@@ -432,16 +433,27 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   // everything both cameras draw, worked out once a frame
   function model(t) {
-    const f = film(), dir = f.dir, P = [];
+    const f = film(), dir = f.dir, P = [], lunged = {};
     let carrier = -1;
     for (let k = 0; k < f.team.length; k++) {
       const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
       let X = toX(s.x, dir), Z = toZ(s.y, dir);
       const lg = LUNGES[k];
-      if (lg && t > lg.t - CATCH_LUNGE_IN && t < lg.t + CATCH_LUNGE_OUT) {
-        const u = t <= lg.t ? (t - (lg.t - CATCH_LUNGE_IN)) / CATCH_LUNGE_IN : 1 - (t - lg.t) / CATCH_LUNGE_OUT;
-        const w = u * u * (3 - 2 * u) * (lg.d - CATCH_HANDS_DRAWN) / lg.d;
+      // ⚠️ A DIVE LAYS HIM OUT TO IT, ALL THE WAY (owner, 2026-10-29, the MEX/TAM film Q1 11:49: *"the film shows the ball on
+      // the ground before snapping to the defender who intercepted it"*). The dive's frames reach `DIVE_HANDS_DRAWN`; a ball
+      // taken two yards off him was drawn lying on the turf a yard past his fingertips, then pulled into his hands. He is laid
+      // out the rest of the way, and stays there while he is down, easing back to where the engine has him once he is up.
+      const reachDrawn = lg && lg.dive ? DIVE_HANDS_DRAWN : CATCH_HANDS_DRAWN;
+      const held = lg && lg.dive && t >= lg.t && (s.flags & 4);
+      const outEnd = lg && lg.dive ? (lg.upAt != null ? lg.upAt : lg.t) + CATCH_LUNGE_OUT : lg ? lg.t + CATCH_LUNGE_OUT : 0;
+      if (lg && lg.dive && t >= lg.t && !(s.flags & 4) && lg.upAt == null) lg.upAt = t;
+      if (lg && lg.d > reachDrawn && t > lg.t - CATCH_LUNGE_IN && (held || t < outEnd)) {
+        const u = t <= lg.t ? (t - (lg.t - CATCH_LUNGE_IN)) / CATCH_LUNGE_IN
+          : held ? 1 : 1 - (t - (outEnd - CATCH_LUNGE_OUT)) / CATCH_LUNGE_OUT;
+        const uu = Math.max(0, Math.min(1, u));
+        const w = uu * uu * (3 - 2 * uu) * (lg.d - reachDrawn) / lg.d;
         X += dir * lg.ox * w; Z += -dir * lg.oy * w;
+        lunged[k] = [lg.ox * w, lg.oy * w];                // where his body is drawn, off where the engine has him
       }
       let dx = dir * Math.cos(s.face);
       // ⚠️ HE DIVES AT THE BALL, NOT THE WAY HE WAS FACING (owner, 2026-10-27, the STL/ARI film Q1 13:13: *"the receiver had to
@@ -465,7 +477,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const tc = f.frames[Math.min(e.f, f.frames.length - 1)][2], u = (t - tc) / PULL_IN;
         if (u < 0 || u >= 1) continue;
         const s = sample(carrier, t), k = 1 - u * u * (3 - 2 * u);
-        ball = { X: toX(s.x + e.off[0] / 10 * k, dir), Z: toZ(s.y + e.off[1] / 10 * k, dir),
+        const lo = lunged[carrier] || [0, 0];              // ...into his body where it is DRAWN (a dive lays him out to it)
+        ball = { X: toX(s.x + lo[0] + (e.off[0] / 10 - lo[0]) * k, dir), Z: toZ(s.y + lo[1] + (e.off[1] / 10 - lo[1]) * k, dir),
                  Y: (Math.max(4, e.off[2]) / 10) * k + 1.0 * (1 - k), tX: null, tZ: null };
       }
     }
@@ -2452,7 +2465,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     for (const e of f.events) {
       if (e.kind !== 'dive for ball' || e.who < 0) continue;
       const m = f.events.find(o => o.who === e.who && o.off && Math.abs(o.f - e.f) <= 1 && (o.kind === 'catch' || o.kind === 'dropped'));
-      if (m) delete LUNGES[e.who];                                         // laid out to it: the dive is the reach
+      if (m && LUNGES[e.who]) LUNGES[e.who].dive = true;                  // laid out to it: the dive reaches further, and holds
+      else if (m && Math.hypot(m.off[0], m.off[1]) / 10 > DIVE_HANDS_DRAWN)
+        LUNGES[e.who] = { t: f.frames[Math.min(m.f, f.frames.length - 1)][2], ox: m.off[0] / 10, oy: m.off[1] / 10,
+                          d: Math.hypot(m.off[0], m.off[1]) / 10, dive: true };
       if (!m || Math.abs(m.off[0]) < 3) continue;                        // tenths of a yard: a ball beside him keeps his facing
       DIVES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(m.off[0]) };
     }
