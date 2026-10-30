@@ -4235,6 +4235,7 @@ def playTheBall(a, field, mine=False):
 # (`playTheBall`, his own job's call) his head turns to it, as far as it goes (`HEAD_TURN_DEGREES`).
 DEFENDER_EYES_ON_THROW = _os.environ.get('FLOOS_DEF_EYES_ON_THROW', '1') not in ('0', 'False')
 DICE_PICK_NEEDS_EYES = _os.environ.get('FLOOS_DICE_PICK_EYES', '1') not in ('0', 'False')   # (`_diceCatch`)
+DICE_BREAKUP_STANDING = _os.environ.get('FLOOS_DICE_BREAKUP_STANDING', '1') not in ('0', 'False')   # (`_diceCatch`)
 
 
 def eyesOnTheThrow(a, field, playing):
@@ -8941,6 +8942,12 @@ def catchNote(field, out):
         return {'kind': 'broken up', 'by': who, 'on': b.to, 'how': getattr(field, 'breakupHow', None),
                 'path': getattr(field, 'breakupPath', None), 'detail': getattr(field, 'breakupDetail', None)}
     r = field.get(b.to)
+    # ⚠️ A BALL HE NEVER SAW IS NOT HIS DROP (owner, 2026-10-30: *"yes move the unseen balls out of drops"*). A timing ball
+    # that arrives before his head comes round cannot be caught (`eyesOnBall`), but the reach test below asked only where
+    # it came to him, so it was called a drop. Over 60 light games 1.9% of balls arriving reached a man not looking, and
+    # 78% of those were charged to him as drops -- about 40% of all drops. Charting calls that a throw he could not play.
+    if UNSEEN_NOT_DROP and not getattr(field, 'arrivalSeen', True):
+        return {'kind': 'off target', 'by': b.to, 'unseen': True}
     # ⚠️ A DROP IS A BALL HE GOT HIS HANDS TO (owner, 2026-10-23, the MON/SEA film, Q1 4:52: *"the ball takes a hard 90 degree
     # turn towards the receiver"*). `catchRadius` is the furthest any dive reaches, and a man who stayed on his feet never
     # reached that far: a ball two yards off his frame was called "in the hands, dropped" and the film flew it sideways into
@@ -8985,6 +8992,7 @@ def _graded(field, note):
 
 
 DROP_NEEDS_HIS_REACH = _os.environ.get('FLOOS_DROP_REACH', '1') not in ('0', 'False')   # (`catchNote`)
+UNSEEN_NOT_DROP = _os.environ.get('FLOOS_UNSEEN_NOT_DROP', '1') not in ('0', 'False')   # (`catchNote`)
 
 
 CATCH_NEEDS_FEET_IN = True
@@ -9007,6 +9015,7 @@ def _resolveArrival(field, rng):
     """
     field._arrivalDives = (None, None)
     field._arrivalJumps = (None, None)
+    field.arrivalSeen = True                  # the target had his eyes on it (`catchNote`)
     b = field.ball
     if b is None:
         return ('incomplete', None, 99.0, 99.0)
@@ -9053,10 +9062,12 @@ def _resolveArrival(field, rng):
     # unaware of it, since every other player's objective plays it only once he has seen it.
     job = liveObjective(r)
     seen = job.eyesOnBall(r, field) if isinstance(job, RunRoute) else True
+    field.arrivalSeen = seen
     reachR = layoutReach(r) if DIVING_CATCH else catchRadius(r)
     reachD = (layoutReach(best) if DIVING_CATCH else catchRadius(best)) if best is not None else 0.0
     canR = seen and dR <= reachR and stretchR < 1.0
     canD = best is not None and dD <= reachD and stretchD < 1.0
+    field.arrivalReach = {'r': canR, 'd': canD, 'seen': seen}   # for measurement; it decides nothing
     standR = standingReachAt(r, z, jumpR) if CATCH_REACH_BY_BODY else standingCatchReach(r)
     diveR = DIVING_CATCH and canR and dR > standR
     shareR = 0.0
@@ -9080,6 +9091,7 @@ def _resolveArrival(field, rng):
         canD, diveD = False, False            # he stays on his feet for the tackle and lets the ball go
     field._arrivalDives = (r.slot if diveR else None, best.slot if diveD else None)
     field._arrivalJumps = (r.slot if (jumpR and canR) else None, best.slot if (jumpD and canD) else None)
+    field.arrivalReach.update(rPlays=canR, dPlays=canD)
     if not canR and not canD:
         return ('incomplete', None, dR, dD)     # nobody could play it; the ball hits the grass
     if POWERS_ON_FIELD:
@@ -9290,7 +9302,13 @@ def _diceCatch(field, rng, r, d, b, dR, dD, sep, stretchR, stretchD):
     # ⚠️ A BALL NOBODY TOUCHED IS NOT A BREAKUP (owner, 2026-10-26). The dice credited the defender with every contested
     # ball not caught; with the receiver there first and the ball outside the defender's reach, it is the receiver's (a
     # drop, or a ball he could not get to -- `catchNote` reads which). 0.8% of attempts over 120 light games.
-    if nearer > 0 and not (dD <= catchRadius(d) and stretchD < 1.0):
+    # ⚠️ AND THROUGH HIS HANDS IS ON HIS FEET (owner, 2026-10-30: *"I have seen breakups where it doesnt seem like the
+    # defender is close enough to make that play"*). The reach above was `catchRadius`, his arms plus a dive, but a man
+    # behind the receiver to the ball does not lay out (`DIVE_ONLY_FIRST`): he stays up and plays through the hands. Over
+    # 60 light games 22% of the roll's breakups had the ball past his standing reach, 1.4-1.9 yd off him, with no dive
+    # drawn. He knocks away what he reaches standing (`standingCatchReach`); the rest is the receiver's.
+    reachD = standingCatchReach(d) if DICE_BREAKUP_STANDING else catchRadius(d)
+    if nearer > 0 and not (dD <= reachD and stretchD < 1.0):
         return ('incomplete', None, dR, dD)
     field.breakupHow = 'ball' if nearer < 0 else 'hands'
     field.breakupPath = 'dice'
