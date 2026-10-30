@@ -8559,12 +8559,17 @@ def squareToBall(a, at, incoming=None) -> float:
             # looking at the pass ... how does that interception happen?"*). Facing up its flight path is seeing it only until
             # it has gone by: a lineman in the lane, facing the passer, let a checkdown pass him at his knees and picked it a
             # yard BEHIND him at the arrival, scored fully square. Off his body, the ball counts as much as it is in front
-            # of him -- in front all of it, beside him half, at his back none (`BALL_SEEN_IN_FRONT`).
+            # of his EYES -- in front all of it, beside him half, behind where he is looking none (`BALL_SEEN_IN_FRONT`).
+            # ⚠️ HIS EYES, NOT HIS HIPS (owner, 2026-10-29: *"could the defenders body be facing away but looking back at the
+            # ball? they just need to be seeing the ball in the air, not fully facing it"*): a man running with his head
+            # turned back to it sees it (`lookOf`); his hips are the squareness above.
             if BALL_SEEN_IN_FRONT:
                 dx, dy = at[0] - a.x, at[1] - a.y
                 m = _m.hypot(dx, dy)
                 if m > BODY_RADIUS:
-                    sq *= max(0.0, min(1.0, (a.fx * dx + a.fy * dy) / m * 0.5 + 0.5))
+                    lx, ly = lookOf(a)
+                    ln = _m.hypot(lx, ly) or 1.0
+                    sq *= max(0.0, min(1.0, (lx * dx + ly * dy) / (ln * m) * 0.5 + 0.5))
             return sq
     dx, dy = at[0] - a.x, at[1] - a.y
     n = _m.hypot(dx, dy)
