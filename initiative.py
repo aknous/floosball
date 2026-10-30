@@ -2330,7 +2330,11 @@ FORCED_THROW_BY_VALUE = _os.environ.get('FLOOS_FORCED_VALUE', '0') not in ('0', 
 # In expected points nearly any throw beats giving up the down, even a tight deep ball picked 15% of the time, so a
 # passer maximising it throws everything. What the value cannot see is that a pressured throw misses far more often than
 # an unpressured one in the NFL (26% uncatchable with the passer hit against ~10% here): fix that and revisit.
-AWAY_BY_VALUE = _os.environ.get('FLOOS_AWAY_BY_VALUE', '0') not in ('0', 'False')   # (`_answerTheRush`)
+# ⚠️ ON (owner, 2026-10-30: *"yes turn it on"*). Once a defender had to see a ball to pick it (`field_state.ballInEyes`)
+# interceptions sat at 1.36%, and the forced throws it brings back mostly no longer land on a man who cannot see them.
+# 3 seeds x 60, off -> on: INT 1.36 -> 1.68% (NFL 2.3), throwaways 7.8 -> 2.9% of attempts (4.1), sacks 6.0 -> 6.9% (7.0),
+# completion 63.5 -> 66.2 (65), Y/A 7.09 -> 7.36 (7.1), breakups 13.4 -> 14.8% (9.6), TDs 943 -> 933.
+AWAY_BY_VALUE = _os.environ.get('FLOOS_AWAY_BY_VALUE', '1') not in ('0', 'False')   # (`_answerTheRush`)
 
 
 def _answerTheRush(st, qb, passer, concept, rng, decided, want):
