@@ -268,12 +268,16 @@ ROUTE_TREE = {
     # negative `depth`, which `RunRoute._routeDepth` honors over the tier) and drift outside; the stem
     # is getting to the spot, wherever he started (`RunRoute._aimRaw`).
     'nowScreen':   {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',
-                    'eyes': 'flight', 'depth': float(__import__('os').environ.get('FLOOS_SCREEN_DEPTH', '-3.0'))},
+                    'eyes': 'flight', 'depth': float(__import__('os').environ.get('FLOOS_SCREEN_DEPTH', '-2.5'))},
     # (-2.0, was -1.0, owner 2026-10-18: thrown as he sets (`initiative.SCREEN_THROWN_ON_THE_SET`) he is caught at the line coming
     # forward; from one back he walked two past it, from three back he was still backing up -- `bdb_screen.py`)
     # (-3.0, owner 2026-10-26, the film: *"screens to the WR like that are supposed to be behind the LOS"*: at two he was 1.3
     # back at the throw and came forward to meet it, caught ON the line at the median and past it 49%; at three, now thrown
     # once he is there (1.6 s), caught 1.5 behind and past the line 5% -- NFL 1.2 behind. 3 seeds x 60 light games.)
+    # (-2.5, owner 2026-10-31, the film Q2 12:29: *"the QB waits way too long to throw the screen pass. these are supposed to
+    # be pretty quick plays"*: three yards back he was thrown it at 1.62 s (NFL 1.40, `bdb_screen_set.py`); two and a half
+    # back, 1.31 s. With `field_state.SCREEN_COME_PACE` 1.0 he is caught 1.3 behind, past the line 3%. Alone, -2.5 caught
+    # him 0.7 behind and past the line 18%: he came on at 3 yd/s to a ball now in the air sooner.)
     # the back runs to his spot with his hips down his path and turns at it, so the ball is timed to
     # arrive as he turns -- not tracked from the snap like the receiver's step back
     'rbScreen':    {'tier': 'short',  'breaksAt': 1, 'decay': 0.70, 'break': 'out', 'label': 'screen',

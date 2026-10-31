@@ -1465,10 +1465,15 @@ ROUTE_PACE_ACROSS_YPS = 6.0      # out of a break across the field, for everybod
 # 1.2 behind it moving 2.9 yd/s, a back screen 2.9 behind at 3.9 (`tools/nfl_reference/bdb_screen.py`)
 # ...and he comes forward to MEET it: from his spot as soon as he was there, he walked 2-3 yards past the line before the
 # ball (thrown on the NFL's clock: 1.2 s, 1.1 in the air; NFL 1.4 / 1.0) got there. He sets on his spot until it is thrown.
+# ...and he steps to it, not runs up to it (owner, 2026-10-31, the film Q2 12:29: *"the WRs movement at the point of catch is a
+# bit strange"*): at 3.0 yd/s from a spot half a yard shallower (`routes` `nowScreen` depth -2.5, thrown 1.31 s for 1.62) he
+# was caught 0.7 behind the line and past it 18%; at 1.0, 1.3 behind (NFL 1.3) and past it 3%. Screen yards after the catch
+# 6.22 -> 5.60 (owner: fewer screen yards accepted for now) -- caught nearly still, he starts slower, and the line runs him
+# down (the NFL's linemen turn on a screen at the catch, the sim's at the throw: `bdb2019_line_after_throw.py`).
 SCREEN_SETS = _os.environ.get('FLOOS_SCREEN_SETS', '1') not in ('0', 'False')
 SCREEN_ROOM_KEEPS_PACE = _os.environ.get('FLOOS_SCREEN_ROOM_PACE', '1') not in ('0', 'False')   # (`RunRoute.driftShare`)
 SCREEN_SET_PACE = 0.5            # yd/s: sat on his spot, square to the ball
-SCREEN_COME_PACE = {'nowScreen': float(_os.environ.get('FLOOS_SCREEN_PACE', '3.0')),
+SCREEN_COME_PACE = {'nowScreen': float(_os.environ.get('FLOOS_SCREEN_PACE', '1.0')),
                     'rbScreen': float(_os.environ.get('FLOOS_RB_SCREEN_PACE', '4.0'))}
 ACROSS_ROUTES = ('slant', 'dig', 'quickOut', 'squareOut', 'flat', 'whip')
 # ⚠️ AND HE RUNS THE BREAK AS A CURVE (2026-10-12, route running). Steered straight at a direction 70 degrees off his
