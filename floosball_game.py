@@ -892,11 +892,20 @@ passPlayBook = _buildPassPlayBook()
 #
 # A play belongs to the tier of its DEEPEST route, which is the same rule the dropback uses
 # — that is what the play is asking the offense to do.
+# ⚠️ THE BACK SCREEN IS NOT CALLED (owner, 2026-10-30: *"if this specific play type is becoming an issue, then we can just cut
+# it. we have the WR screen"*). Caught where the NFL's is, it lost its yards in the race after the catch -- 4.35 after the
+# catch against the NFL's 10.1, the let-through linemen making 72% of the tackles (21%) -- and the fixes reach every catch or
+# every lineman (CLAUDE.md, back screens). The play stays in the book, run only on purpose (`tools/nfl_reference/sim_screen.py`).
+BACK_SCREENS_CALLED = __import__('os').environ.get('FLOOS_BACK_SCREENS', '0') not in ('0', 'False')
+
+
 def _poolsByTier():
     pools = {'short': [], 'medium': [], 'long': [], 'deep': []}
     for name, entry in passPlayBook.items():
         if name.startswith('HailMary') or entry.get('called'):
             continue                                   # a called play is never drawn at random
+        if entry.get('screen') == 'rb' and not BACK_SCREENS_CALLED:
+            continue
         tiers = [t.name for t in entry['targets'].values() if t is not None]
         if not tiers:
             continue

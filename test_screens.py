@@ -165,10 +165,13 @@ class TheBackScreen(unittest.TestCase):
 
 class TheBookCarriesThem(unittest.TestCase):
     def testScreensAreShortThrowsOnTheirOwnDrop(self):
-        for name in ('Screen', 'Bubble', 'RBScreen'):
+        for name in ('Screen', 'Bubble'):
             self.assertIn(name, G.PASS_POOLS_BY_TIER['short'], name)
             for tier in ('medium', 'long', 'deep'):
                 self.assertNotIn(name, G.PASS_POOLS_BY_TIER[tier], f'{name} in the {tier} pool')
+        # the back screen is in the book but never called (`BACK_SCREENS_CALLED`, owner 2026-10-30: cut it)
+        for tier in ('short', 'medium', 'long', 'deep'):
+            self.assertEqual('RBScreen' in G.PASS_POOLS_BY_TIER[tier], G.BACK_SCREENS_CALLED and tier == 'short', tier)
         self.assertEqual(G.passPlayBook['Screen']['dropback'], G.QbDropback.short)
         self.assertEqual(G.passPlayBook['RBScreen']['screen'], 'rb')
         self.assertEqual(G.passPlayBook['RBScreen']['progression'][0], 'rb')
