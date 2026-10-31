@@ -1847,6 +1847,16 @@ DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   #
 CARRY_PACE = os.environ.get('FLOOS_CARRY_PACE', '0') not in ('0', 'False')   # OFF: measured, not the yards-after fix (below)
 CARRY_PACE_YPS = float(os.environ.get('FLOOS_CARRY_PACE_YPS', '5.0'))
 CARRY_PACE_FRONT_YARDS = float(os.environ.get('FLOOS_CARRY_PACE_FRONT', '10.0'))   # a man ahead within this is to beat
+# ⚠️ A BLOCKED DEFENDER IS A MAN WHO WILL COME OFF HIS BLOCK, NOT A POST (owner, 2026-10-31, the COL/SND film Q2 8:32: *"the
+# ball carrier runs right at a defender being blocked, the defender sheds the block and makes the tackle ... theres lots of
+# room along the side line to cut around"*; *"runners should rate lanes with nobody in them higher than ones with a blocked
+# defender"*). The lanes counted an engaged man only as a body to miss, so a lane 3.5 yd past a blocked corner read as wide
+# open -- worth the same as one with nobody near it -- and the tight end took it; the corner shed half a second later and
+# met him. He is raced like any defender, from `CARRY_SHED_SECONDS` later: the median time a block a carrier can see has
+# left in it (light games, 78k looks during carries, a third still on at the whistle: 0.5 s, linemen and the open field
+# alike). He stays a body in the lane too.
+CARRY_SEES_THE_SHED = os.environ.get('FLOOS_CARRY_SHED', '1') not in ('0', 'False')
+CARRY_SHED_SECONDS = float(os.environ.get('FLOOS_CARRY_SHED_SECONDS', '0.5'))
 
 
 def _rng(pic):
@@ -1916,6 +1926,12 @@ class CarryDice(Carry):
                 # ⚠️ A BLOCK IS A WALL; A MAN RUNNING AHEAD OF HIM IS NOT (2026-10-14): a lead blocker going upfield is
                 # someone to follow, and counting him as a body standing in the lane shut every lane up behind a screen
                 obstacles.append((s.x, s.y, 2.0 * FS.BODY_RADIUS))
+                if (CARRY_SEES_THE_SHED and s.side == FS.DEFENSE and getattr(s, 'engagedWith', None)
+                        and pic.rating(s.slot, 'dummy', 0.0) <= 0.5):
+                    # ...and the man in the block gets off it (`CARRY_SHED_SECONDS`)
+                    live.append((s.x, s.y, pic.rating(s.slot, 'topSpeed', 8.0),
+                                 owedReaction(pic.rating(s.slot, 'reaction', 0.25)) + CARRY_SHED_SECONDS,
+                                 2.0 * FS.BODY_RADIUS + FS.armsOf(pic.rating(s.slot, 'reach', 80.0))))
         # where his eyes can be now: upfield, as far as his neck turns from his hips (`look`) -- he turns his head as he
         # decides, he does not have to wait a step for it
         eyes = FS.headToward(a.fx, a.fy, (1.0, 0.0))
