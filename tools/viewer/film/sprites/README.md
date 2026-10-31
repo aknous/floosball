@@ -86,6 +86,7 @@ Every pixel in a **key colour** is replaced per team (see **Kits** below) and pe
 | `trim` | `#ff8000` | white at home, team colour away |
 | `pants` | `#0000ff` | white at home, team colour away |
 | `pantsDark` | `#000080` | the pants in shadow |
+| `piping` | `#ff0080` | the pants piping up the leg: the secondary, or the primary where the pants are the secondary |
 | `socks` | `#00ffff` | team colour at home, white away |
 | `socksDark` | `#008080` | the socks in shadow |
 | `skin` | `#ff00ff` | the player's skin tone |
@@ -107,11 +108,11 @@ Any other colour is kept exactly as drawn. The sheet uses these fixed colours: o
 |---|---|---|
 | helmet | primary, with a secondary stripe and mask | the same |
 | jersey | primary | white |
-| trim (pads stripe, belt, number, sock band) | secondary | secondary, or primary if the secondary doesn't show on white |
-| pants | secondary, with a primary stripe | primary, with a white stripe |
+| trim (sleeves, pads stripe, belt, number, sock band) | secondary | secondary, or primary if the secondary doesn't show on white |
+| pants | secondary (white if it doesn't show or is skin-like), piped in the secondary | secondary (primary if it doesn't show on white or is skin-like), piped in the secondary |
 | socks | primary | primary |
 
-Every secondary colour is checked against what it sits on (contrast at least 1.6). If it fails, the tertiary is tried, then white or the primary. A secondary close to a skin tone never becomes pants, because it reads as bare legs. Minnesota's pale gold is one, so the Pops wear white pants.
+Every secondary colour is checked against what it sits on: it shows if its colour difference (OKLab) is at least 0.15, so coral on light blue shows though the two are equally bright. If it fails, the tertiary is tried, then white or the primary. Where the pants are the secondary, the piping is the primary. A secondary close to a skin tone never becomes pants, because it reads as bare legs. Minnesota's pale gold is one, so the Pops wear white pants.
 
 ## The ball
 

@@ -736,28 +736,46 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const hexMul = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
     return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
   const SKINS = ['#5c3a21', '#8d5524', '#a8693f', '#c68642', '#e0ac69', '#f1c27d'];
-  // kits: the primary carries the jersey and helmet; the secondary trims them (pads stripe, belt, helmet stripe, facemask,
-  // sock band) and takes the home pants. Every secondary is checked for contrast against what it sits on and falls back to
-  // the tertiary, then white or the primary. A pale tan or peach would read as bare legs, so it never becomes pants.
+  // kits: the primary carries the jersey and helmet; the secondary trims them (sleeves, pads stripe, belt, number, helmet
+  // stripe, facemask, sock band), pipes the pants and takes the pants themselves where it can. Every secondary is checked
+  // against what it sits on and falls back to the tertiary, then white or the primary. A pale tan or peach would read as
+  // bare legs, so it never becomes pants.
+  // ⚠️ WHETHER A COLOUR SHOWS IS ITS COLOUR DIFFERENCE, NOT ITS BRIGHTNESS (owner, 2026-10-30: *"the sand dollars dont have
+  // any of their secondary in the home kit"*). A luminance contrast ratio (1.6) read the Sand Dollars' coral on their light
+  // blue as 1.00 -- the same brightness, plainly different colours -- and dressed them in white; the Oysters and the Rhyme
+  // lost theirs the same way, and gold on a white away jersey (1.49) fell back to the primary. Measured in OKLab, a colour
+  // shows at `KIT_SHOWS` (0.15): coral on light blue 0.29, gold on white 0.21; cream on white (0.13) and near-white do not.
   const kitRgb = h => { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
-  const kitLum = h => kitRgb(h).map(v => (v /= 255) <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)).reduce((s, v, i) => s + v * [0.2126, 0.7152, 0.0722][i], 0);
-  const kitContrast = (a, b) => { const x = kitLum(a), y = kitLum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
-  const kitBest = (cands, on) => cands.find(c => c && kitContrast(c, on) >= 1.6) || cands.filter(Boolean).sort((a, b) => kitContrast(b, on) - kitContrast(a, on))[0];
+  const kitLab = h => {
+    const [r, g, b] = kitRgb(h).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4));
+    const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b), m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+          s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+    return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s, 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+            0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+  };
+  const KIT_SHOWS = 0.15;
+  const kitDiff = (a, b) => { const x = kitLab(a), y = kitLab(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
+  const kitShows = (c, on) => !!c && kitDiff(c, on) >= KIT_SHOWS;
+  const kitBest = (cands, on) => cands.find(c => kitShows(c, on)) || cands.filter(Boolean).sort((a, b) => kitDiff(b, on) - kitDiff(a, on))[0];
   const kitSkinLike = c => SKINS.some(k => { const a = kitRgb(c), b = kitRgb(k); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 80; });
   function kitOf(team) {
     if (typeof team === 'string') {                                    // 'P:#rrggbb': the power-up's one-colour kit
       const c = team.slice(2), hi = hexMul(c, 1.25);
       return { helmet: c, helmetLit: hi, stripe: hi, cleat: '#111827', mask: hexMul(c, 0.8), maskShadow: hexMul(c, 0.6),
-               jersey: c, jerseyDark: hexMul(c, 0.72), trim: hi, pants: c, pantsDark: hexMul(c, 0.8), socks: c };
+               jersey: c, jerseyDark: hexMul(c, 0.72), trim: hi, pants: c, pantsDark: hexMul(c, 0.8), piping: hi, socks: c };
     }
     const T = teams[team], t = T.color, s = T.secondaryColor, u = T.tertiaryColor, W = '#f8fafc';
     const accent = kitBest([s, u, W], t), mask = kitBest([s, u, '#94a3b8'], t);
     const base = { helmet: t, helmetLit: hexMul(t, 1.18), stripe: accent, cleat: '#111827', mask, maskShadow: hexMul(mask, 0.62) };
-    if (team === 0) {
-      const pants = s && kitContrast(s, t) >= 1.6 && !kitSkinLike(s) ? s : W;
-      return Object.assign(base, { jersey: t, jerseyDark: hexMul(t, 0.72), trim: accent, pants, pantsDark: hexMul(pants, 0.8), socks: t });
-    }
-    return Object.assign(base, { jersey: W, jerseyDark: '#c7ccd6', trim: kitBest([s, t, u], W), pants: t, pantsDark: hexMul(t, 0.72), socks: t });
+    // ⚠️ THE PANTS CARRY THE SECONDARY, HOME AND AWAY, AND ITS PIPING RUNS UP THE LEG (owner, 2026-10-30: *"the pants need
+    // to have more of the secondary. the vertical piping up the leg should be the secondary and not just white"*): the
+    // pants are the secondary where it shows on the jersey above them and is not skin-like, else white at home and the
+    // primary away; the piping is the secondary where it shows on the pants, else the primary.
+    const pantsOn = (jersey, fallback) => kitShows(s, jersey) && !kitSkinLike(s) ? s : fallback;
+    const pants = team === 0 ? pantsOn(t, W) : pantsOn(W, t), piping = kitBest([s, t, W], pants);
+    const legs = { pants, pantsDark: hexMul(pants, 0.8), piping, socks: t };
+    if (team === 0) return Object.assign(base, legs, { jersey: t, jerseyDark: hexMul(t, 0.72), trim: accent });
+    return Object.assign(base, legs, { jersey: W, jerseyDark: '#c7ccd6', trim: kitBest([s, t, u], W) });
   }
   // a pose, facing right: lean and crouch move the upper body; legs [hip dx, foot dx, lift]; arms [hand dx, hand dy] from the shoulder
   const P_ = (lean, crouch, back, front, armB, armF, extra) => Object.assign({ lean, crouch, back, front, armB, armF }, extra || {});
@@ -922,9 +940,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
                  ['slide', 2]];
   const CELL = 32, ANCHOR = [16, 30];
   const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
-                 trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', socks: '#00ffff', socksDark: '#008080',
+                 trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', piping: '#ff0080', socks: '#00ffff', socksDark: '#008080',
                  skin: '#ff00ff', skinDark: '#800080', mask: '#94a3b8', maskShadow: '#5b6577', cleat: '#111827' };
-  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'socks', 'socksDark', 'skin', 'skinDark', 'mask', 'maskShadow'];
+  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'piping', 'socks', 'socksDark', 'skin', 'skinDark', 'mask', 'maskShadow'];
   function paletteFor(team, skin) {
     const k = kitOf(team), sk = SKINS[skin];
     return Object.assign({}, k, { socksDark: hexMul(k.socks, 0.8), skin: sk, skinDark: hexMul(sk, 0.8) });

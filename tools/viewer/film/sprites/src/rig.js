@@ -4,7 +4,7 @@
 (function () {
   const KEY = { H: '#ff0000', h: '#ff8080', Y: '#ffff00', J: '#00ff00', j: '#008000', T: '#ff8000', P: '#0000ff', p: '#000080',
     S: '#00ffff', s: '#008080', K: '#ff00ff', k: '#800080', '#': '#0b1220', m: '#94a3b8', n: '#5b6577', c: '#111827', b: '#7a3d14', l: '#f8fafc',
-    B: '#9a5427', D: '#4a240e' };
+    B: '#9a5427', D: '#4a240e', Q: '#ff0080' };
   const N = 32;
 
   function Part() { this.px = new Map(); }
@@ -53,17 +53,17 @@
       [-1, 0, 1].forEach(d => flat ? pt.put(bx, by + d, 'T') : pt.put(bx + d, by, 'T'));
     }
     pt.line(hx, hy, L.k[0], L.k[1], 3, dark ? 'p' : 'P');
-    if (!dark) pt.line(hx, hy, L.k[0], L.k[1], 1, 'J');                  // the pants stripe, in the jersey colour
+    if (!dark) pt.line(hx, hy, L.k[0], L.k[1], 1, 'Q');                  // the pants piping (`piping`: the secondary)
     foot(pt, L.a[0], L.a[1], L.f || 'flat');
     return pt;
   }
   // arms: hand and elbow are absolute; the sleeve caps the upper arm at the pad's edge
   function arm(sx, sy, ex, ey, hx, hy, dark) {
-    const pt = new Part(), sk = dark ? 'k' : 'K', jr = dark ? 'j' : 'J';
+    const pt = new Part(), sk = dark ? 'k' : 'K';
     pt.line(sx, sy, ex, ey, 2, sk);
     pt.line(ex, ey, hx, hy, 2, sk);
     const cx = Math.round(sx + (ex - sx) * 0.4), cy = Math.round(sy + (ey - sy) * 0.4);
-    pt.line(sx, sy, cx, cy, 3, jr);
+    pt.line(sx, sy, cx, cy, 3, 'T');                                     // the sleeve, in the trim (the secondary)
     return pt;
   }
   // the spine: how far each row of the torso leans forward
@@ -124,7 +124,7 @@
     pt.line(sx - 1, sy, sx - 2, sy + 4, 2, 'K');
     pt.line(sx - 1, sy + 5, sx + 4, sy + 5, 1, 'K');
     pt.rect(sx + 5, sy + 4, 2, 2, 'K');
-    pt.line(sx - 1, sy, sx - 1, sy + 1, 3, 'J');
+    pt.line(sx - 1, sy, sx - 1, sy + 1, 3, 'T');                                     // the sleeve
     return pt;
   }
   function ball(hx, hy) { const pt = new Part(); pt.rect(hx - 2, hy - 3, 4, 3, 'b'); pt.put(hx - 3, hy - 2, 'b'); pt.put(hx + 2, hy - 2, 'b'); pt.rect(hx - 1, hy - 2, 2, 1, 'l'); return pt; }
@@ -254,7 +254,7 @@
     const na = new Part();
     na.line(19, 15 + C, 18, 18 + C, 2, 'K'); na.line(18, 19 + C, 19, 21 + C, 2, 'K');
     na.rect(19, 22 + C, 2, 1, 'K');                                         // the hand, resting on the front of the thigh above the knee
-    na.line(19, 15 + C, 19, 16 + C, 3, 'J');                                // the sleeve
+    na.line(19, 15 + C, 19, 16 + C, 3, 'T');                                // the sleeve
     composite(g, na, 4, [0, 3]);
     return g.map(r => r.map(c => c ? c[0] : '.').join(''));
   }
@@ -363,7 +363,7 @@
     composite(g, legP([12, 22], [15, 25], [13, 27], false), 3, [0]);
     // the down arm: a sleeve tucked under the pad, a 2-px forearm (lit front, shaded back), a 2-px fist on the turf
     const h = new Part();
-    h.rect(21, 22 + C, 2, 2, 'J');
+    h.rect(21, 22 + C, 2, 2, 'T');
     for (let y = 24 + C; y <= 28; y++) { const x = y < 26 ? 21 : 22; h.put(x, y, 'k'); h.put(x + 1, y, 'K'); }
     h.rect(22, 29, 2, 2, 'K'); h.put(22, 30, 'k');
     composite(g, h, 4, [0, 1, 3]);

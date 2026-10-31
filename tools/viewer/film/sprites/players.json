@@ -194,7 +194,8 @@
     "skin": "#ff00ff",
     "skinDark": "#800080",
     "mask": "#94a3b8",
-    "maskShadow": "#5b6577"
+    "maskShadow": "#5b6577",
+    "piping": "#ff0080"
   },
   "fixed": {
     "outline": "#0b1220",

@@ -6,7 +6,7 @@
 away from the camera, because it just looks like the RB is looking back at the QB"*). Every frame faces right and the page
 mirrors it, so a back running straight across the field was drawn side-on, his facemask pointing up or down the field. These
 rows are drawn in the rig's KEY colours (`rig.js`) and outline, 32 x 32 on the anchor (16, 30), symmetric about x 15.5 so a
-mirror keeps him in place, and appended to players.png / players.json -- the frames already there are not touched. Draw over
+mirror keeps him in place, and redrawn in place in players.png / players.json (appended if missing) -- other rows are not touched. Draw over
 them like any other row. The page uses them while his facing is mostly across the field (`film_views.html`, `VIEW_ACROSS`).
 """
 import json
@@ -19,8 +19,13 @@ SHEET = HERE.parent / 'players.png'
 MANIFEST = HERE.parent / 'players.json'
 KEY = {'H': '#ff0000', 'h': '#ff8080', 'Y': '#ffff00', 'J': '#00ff00', 'j': '#008000', 'T': '#ff8000', 'P': '#0000ff',
        'p': '#000080', 'S': '#00ffff', 's': '#008080', 'K': '#ff00ff', 'k': '#800080', '#': '#0b1220', 'm': '#94a3b8',
-       'n': '#5b6577', 'c': '#111827', 'b': '#7a3d14', 'l': '#f8fafc'}
+       'n': '#5b6577', 'c': '#111827', 'b': '#7a3d14', 'l': '#f8fafc', 'Q': '#ff0080'}
 N = 32
+# ⚠️ A SEAM INSIDE THE FIGURE IS THE DARK OF WHAT IT CROSSES, NOT BLACK (owner, 2026-10-30: *"the face on and facing away
+# sprites have weird black splotches"*). Outlining every part in black where it overlaps the one under it put a 6-px black
+# bar across the collar under the chin and black blocks where an arm crosses the jersey; the profiles' own seams are one
+# dark pixel. Over empty space the outline stays black (the page shades it, `shadeEdges`).
+SEAM = {'J': 'j', 'j': 'j', 'P': 'p', 'p': 'p', 'S': 's', 's': 's', 'K': 'k', 'k': 'k', 'H': 'H', 'T': 'T', 'Q': 'Q'}
 ROWS = ['runToward', 'runAway', 'runTowardCarry', 'runAwayCarry']
 
 
@@ -39,8 +44,10 @@ class Cell:
                 if not (0 <= X < N and 0 <= Y < N) or (X, Y) in pix:
                     continue
                 c = self.g[Y][X]
-                if c is None or c[1] in over:
+                if c is None:
                     self.g[Y][X] = ('#', group)
+                elif c[1] in over and c[0] != '#':
+                    self.g[Y][X] = (SEAM.get(c[0], '#'), c[1])
         for (x, y), ch in pix.items():
             self.g[y][x] = (ch, group)
 
@@ -92,16 +99,16 @@ def leg(side, lift, b):
     camera, so the leg reads short and the foot hangs off the ground."""
     x0 = 12 if side < 0 else 16
     out = 0 if side < 0 else 3                                                          # his outside edge
-    px = rect(x0, 20 + b, 4, 2, 'P') + [(x0 + out, 20 + b, 'p'), (x0 + out, 21 + b, 'p')]
+    px = rect(x0, 20 + b, 4, 2, 'P') + [(x0 + out, 20 + b, 'Q'), (x0 + out, 21 + b, 'Q')]   # the piping, up the outside
     lx = x0 + (1 if side < 0 else 0)
     if lift == 2:
-        px += rect(x0, 22 + b, 4, 2, 'P') + [(x0 + out, 22 + b, 'p')]                   # the knee, coming at us
+        px += rect(x0, 22 + b, 4, 2, 'P') + [(x0 + out, 22 + b, 'Q')]                   # the knee, coming at us
         px += rect(lx, 24 + b, 3, 2, 'S') + [(lx, 25 + b, 'T'), (lx + 1, 25 + b, 'T'), (lx + 2, 25 + b, 'T')]
         px += rect(lx, 26 + b, 3, 1, 'c') + rect(x0, 27 + b, 4, 1, 'c')                  # the sole, off the ground
         return px
     knee, foot = (25, 30) if lift == 0 else (24, 29)
     px += rect(lx, 22 + b, 3, knee - 21 - b, 'P')
-    px += [(lx + (0 if side < 0 else 2), y, 'p') for y in range(22 + b, knee + 1)]
+    px += [(lx + (0 if side < 0 else 2), y, 'Q') for y in range(22 + b, knee + 1)]
     px += rect(lx, knee + 1, 3, foot - 2 - knee, 'S') + rect(lx, knee + 2, 3, 1, 'T')
     px += [(lx + (0 if side < 0 else 2), knee + 1, 's')]
     px += rect(lx - 1 if side < 0 else lx, foot - 1, 4, 2, 'c')
@@ -113,14 +120,15 @@ def arm(side, forward, b, sx=0, carry=False):
     and behind him); carrying, bent with the ball under it."""
     x = (9 if side < 0 else 22) + sx
     inner = 1 if side < 0 else -1
-    px = rect(x, 12 + b, 1, 3, 'J') + [(x + inner, 12 + b, 'J')]                         # the sleeve off the pad
+    px = rect(x, 12 + b, 1, 3, 'T') + [(x + inner, 12 + b, 'T')]                         # the sleeve off the pad, in the trim
     if carry:
         px += rect(x, 15 + b, 1, 2, 'K') + [(x + inner, 17 + b, 'K'), (x + 2 * inner, 17 + b, 'K')]
     elif forward:
         px += [(x, 15 + b, 'K'), (x + inner, 15 + b, 'K'), (x + 2 * inner, 14 + b, 'K'), (x + 3 * inner, 14 + b, 'K'),
                (x + 3 * inner, 13 + b, 'k')]
     else:
-        px += rect(x, 15 + b, 1, 3, 'K') + [(x - inner, 18 + b, 'K'), (x - inner, 19 + b, 'k')]
+        # the forearm hangs a pixel in, so one seam (not two outlines) lies between it and the narrower waist
+        px += rect(x + inner, 15 + b, 1, 3, 'K') + [(x, 18 + b, 'K'), (x, 19 + b, 'k')]
     return px
 
 
@@ -174,23 +182,27 @@ def paint(img, cell, col, row):
 
 
 def main():
+    """Draw these rows into the sheet: in place where the sheet has them, appended where it does not."""
     man = json.load(open(MANIFEST))
-    anims = [a for a in man['animations'] if a['name'] not in ROWS]
+    anims = man['animations']
     run = next(a for a in anims if a['name'] == 'run')
     sheet = Image.open(SHEET).convert('RGBA')
-    first = max(a['row'] for a in anims) + 1
-    h = (first + len(ROWS)) * N
-    out = Image.new('RGBA', (max(sheet.width, 8 * N), h), (0, 0, 0, 0))
-    out.paste(sheet.crop((0, 0, sheet.width, first * N)), (0, 0))
-    for i, name in enumerate(ROWS):
+    for name in ROWS:
+        entry = next((a for a in anims if a['name'] == name), None)
+        if entry is None:
+            entry = {'name': name, 'row': max(a['row'] for a in anims) + 1, 'fps': run.get('fps', 18)}
+            anims.append(entry)
         frames = cycle(front='Toward' in name, carry=name.endswith('Carry'))
+        entry['frames'] = len(frames)
+        need = (max(sheet.width, len(frames) * N), max(sheet.height, (entry['row'] + 1) * N))
+        if need != sheet.size:
+            grown = Image.new('RGBA', need, (0, 0, 0, 0)); grown.paste(sheet, (0, 0)); sheet = grown
+        sheet.paste(Image.new('RGBA', (sheet.width, N), (0, 0, 0, 0)), (0, entry['row'] * N))
         for j, cell in enumerate(frames):
-            paint(out, cell, j, first + i)
-        anims.append({'name': name, 'row': first + i, 'frames': len(frames), 'fps': run.get('fps', 18)})
-    out.save(SHEET)
-    man['animations'] = anims
+            paint(sheet, cell, j, entry['row'])
+    sheet.save(SHEET)
     json.dump(man, open(MANIFEST, 'w'), indent=2)
-    print('rows %s at %d-%d; sheet %dx%d' % (', '.join(ROWS), first, first + len(ROWS) - 1, out.width, out.height))
+    print('rows %s redrawn; sheet %dx%d' % (', '.join(ROWS), sheet.width, sheet.height))
 
 
 if __name__ == '__main__':
