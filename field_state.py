@@ -649,6 +649,16 @@ POCKET_EDGE_WIDTH = 1.5          # a rusher this far outside him, level or deepe
 # the pocket are behind him and do not count; how much room he wants is his speed, agility, nerve.
 SCRAMBLE_DAYLIGHT_MIN = 5.0      # yards of room a fast, bold quarterback wants in front of him
 SCRAMBLE_DAYLIGHT_MAX = 10.0     # ...and a slow, careful one
+# ⚠️ LEAVING THE POCKET WANTS LESS GROUND THAN TUCKING IT (2026-11-01, owner: *"Measure NFL ground first"*). The escape
+# shared the tuck's 5-10 yards, and the sim's passer left the pocket on 2.8% of dropbacks against the NFL's 12.6% (BDB
+# 2023 `dropBackType` SCRAMBLE*; of those 39% end in a run, 6% in a sack) -- he felt the rush on 42% of dropbacks and
+# backed himself on 87% of them, but had the ground on 16%. Read with this same read (`Passer._escapeLane`, every man at
+# an average rating) on NFL tracking, `tools/nfl_reference/bdb2023_escape_ground.py`: NFL passers left with p10 2.1 /
+# p25 2.8 / p50 4.3 yd of it, and the ones who stayed and threw had MORE (p50 6.8) -- the rush says when he goes, the
+# ground only has to be enough. A quick, bold passer leaves on what the NFL's least-ground escapes had (p10), a slow,
+# careful one wants what its median escape had.
+ESCAPE_GROUND_MIN = float(_os.environ.get('FLOOS_ESCAPE_GROUND_MIN', '2.1'))
+ESCAPE_GROUND_MAX = float(_os.environ.get('FLOOS_ESCAPE_GROUND_MAX', '4.3'))
 SCRAMBLE_DAYLIGHT_CONE = 0.7     # how wide "in front" is: cosine off straight upfield (~45 deg)
 SCRAMBLE_PATIENCE_MIN = 1.0      # seconds a disciplined quarterback extends it before throwing away
 SCRAMBLE_PATIENCE_MAX = 3.0      # ...and a reckless one, who would rather keep looking
@@ -962,11 +972,11 @@ class Passer(Objective):
         return best
 
     def _escapeBar(self, a) -> float:
-        """The ground he wants before he leaves the pocket: less the quicker and bolder he is (the tuck's own rule)."""
+        """The ground he wants before he leaves the pocket: less the quicker and bolder he is (`ESCAPE_GROUND_MIN`)."""
         mobility = max(0.0, min(1.0, ((float(getattr(a, 'speed', 80.0)) + float(getattr(a, 'agility', 80.0))) / 2.0
                                       - 60.0) / 40.0))
         will = 0.6 * mobility + 0.4 * flairOf(a)
-        return SCRAMBLE_DAYLIGHT_MAX - (SCRAMBLE_DAYLIGHT_MAX - SCRAMBLE_DAYLIGHT_MIN) * will
+        return ESCAPE_GROUND_MAX - (ESCAPE_GROUND_MAX - ESCAPE_GROUND_MIN) * will
 
     def outOfTime(self, a) -> float:
         """⚠️ THE POCKET HAS RUN OUT WHEN HE COULD NOT LOOK AGAIN AND STILL GET A THROW OFF (`DROPBACK_V2`): his own
