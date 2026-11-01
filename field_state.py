@@ -3148,6 +3148,15 @@ RUN_DICE_REACH_YARDS = float(_os.environ.get('FLOOS_RUN_REACH_YD', '5.0'))  # ..
 RUN_DICE_OFF_SPEED = 3.5          # how fast a man who gets off is moving as he does
 RUN_DICE_PASSED = 2.0             # the carrier this far past the pair: the block no longer matters
 RUN_DICE_THROUGH_THE_TOSS = _os.environ.get('FLOOS_RUN_DICE_TOSS', '1') not in ('0', 'False')   # (`_runDiceCarrier`)
+# ⚠️ A BLOCKED MAN FLOWS WITH THE BALL, AND HIS BLOCKER WITH HIM (owner, 2026-11-01: *"start with the front's flow on
+# sweeps"*). The front's flow (`DL_FLOWS_WITH_THE_BALL`, owner 2026-10-04) was fitted ten days before the run dice took the
+# blocks out of the physics, and a pair in the dice moves only along the line between the two men -- toward the backfield
+# or away -- so the front stopped flowing at all: on a sweep the defensive line went 0.0 yd/s toward the run's sideline
+# for the first second and a half against the NFL's 2.4-3.4, the linebackers 0.8-1.3 against 3.1-3.9 (BDB 2019,
+# `tools/nfl_reference/bdb2019_sweep_flow.py`), and the back turned the corner with the nearest three men 6.2 yd off (NFL
+# 2.5) and an edge-setter outside him on 21% of sweeps (56%). With the run dice off the front flowed again (DL +3.9 by
+# 1.5 s). Once he has read the ball going across behind the line, the pair keeps his place relative to it.
+RUN_DICE_FLOWS = _os.environ.get('FLOOS_RUN_DICE_FLOWS', '1') not in ('0', 'False')
 PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
@@ -20923,6 +20932,8 @@ class FieldState:
             ux, uy = st['ux'], st['uy']
             st['cx'] += ux * st['v'] * dt
             st['cy'] += uy * st['v'] * dt
+            if RUN_DICE_FLOWS:
+                self._diceRunFlow(d, st, car, dt)
             h = DICE_GAP / 2.0
             # ⚠️ THEY COME TOGETHER, THEY ARE NOT PUT TOGETHER (the snap report): a return block formed on a meeting up to
             # `RETURN_MEET_WIDTH` apart, and placed outright the pair jumped a yard and more in a frame. Each closes at
@@ -20932,6 +20943,20 @@ class FieldState:
             for k, b in enumerate(blockers):
                 lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
                 self._dicePlace(b, st['cx'] - ux * h - uy * lat, st['cy'] - uy * h + ux * lat, ux, uy, dt, st_(b))
+
+    def _diceRunFlow(self, d, st, car, dt):
+        """A blocked man flows with a ball going across behind the line, and his blocker with him (`RUN_DICE_FLOWS`): the
+        pair keeps his place relative to the ball, as his gap does when he is free (`FillGap._flow`), at no more than a pair
+        moves (`RUN_DICE_MAX_YPS`)."""
+        if car is None or car.x >= self.los - 0.5:
+            return
+        vy = float(getattr(car, 'vys', 0.0))
+        if abs(vy) < FLOW_READ_SPEED or abs(float(getattr(car, 'vxs', 0.0))) >= abs(vy) or not frontHasReadTheBall(d, self):
+            return
+        off = st.setdefault('flowOff', st['cy'] - car.y)
+        step = car.y + vy * FLOW_LEAD + off - st['cy']
+        cap = RUN_DICE_MAX_YPS * dt
+        st['cy'] += max(-cap, min(cap, step))
 
     def _diceRunRelease(self, ds: str, beaten: bool, toward=None):
         """A run block ends: the defender got off it (at his blocker's shoulder -- toward the ball for a named man, either
