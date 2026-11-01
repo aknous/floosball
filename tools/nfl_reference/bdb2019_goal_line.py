@@ -14,7 +14,7 @@ Usage: python tools/nfl_reference/bdb2019_goal_line.py nfl [games] [goal|all] | 
 import csv, glob, math, os, random, statistics as st, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-TIMES = (0.5, 1.0, 1.5)
+TIMES = (0.0, 0.5, 1.0, 1.5)
 CONTACT = 1.0
 PILE = 1.5
 
