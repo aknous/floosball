@@ -2745,8 +2745,14 @@ def _laneRead(state, slot):
                         continue                              # he will not have seen it thrown
                     bx, by = frm[0] + ux * x, frm[1] + uy * x
                     bz = _fs.ballHeightAt(x, d, th, z0, dz)
-                    if _math.hypot(catch[0] - bx, catch[1] - by) <= max(0.0, _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)):
-                        break                                 # his man's to play from here (`_reachInFlight`)
+                    rg = _math.hypot(catch[0] - bx, catch[1] - by)
+                    if rg <= max(0.0, _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)):
+                        # his man's to play from here (`_reachInFlight`) -- unless this man is nearer it (`IN_FLIGHT_NEAREST_FIRST`)
+                        if not IN_FLIGHT_NEAREST_FIRST:
+                            break
+                        mx0, my0 = whereAt(lead + t, plans[0][0], plans[0][1])
+                        if _math.hypot(bx - mx0, by - my0) >= rg:
+                            break
                     p, gapW = 0.0, 0.0
                     for start, plan, w in plans:
                         mx, my = whereAt(lead + t, start, plan)
@@ -4245,6 +4251,20 @@ def _handsInTime(a, pos, vel, gap) -> float:
 
 
 
+# ⚠️ THE BALL MEETS WHOEVER IT REACHES FIRST (owner, 2026-11-01, the MON/ANC film, Q1 2:25: *"the pass is shown basically
+# going right through the defender to the receiver behind him"*). The search for a man the ball goes by stopped the moment
+# it was inside the receiver's reach, and a receiver reaching 1.3 yd back for it owned it while it went through a
+# linebacker 0.1 yd off its line between them; the linebacker got only the arrival's contest, lost it, and it was a great
+# catch in traffic. Inside his receiver's reach, a man nearer the ball than the receiver still gets his chance at it.
+IN_FLIGHT_NEAREST_FIRST = _os.environ.get('FLOOS_IN_FLIGHT_NEAREST', '1') not in ('0', 'False')
+# ⚠️ AND IT CANNOT GO THROUGH HIM (the same play): he got his chance (17.9%, the ball 0.6 yd from where he was projected to
+# be) and missed, and the ball then went 0.1 yd from his middle at chest height on to the receiver. Hands are a roll, a
+# body is not: a ball inside a defender's body (`BODY_RADIUS`) between his shins and his shoulders comes off him live.
+BALL_HITS_BODIES = _os.environ.get('FLOOS_BALL_HITS_BODIES', '1') not in ('0', 'False')
+BODY_HIT_LOW = 0.3               # yards: his shins
+BODY_HIT_HIGH = 1.7              # ...to his shoulders
+
+
 def _reachInFlight(fld, dt, rcvSlot, releaseAt):
     """A defender the ball passes within reach of, within the next `dt`, before his receiver can play it, who sees it and
     gets a hand to it: (seconds, slot) or None. ⚠️ ONE CHANCE A MAN A THROW, where it comes nearest him: rolled at every
@@ -4260,11 +4280,22 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
     n = max(1, int(_math.ceil(dt / TIP_STEP)))
     bvx, bvy = (b.at[0] - b.origin[0]) / max(1e-6, b.total), (b.at[1] - b.origin[1]) / max(1e-6, b.total)
 
-    def receiverHasIt(u, bx, by, bz):
+    def receiverGap(u, bx, by, bz):
+        """How far the ball is from him at `u`, if it is inside his reach; else None."""
         if r is None:
-            return False
+            return None
         rr = _fs.standingReachAt(r, bz, _fs.JUMP_FOR_BALL)
-        return rr >= 0.0 and _math.hypot(bx - (r.x + r.vxs * u), by - (r.y + r.vys * u)) <= rr
+        g = _math.hypot(bx - (r.x + r.vxs * u), by - (r.y + r.vys * u))
+        return g if rr >= 0.0 and g <= rr else None
+
+    def receiverHasIt(u, bx, by, bz, d=None):
+        """His receiver can play it at `u` -- and (`IN_FLIGHT_NEAREST_FIRST`) is nearer it than the man `d` it is going by."""
+        g = receiverGap(u, bx, by, bz)
+        if g is None:
+            return False
+        if IN_FLIGHT_NEAREST_FIRST and d is not None:
+            return g <= _math.hypot(bx - (d.x + d.vxs * u), by - (d.y + d.vys * u))
+        return True
 
     def inside(d, u):
         """(gap, reach) if the ball is inside his reach at `u` seconds on, else None."""
@@ -4280,11 +4311,22 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
         if t0 + u >= b.total:
             break
         bx, by, bz = b.posAt(t0 + u)
-        if bz <= 0.05 or receiverHasIt(u, bx, by, bz):
-            return None                                       # down, or his receiver can play it: the arrival's contest
+        if bz <= 0.05:
+            return None
+        if BALL_HITS_BODIES and BODY_HIT_LOW <= bz <= BODY_HIT_HIGH:
+            for d in fld.side(_fs.DEFENSE):
+                if getattr(d, 'downFor', 0.0) > 0.0:
+                    continue
+                if _math.hypot(bx - (d.x + d.vxs * u), by - (d.y + d.vys * u)) <= _fs.BODY_RADIUS:
+                    b.bodyHit = d.slot                        # it is into him: off his body (`_playInFlight`)
+                    return (u, d.slot)
+        if receiverHasIt(u, bx, by, bz) and not IN_FLIGHT_NEAREST_FIRST:
+            return None                                       # his receiver can play it: the arrival's contest
         for d in fld.side(_fs.DEFENSE):
             if d.slot in tried or getattr(d, 'downFor', 0.0) > 0.0:
                 continue
+            if IN_FLIGHT_NEAREST_FIRST and receiverHasIt(u, bx, by, bz, d):
+                continue                                      # his receiver is nearer it: the arrival's contest
             if t0 + u <= BAT_LINE_SECONDS and not _fs.isCoverJob(_fs.liveObjective(d)):
                 continue                                      # at the line it is a rusher's bat (`_batAtLine`)
             if releaseAt is not None and fld.clock + u - releaseAt < float(getattr(d, 'reaction', _fs.REACTION_SECONDS)):
@@ -4299,7 +4341,7 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
                 if t0 + w >= b.total:
                     break
                 nx, ny, nz = b.posAt(t0 + w)
-                if receiverHasIt(w, nx, ny, nz):
+                if receiverHasIt(w, nx, ny, nz, d if IN_FLIGHT_NEAREST_FIRST else None):
                     break
                 nxt = inside(d, w)
                 if nxt is None or nxt[0] > best[1][0]:
@@ -4315,6 +4357,8 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
                     return (uc, d.slot)
                 b.reachDue = (t0 + uc, d.slot)                # the field steps no further than a step at a time
                 return None
+        if IN_FLIGHT_NEAREST_FIRST and receiverHasIt(u, bx, by, bz):
+            return None                                       # in his receiver's reach, nobody nearer it: the arrival's contest
     return None
 
 
@@ -4324,6 +4368,12 @@ def _playInFlight(state, fld, rng, slot, rcvSlot, pos, vel):
     # where it met him, for the film (`export.Tape.reach`): his hands to it, at the catch point's own record; decides nothing
     fld.arrivalPoint = dict(ball=(pos[0], pos[1], pos[2]), r=((r.x, r.y) if r is not None else (pos[0], pos[1])),
                             to=rcvSlot, d={slot: (a.x, a.y)}, flipped=bool(getattr(fld, 'flipped', False)))
+    if BALL_HITS_BODIES and fld.ball is not None and getattr(fld.ball, 'bodyHit', None) == slot:
+        # into his body, not his hands: nobody catches it off him, it comes off him live (`_liveTip`)
+        fld.catchNote = {'kind': 'broken up', 'by': slot, 'on': rcvSlot, 'how': 'body', 'path': 'flight'}
+        fld.moveLog = getattr(fld, 'moveLog', []) + [(slot, rcvSlot, 'off his body')]
+        live, who = _liveTip(state, fld, rng, slot, 'breakup', pos, vel)
+        return (live, who if live != 'incomplete' else slot, 99.0, 0.0)
     pick = _pickChance(a, getattr(r, 'hands', 80.0) if r is not None else 80.0, pos, vel,
                        gap=_math.hypot(pos[0] - a.x, pos[1] - a.y))
     rnd = _fs.sideRandom(fld, slot, 'reachcatch', round(fld.clock, 3)) or rng
