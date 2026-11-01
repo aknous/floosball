@@ -48,6 +48,7 @@ def slim(t, f, every=2):
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
+            'dive for the line',
             'whistle', 'fumble')
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     # a great catch rides the catch (`field_state.GREAT_CATCH_CHANCE`); a ball he went and got and lost rides the drop

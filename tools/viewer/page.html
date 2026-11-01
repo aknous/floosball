@@ -302,6 +302,7 @@ const EVENT = {
   'loose muff': { c: '#c9a15b', s: e => `${U(e.who)} gets a hand on it and loses it` },
   'touched early': { c: '#ff5a47', s: e => `${U(e.who)} touches it short of ten: dead there, receiving team's ball` },
   'dive for ball':{ c: '#f0d060', s: e => `${U(e.who)} lays out for the ball` },
+  'dive for the line': { c: '#f0d060', s: e => `${U(e.who)} dives for the line` },
   'pulls up':     { c: '#c9a15b', s: e => `${U(e.who)} pulls up short of the ball` + (e.frm ? ` with ${U(e.frm)} closing` : '') },
   'goes up':      { c: '#f0d060', s: e => `${U(e.who)} goes up for the ball` },
   'stays down':   { c: '#c9a15b', s: e => `${U(e.who)} will not go up for it` + (e.frm ? ` with ${U(e.frm)} there` : '') },

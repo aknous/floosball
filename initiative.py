@@ -1095,6 +1095,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     got = {}
     wentOut = False
     slid = False
+    dove = False
     start = field.clock
     flippedAtStart = bool(getattr(field, 'flipped', False))
     while field.clock - start < maxSeconds - 1e-9:
@@ -1139,6 +1140,17 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
                     if _r is not None:
                         _r.capture(field)
                         _r.mark('tackle', _t, on=has)
+                return
+            # a quarterback on a sneak lays out for the yard rather than run with it (`field_state.SNEAK_DIVES`)
+            if _c is not None and not any(d.wrapping == has for d in field.side(_fs.DEFENSE)) and _fs.sneakDives(field, _c):
+                _c.x = _fs.sneakDiveLanding(field, _c)
+                _c.vx = _c.vy = _c.vxs = _c.vys = 0.0
+                _c.downFor = max(float(getattr(_c, 'downFor', 0.0) or 0.0), _fs.DIVE_GROUND_SECONDS)
+                _g['dive'] = has
+                field.moveLog = getattr(field, 'moveLog', []) + [(has, None, 'dive for the line')]
+                if _r is not None:
+                    _r.capture(field)
+                    _r.mark('dive', has)
                 return
             # a quarterback about to take a hit gives himself up first (`field_state.slideNow`)
             if _c is not None and not any(d.wrapping == has for d in field.side(_fs.DEFENSE)) \
@@ -1208,6 +1220,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
         if got:
             tackledBy = got.get('by')
             slid = 'slide' in got
+            dove = 'dive' in got
             break
         # ⚠️ THERE WAS NO SIDELINE. `field_state.inBounds` was DEFINED AND CALLED BY NOBODY,
         # so a run could only ever end two ways -- tackled, or a touchdown -- and that is the
@@ -1238,7 +1251,7 @@ def carryUntilDown(field, carrier, rng, maxSeconds=30.0, recorder=None, observer
     # A report only: nothing reads it back, and it rolls nothing (`tools/engine_fingerprint.py` holds it to that).
     field.whistle = {'carrier': rb.slot,
                      'how': ('touchdown' if rb.x >= _fs.GOAL_LINE else 'out of bounds' if wentOut else
-                             'slide' if slid else 'tackled' if tackledBy is not None else 'time'),
+                             'slide' if slid else 'dive' if dove else 'tackled' if tackledBy is not None else 'time'),
                      'by': tackledBy,
                      'hands': sorted(d.slot for d in field.side(_fs.DEFENSE) if d.wrapping == rb.slot)}
     if recorder is not None:

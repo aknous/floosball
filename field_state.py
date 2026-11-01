@@ -16375,6 +16375,56 @@ def pushSpot(field, a, pic=None):
     return (c.x + hx * RUN_AIM_DEPTH * 0.25, c.y + hy * RUN_AIM_DEPTH * 0.25)
 
 
+# ⚠️ A SNEAK IS A CONTROLLED DIVE, NOT A RUN (owner, 2026-11-01: *"normally a sneak is sort of a controlled dive forward,
+# but it seems like in the sim the QB is actually running it"*). Through the line he became a runner like anybody, so the
+# real league's sneaks went 4.9 yd (median 3, p90 8, 5+ on 34%, one 66) against the NFL's 1.4 (median 1, p90 2, never 5+,
+# FTN 2023), and BDB 2019's under-centre sneaks get a median 1.9 yd past the line (p75 2.8) after first contact 0.1 past
+# it (`tools/nfl_reference/bdb2019_sneak.py`). He drives the pile behind his linemen (`PUSH_THE_PILE`), and plays for the
+# yard: when a dive would reach the line to gain, the pile stops at the line (`SNEAK_PILE_STALLED`), or a free defender is
+# about to meet him, he lays out -- his body falling forward from his feet (`SNEAK_DIVE_BODY`) and the ball pushed out at
+# arm's length (`stretchReach`) -- and the ball is down where he lands. A free defender in his way stops the dive where he
+# meets him, and the ball stops at the front of him; the blocks in front of him are the pile he goes over.
+SNEAK_DIVES = _os.environ.get('FLOOS_SNEAK_DIVES', '1') not in ('0', 'False')
+SNEAK_DIVE_BODY = 1.0            # yards his body falls forward, feet to shoulders
+SNEAK_PILE_STALLED = 1.0         # yd/s: driving the pile at the line slower than a walk, it has stopped
+SNEAK_DIVE_LANE = 0.7            # how wide a lunge is: his shoulders, two body radii (`BODY_RADIUS`, set further down)
+
+
+def sneakDives(field, a) -> bool:
+    """Does the quarterback on a sneak lay out now (`SNEAK_DIVES`): a defender about to meet him, or the line to gain his."""
+    if not SNEAK_DIVES or getattr(a, 'slot', None) != 'qb' or not qbCarriesTheRun(field):
+        return False
+    real = getattr(field, 'field', field)
+    if real.ballCarrier != a.slot or getattr(a, 'downFor', 0.0) > 0.0:
+        return False
+    mark = min(GOAL_LINE, float(getattr(real, 'firstDownX', real.los + 1.0) or real.los + 1.0))
+    if a.x + SNEAK_DIVE_BODY + stretchReach(a) >= mark:
+        return True                       # a dive gets him the line: he lays out for it, he is not trying to break it
+    if a.x >= real.los - BODY_RADIUS and float(getattr(a, 'currentSpeed', 0.0)) < SNEAK_PILE_STALLED:
+        return True                       # the pile he is driving has stopped: over it he goes
+    for d in real.side(DEFENSE):
+        if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None) is not None or d.x < a.x - BODY_RADIUS:
+            continue
+        if _m.hypot(d.x - a.x, d.y - a.y) <= tacklerReach(d) + BODY_RADIUS:
+            return True                   # a free man is on him: he goes down forward rather than be stood up
+    return False
+
+
+def sneakDiveLanding(field, a) -> float:
+    """Where the ball comes down when he lays out (`SNEAK_DIVES`): his body length on, less what is in the way, plus his arm."""
+    real = getattr(field, 'field', field)
+    reach = a.x + SNEAK_DIVE_BODY
+    wall = None
+    for m in real.side(DEFENSE):
+        if getattr(m, 'downFor', 0.0) > 0.0 or getattr(m, 'engagedWith', None) is not None:
+            continue                      # a man in a block is the pile he goes over, with his own linemen
+        if m.x > a.x and abs(m.y - a.y) <= SNEAK_DIVE_LANE + BODY_RADIUS:
+            reach = min(reach, m.x - 2.0 * BODY_RADIUS)   # he lands on the free defender in his path
+            wall = m.x - BODY_RADIUS if wall is None else min(wall, m.x - BODY_RADIUS)
+    ball = max(a.x, reach) + stretchReach(a)
+    return min(ball, wall) if wall is not None else ball   # ...and the ball stops at the front of him, not through him
+
+
 def qbCarriesTheRun(field) -> bool:
     """Is this a run the quarterback carries -- a sneak (`QB_SNEAK`) -- rather than a quarterback holding a pass?"""
     real = getattr(field, 'field', field)
