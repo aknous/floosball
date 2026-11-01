@@ -80,6 +80,23 @@ class LiveTips(unittest.TestCase):
         self.assertLess(b.total, 0.6)
 
 
+class ANamelessManIsNotABallHandler(unittest.TestCase):
+    """⚠️ A tip caught by the blocking back ran in for a score with no receiver to credit, and the game crashed (light
+    games seed 3, 2026-11-01). The line and the blocking back do not take a loose ball (`initiative._nobodysBall`)."""
+
+    def testTheLineAndTheBlockingBackLetItGo(self):
+        f = FS.FieldState(lineOfScrimmage=30.0).align()
+        for slot in ('ol1', 'ol3', 'hb'):
+            if f.get(slot) is not None:
+                self.assertTrue(I._nobodysBall(f.get(slot)), slot)
+
+    def testReceiversAndTheDefenseStillPlayIt(self):
+        f = FS.FieldState(lineOfScrimmage=30.0).align()
+        for slot in ('wr1', 'te', 'rb', 'dl1', 'cb1'):
+            if f.get(slot) is not None:
+                self.assertFalse(I._nobodysBall(f.get(slot)), slot)
+
+
 class FeetDown(unittest.TestCase):
 
     def _man(self, side, y, vy, agility=80.0):

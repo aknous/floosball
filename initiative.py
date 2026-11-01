@@ -4056,6 +4056,14 @@ def _readsTheTip(a, b, since) -> bool:
     return since >= float(getattr(a, 'reaction', _fs.REACTION_SECONDS)) * float(getattr(b, 'redirect', 1.0))
 
 
+def _nobodysBall(a) -> bool:
+    """⚠️ A NAMELESS OFFENSIVE MAN DOES NOT TAKE A LOOSE BALL (2026-11-01, light games seed 3: a tip caught by the blocking
+    back, `hb`, ran in for a touchdown and the game had no receiver to credit -- `play.receiver` None, the game crashed).
+    The offensive line and the blocking back are bodies on the field, not roster players (`field_state.ANONYMOUS`; the
+    back is *"never a ball handler"*), so a ball that comes off a hand goes past them to somebody with a name."""
+    return a.side == _fs.OFFENSE and a.slot in _fs.ANONYMOUS
+
+
 def _tipContact(fld, dt, last):
     """The first man to get the loose ball inside his reach within the next `dt`: (seconds, slot) or None."""
     b = fld.ball
@@ -4070,7 +4078,7 @@ def _tipContact(fld, dt, last):
             return None
         best = None
         for a in fld.actors.values():
-            if getattr(a, 'downFor', 0.0) > 0.0:
+            if getattr(a, 'downFor', 0.0) > 0.0 or _nobodysBall(a):
                 continue
             seen = _readsTheTip(a, b, fld.clock + u - getattr(b, 'tippedAt', 0.0))
             if a.slot == last and fld.clock + u - getattr(b, 'tippedAt', 0.0) < 0.15:
@@ -4340,7 +4348,8 @@ def _liveTip(state, fld, rng, toucher, kind, pos, vel):
             state.tipped = True                           # a ball popped or glanced on, not one knocked into the grass
         fld.ball = ball
         for a in fld.actors.values():
-            if _math.hypot(a.x - ball.at[0], a.y - ball.at[1]) <= TIP_HUNT_YARDS and not isinstance(a.objective, HuntTip):
+            if (_math.hypot(a.x - ball.at[0], a.y - ball.at[1]) <= TIP_HUNT_YARDS and not isinstance(a.objective, HuntTip)
+                    and not _nobodysBall(a)):
                 react = (float(getattr(a, 'reaction', _fs.REACTION_SECONDS)) * float(getattr(ball, 'redirect', 1.0))
                          if TIP_REACT_BY_REDIRECT else TIP_REACT)
                 a.objective = HuntTip(a.objective, fld.clock + (0.0 if a.slot == last else react))
