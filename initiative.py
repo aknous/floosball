@@ -440,6 +440,7 @@ class PlayState:
         # rushes with his own ratings and his own moves (`FieldState._diceLineMove`), and that man takes his job.
         self.deRushes = False
         self.deHandedTo = None
+        self.deDropper = None                             # the backer who takes the end's spot (`DE_SWAP_LINEBACKER`)
         if (DE_RUSHES and self.varied is None and DE_SWAP_WITH in frontSlots and self.field.get('de') is not None
                 and 'de' not in frontSlots and rushRatings):
             _dr = _fs.sideRandom(self.field, 'deRush')
@@ -566,7 +567,8 @@ class PlayState:
         self.field.assignObjectives(
             rush=rushSlots,
             rebalance=(_fs.OLB_SIDES + ('dl5', 'lb')) if self.varied is not None else (),
-            swap=('de', DE_SWAP_WITH) if getattr(self, 'deRushes', False) else (),
+            swap=(('de', DE_SWAP_WITH) + ((self.deDropper,) if getattr(self, 'deDropper', None) else ()))
+                 if getattr(self, 'deRushes', False) else (),
             routes={r['slot']: r.get('route', '') for r in self.receivers},
             coverage=coverage, deepLanes=deepLanes,
             dropDepth=dropbackDepth,
@@ -670,9 +672,23 @@ class PlayState:
                 and handTo not in self.blitzers and f.get(handTo) is not None):
             jobs['de'], jobs[handTo] = jobs[handTo], ('man', 'te')   # the end's man goes to a cover man, his job to the lineman
             self.deHandedTo = handTo
-        for slot, job in jobs.items():
-            if slot == 'de' and getattr(self, 'deRushes', False):
-                slot = DE_SWAP_WITH                       # his job goes to the man in his spot
+        remap = {'de': DE_SWAP_WITH} if getattr(self, 'deRushes', False) else {}
+        if remap and DE_SWAP_LINEBACKER:
+            if self.deHandedTo in DE_SWAP_BACKERS:
+                self.deDropper = self.deHandedTo          # a backer has his man already; the lineman plays that backer's zone
+            else:
+                end = f.get('de')
+                free = [b for b in DE_SWAP_BACKERS if f.get(b) is not None and b not in rushing and b not in self.blitzers
+                        and jobs.get(b, ('',))[0] == 'zone']
+                # ...when the end has a job to hand over: a man call with no tight end out leaves him nobody, and rotating
+                # then takes the backer's zone off him to give it to the lineman
+                endJob = jobs.get('de', ('',))
+                hasJob = endJob[0] in ('zone', 'deep') or (endJob[0] == 'man' and (len(endJob) > 1 or DE_SWAP_WITH in manMap))
+                if free and end is not None and hasJob:
+                    self.deDropper = min(free, key=lambda b: abs(f.get(b).y - end.y))
+                    remap = {'de': self.deDropper, self.deDropper: DE_SWAP_WITH}
+        for slot0, job in jobs.items():
+            slot = remap.get(slot0, slot0)
             if slot in rushing or slot in self.blitzers or f.get(slot) is None:
                 continue
             kind = job[0]
@@ -681,7 +697,9 @@ class PlayState:
                 if rcv is not None:
                     coverage[slot] = rcv
             elif kind == 'man':
-                if slot in manMap:
+                if slot0 == 'de' and DE_SWAP_WITH in manMap:
+                    coverage[slot] = manMap[DE_SWAP_WITH]  # the end's man, whoever took his job
+                elif slot in manMap:
                     coverage[slot] = manMap[slot]
             elif kind == 'zone':
                 _k, depth, y = job
@@ -5072,6 +5090,16 @@ DE_SWAP_WITH = 'dl1'             # the lineman on his edge, who takes his place 
 # lineman takes that man's zone. A zone call keeps the swap as it was: the lineman drops into the end's zone.
 DE_MAN_TO_COVER = _os.environ.get('FLOOS_DE_MAN_TO_COVER', '1') not in ('0', 'False')
 DE_MAN_HANDOFF = {'cover1': 's2', 'cover2man': 'dl5'}
+# ⚠️ AND NOT HIS ZONE EITHER: A LINEBACKER DROPS, NOT THE LINEMAN (owner, 2026-10-31: *"the dropped lineman should be a
+# linebacker, not dl1"*; of three options, *"End rushes as 4th, LB swaps"*). In a zone call the lineman who gave the end
+# his rush spot took the end's zone -- in Cover 3 and Cover 4 the curl-flat 12-13 yd wide, where a receiver screen goes,
+# so a defensive tackle was the man nearest a screen a second after the catch 55% of the time (NFL: a lineman 12%, BDB
+# 2019, `tools/nfl_reference/bdb2019_wr_screen_defenders.py`). Now the end's job goes to the linebacker nearest him who is
+# playing a zone (`dl5` on most snaps), the lineman takes that linebacker's job and spot, and the three rotate: the end
+# onto the line, the lineman to the linebacker's spot, the linebacker to the end's. The rush is still four. In Cover 2
+# man the end's man already goes to `dl5` (`DE_MAN_HANDOFF`), so the lineman plays `dl5`'s zone as before.
+DE_SWAP_LINEBACKER = _os.environ.get('FLOOS_DE_SWAP_LB', '1') not in ('0', 'False')
+DE_SWAP_BACKERS = ('dl5', 'lb')  # the backers who can take the end's job
 DE_MAN_HANDOFF_DEPTH = 6.0       # ...and lines up this far off, over him (a safety on a tight end in man)
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0

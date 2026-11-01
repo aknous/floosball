@@ -54,6 +54,44 @@ class TheCallsAreWhatTheySay(unittest.TestCase):
         self.assertNotIn('dl5', cov)
 
 
+class ALinebackerTakesTheRushingEndsJob(unittest.TestCase):
+    """⚠️ NOT THE LINEMAN WHO GAVE HIM HIS SPOT (owner, 2026-10-31: *"the dropped lineman should be a linebacker, not
+    dl1"*). The end rushes in `dl1`'s place; his zone goes to the nearest backer playing one, and `dl1` takes that
+    backer's job (`initiative.DE_SWAP_LINEBACKER`)."""
+
+    def _call(self, name, rushing=frozenset({'de', 'dl2', 'dl3', 'dl4'}), manMap=None):
+        f = FS.FieldState(30.0).align()
+        st = I.PlayState.__new__(I.PlayState)
+        st.field, st.blitzers, st.deRushes, st.deHandedTo, st.deDropper = f, [], True, None, None
+        manMap = dict(manMap or {'cb1': 'wr1', 'cb2': 'wr2', 'dl1': 'te', 'lb': 'rb'})
+        cov, lanes = I.PlayState._namedCoverage(st, name, set(rushing), manMap)
+        return st, cov
+
+    def testTheFlatGoesToTheBackerAndTheLinemanTakesHisHook(self):
+        st, cov = self._call('cover3')
+        flat, hook = I.NAMED_COVERAGES['cover3']['de'], I.NAMED_COVERAGES['cover3']['dl5']
+        self.assertEqual(st.deDropper, 'dl5')
+        self.assertAlmostEqual(cov['dl5'].y, flat[2])
+        self.assertAlmostEqual(cov['dl1'].y, hook[2])
+
+    def testABlitzingBackerHandsItToTheOther(self):
+        st, cov = self._call('cover3', rushing={'de', 'dl2', 'dl3', 'dl4', 'dl5'})
+        self.assertEqual(st.deDropper, 'lb')
+        self.assertAlmostEqual(cov['lb'].y, I.NAMED_COVERAGES['cover3']['de'][2])
+
+    def testInCoverTwoManTheBackerHasTheTightEndAndTheLinemanHisZone(self):
+        st, cov = self._call('cover2man')
+        self.assertEqual(cov['dl5'], 'te')
+        self.assertIsInstance(cov['dl1'], FS.Zone)
+        self.assertEqual(st.deDropper, 'dl5')
+
+    def testTheThreeRotateSpotsAndTheSecondLevelFollows(self):
+        call = FS.DefenseCall(swap=('de', 'dl1', 'dl5'))
+        self.assertEqual(call.swapStandsIn(), {'dl1': 'de', 'dl5': 'dl1', 'de': 'dl5'})
+        self.assertNotIn('de', call.secondLevel())
+        self.assertIn('dl1', call.secondLevel())
+
+
 def _named(st, name, manMap, rushing=frozenset({'dl1', 'dl2', 'dl3', 'dl4'})):
     return I.PlayState._namedCoverage(st, name, set(rushing), manMap)
 

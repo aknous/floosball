@@ -19406,7 +19406,16 @@ class DefenseCall:
         return DEEP_HELP if self.deep is None else self.deep
 
     def secondLevel(self) -> Tuple[str, ...]:
-        return SECOND_LEVEL if self.second is None else self.second
+        base = SECOND_LEVEL if self.second is None else self.second
+        # ⚠️ THE SECOND LEVEL IS WHOEVER STANDS IN IT: read by slot name after a swap, the end kept a backer's run gap and
+        # read from the line, and the man in his old spot had neither (`swapStandsIn`)
+        moved = self.swapStandsIn()
+        return tuple(moved.get(s, s) for s in base) if moved else base
+
+    def swapStandsIn(self) -> Dict[str, str]:
+        """{whose spot: who stands in it} after `swap` -- each man takes the next one's spot, the last the first's."""
+        n = len(self.swap)
+        return {self.swap[(i + 1) % n]: self.swap[i] for i in range(n)} if n >= 2 else {}
 
     def set(self) -> Formation:
         return self.formation if self.formation is not None else BASE_FRONT
@@ -19433,16 +19442,17 @@ class DefenseCall:
                 if self.shift:
                     a.x, a.y = field.los + frontDepthAt(frontTechniqueY(gap)), frontTechniqueY(gap)
                 a.frontGap = gap
-        if len(self.swap) == 2:
-            p, q = field.get(self.swap[0]), field.get(self.swap[1])
-            if p is not None and q is not None:
-                p.x, p.y, q.x, q.y = q.x, q.y, p.x, p.y
-                p.frontGap, q.frontGap = getattr(q, 'frontGap', None), getattr(p, 'frontGap', None)
+        men = [field.get(s) for s in self.swap]
+        if len(men) >= 2 and all(m is not None for m in men):
+            # each man takes the next one's spot and the last the first's: two trade places, three rotate -- the end onto
+            # the line, the lineman to the backer's spot, the backer to the end's (`initiative.DE_SWAP_LINEBACKER`)
+            was = [(m.x, m.y, getattr(m, 'frontGap', None), getattr(m, 'onTheLine', False)) for m in men]
+            for i, m in enumerate(men):
                 # on the line is where he stands: the protection pairs the men on it (`_pairTheLine`), and read from his old
                 # spot the end stayed a second-level man the tight end or a back picked up -- 98% of his reps
-                p.onTheLine, q.onTheLine = getattr(q, 'onTheLine', False), getattr(p, 'onTheLine', False)
-                if self.swap[1] in fronts:
-                    fronts = {(self.swap[0] if s == self.swap[1] else s): g for s, g in fronts.items()}
+                m.x, m.y, m.frontGap, m.onTheLine = was[(i + 1) % len(men)]
+            standsIn = self.swapStandsIn()
+            fronts = {standsIn.get(s, s): g for s, g in fronts.items()}
         # ⚠️ THE SECOND LEVEL OWNS WHAT THE FRONT LEAVES (2026-09-26): each off-ball backer takes the
         # nearest gap no down lineman owns, so a run has a man for every gap and a slant moves both.
         # A front that names a man's fit (`Front.fits`) gives him that gap, slanted with the line.
