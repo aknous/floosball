@@ -144,13 +144,15 @@ class TheBallBeingOutChangesEverybodysJob(unittest.TestCase):
         f.throw('qb', 'wr1', (45.0, 8.0), 1.2)
         return f
 
-    def testARusherChasesTheBallNotThePasser(self):
+    def testARusherPlaysThePasserUntilTheCatch(self):
+        """⚠️ REVERSED FOR THE RUSH (owner, 2026-10-31, `FS.RUSH_CHASES_THE_THROW`): NFL linemen and rushing
+        linebackers turn for the ball at the catch, a second after the throw; a man who dropped still converges."""
         f = self._inFlight()
         d = f.get('dl1')
         t = d.objective.target(d, f, lambda s: f.actors[s].pos)
         self.assertIsNotNone(t)
-        self.assertGreater(t[0], f.get('qb').x, 'he is still rushing a man who threw it')
-        self.assertEqual(d.objective.intent(d, f), 'chase')
+        self.assertLess(t[0], f.get('dl1').x, 'he left his rush for a ball in the air')
+        self.assertNotEqual(d.objective.intent(d, f), 'chase')
 
     def testTheThrowReleasesEveryBlockAlreadyHeld(self):
         """⚠️ REFUSING TO FORM NEW ONES IS ONLY HALF OF IT -- a block struck at the snap would

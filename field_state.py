@@ -3743,6 +3743,17 @@ def routeAround(a, field, at, goal, blockingJobs=('PassBlock', 'ProtectPocket', 
     return (gx - uy * bend * 0.9, gy + ux * bend * 0.9)
 
 
+# ⚠️ A RUSHER PLAYS THE PASSER UNTIL THE BALL IS CAUGHT (owner, 2026-10-31: yes to *"should rushing linemen stop
+# chasing a ball in the air and react at the catch?"*). Every rusher ran at the catch point the instant the ball was out,
+# so on a receiver screen the line was on the receiver as he caught it. NFL BDB 2019, all 22 tracked
+# (tools/nfl_reference/bdb2019_line_after_throw.py): linemen are running at the catch point (2+ yd/s toward it) at a
+# median 0.8-1.0 s after the throw, 1.4 yd/s toward it a second on; the sim's were there at 0.3-0.4 s at 6 yd/s, and a
+# lineman was the nearest man to a screen catch a second after it ~65% of the time against the NFL's 12%. ⚠️ IT IS THE
+# RUSH, NOT THE POSITION: a linebacker rushing at the throw reacts like a lineman (0.8 s, 1.3 yd/s a second on) while
+# one who dropped is running at it at 0.3 s, so it lives on `RushPasser` and a dropped man still converges on the throw.
+RUSH_CHASES_THE_THROW = _os.environ.get('FLOOS_RUSH_CHASE', '0') not in ('0', 'False')
+
+
 @dataclass
 class RushPasser(Objective):
     """Get to the passer, around whatever is in the way.
@@ -3795,7 +3806,7 @@ class RushPasser(Objective):
         # ⚠️ ONE DEFINITION WITH `target`. This file has already paid for `intent` and
         # `target` testing the ball differently -- the feed narrated one thing while the
         # movement did another -- and `test_one_carrier` caught it recurring right here.
-        if field.ball is not None:
+        if field.ball is not None and RUSH_CHASES_THE_THROW:
             return 'chase'
         if a.engagedWith:
             return 'engaged'
@@ -3808,9 +3819,12 @@ class RushPasser(Objective):
         # linebacker were `RushPasser` on **every one of them** -- five men sprinting at a
         # quarterback who had already thrown it, for the whole flight. That is most of the
         # reason a receiver who beat his corner had nobody left: the pursuit had not started.
-        chase = chaseBall(a, field)
-        if chase is not None:
-            return chase
+        # ⚠️ ...BUT NOT THE RUSHERS (owner, 2026-10-31, `RUSH_CHASES_THE_THROW`): a man rushing the passer turns at the
+        # catch, and the rest of the defense still converges on the throw.
+        if RUSH_CHASES_THE_THROW:
+            chase = chaseBall(a, field)
+            if chase is not None:
+                return chase
         qb = field.get(self.at_)
         if qb is None:
             return None
