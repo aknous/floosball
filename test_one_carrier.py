@@ -213,7 +213,9 @@ class ATackleIsTwoBodiesTogether(unittest.TestCase):
         far = 0
         seen = 0
         gaps = []
-        for i in range(60):
+        # ⚠️ 200 CARRIES, NOT 60 (2026-11-01): at 60 the 90th percentile sits near the bar on some seeds whatever the build
+        # -- one seed in ten crossed 1.8 both before and after the NFL mesh (`MESH_FROM_THE_NFL`) moved every carry's path
+        for i in range(200):
             off, dfn = _rr.carry(rng)
             last = {}
 

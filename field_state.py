@@ -14192,8 +14192,25 @@ GAP_ORDER = ('D-left', 'C-left', 'B-left', 'B-right', 'C-right', 'D-right')
 GAP_WIDTH = 1.6 * LINE_SPLIT     # how close a defender has to be to be IN the gap
 GAP_READ_SECONDS = 0.75          # how long the back reads the line after the mesh before he commits
 RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
-MESH_DEPTH = 4.0                 # how far behind the line the handoff happens
-MESH_SECONDS = 0.75              # play clock at which the back reaches the mesh
+# ⚠️ THE EXCHANGE IS WHERE AND WHEN THE NFL'S IS (owner, 2026-11-01: *"Fit it to the NFL"*, short yardage). The mesh was a
+# quarter of the way to the hole -- a fifth of a yard on a B gap at these splits -- at 0.75 s, set on 2026-09-23 and never
+# measured: the sim's back had the ball 0.69 s after the snap, half a second before an NFL back (1.1-1.3 s in every
+# formation, BDB 2019 `handoff` events, 4,135 runs), and hit the line before the defense had moved -- the second level
+# 3.9 yd off at 1 s against the NFL's 2.9, the back into contact at 6.3 yd/s against 4.4, stuffed 13% against 21%. And
+# with the exchange at the 0.69 s an early quarterback made possible, the back went on to the mesh and stood with the ball
+# until 0.75 had come (`_beforeMesh`, 2026-10-28): the stand hid it. NFL backs, by the hole the play-by-play names, step
+# sideways first -- 1.3-1.6 yd for the middle and the guards, 2.7 for a tackle, 3.2-3.7 for the end, from 7.0 yd deep --
+# and take it 4.2-4.9 deep at 1.3 s, moving 3.7-5.3 yd/s; from the gun, from beside the quarterback, 1.7-1.9 (2.6 for
+# the end), 3.7-4.1 deep at 1.1 s (`tools/nfl_reference/bdb2019_back_setup.py`).
+MESH_FROM_THE_NFL = _os.environ.get('FLOOS_NFL_MESH', '1') not in ('0', 'False')
+MESH_DEPTH = 4.5 if MESH_FROM_THE_NFL else 4.0     # how far behind the line the handoff happens (NFL, under centre)
+MESH_SECONDS = 1.3 if MESH_FROM_THE_NFL else 0.75  # play clock at which the back reaches the mesh: under centre (NFL p50)
+PISTOL_MESH_SECONDS = 1.2        # ...in the pistol
+GUN_MESH_SECONDS = 1.1           # ...and from the gun
+GUN_MESH_DEPTH = 3.8             # from the gun the exchange is shallower
+MESH_ACROSS = {'B': 1.5, 'C': 2.7, 'D': 3.5}       # yards the back goes toward his hole before he has it
+GUN_MESH_ACROSS = {'B': 1.7, 'C': 1.9, 'D': 2.6}   # ...from beside the quarterback
+DRAW_MESH_PER_YARD = 0.75 / 4.0  # a draw's exchange, by its depth: as it was (not yet measured)
 # ⚠️ THE BALL STARTS IN THE QUARTERBACK'S HANDS ON A RUN TOO (owner, 2026-09-23, from the viewer:
 # *"the RB starts with the ball. the QB doesnt drop back to hand the ball off"*). The back was
 # handed possession at the play call, so for the whole mesh the quarterback was a spectator and
@@ -14410,11 +14427,16 @@ RUN_THROUGH_YARDS = 3.0          # past the line of scrimmage counts as through 
 # one cannot, so the offense gets the alignment without paying the tell. That is a known
 # simplification, not an oversight -- if the defense ever reads formation, this is the first
 # thing it should read.
-LEAD_BACK_DEPTH = 2.2            # how far behind the line he sets, ahead of the carrier
+# ⚠️ AND THE BACKFIELD STANDS WHERE THE NFL'S DOES (`MESH_FROM_THE_NFL`, 2026-11-01). At 2.2 the I's lead back stood
+# between his quarterback and the NFL's mesh 4.5 deep: on I-formation runs to the left B gap the quarterback stalled on him
+# for half a second, 44% of those handoffs came after 1.6 s and 5% never came. NFL I-formation runs at the snap (BDB 2019,
+# 412 plays, the two backs stacked behind the quarterback): the quarterback 1.2 deep, the lead back 4.2 deep and 0.2 off
+# the ball, the tailback 7.1; singleback tailbacks 7.0 (`tools/nfl_reference/bdb2019_back_setup.py`).
+LEAD_BACK_DEPTH = 4.2 if MESH_FROM_THE_NFL else 2.2   # how far behind the line he sets, ahead of the carrier
 # ⚠️ AN I TAILBACK STANDS DEEP SO THE MESH CAN BE (owner, 2026-09-23: *"lets see what it looks
 # like with a deeper handoff"*). At 4.5 the back was barely behind a mesh 2.2 off the ball, which
 # left the quarterback a half-yard step to make the exchange.
-I_BACK_DEPTH = 6.5
+I_BACK_DEPTH = 7.0 if MESH_FROM_THE_NFL else 6.5
 # ⚠️ WHERE THE QUARTERBACK AND THE BACK START IS THE FORMATION (owner, 2026-09-23: *"there should be
 # multiple formations where the RB lines up, including shotgun"*). The mesh is derived from these
 # two spots (`meshFor`), so a new backfield needs spots, not a new handoff.
@@ -16699,6 +16721,16 @@ class CarryTheBall(Objective):
                 return max(1e-3, _field.distance(a.pos, tgt) / max(0.3, self._buildSpeed(a, field, at)))
             d0 = _field.distance(a.pos, self.mesh)
             return max(1e-3, (at - field.clock) * (d0 + END_AROUND_RUN_THROUGH) / max(0.2, d0))
+        if MESH_FROM_THE_NFL and self.fromSlot == 'qb':
+            # ⚠️ HE BUILDS INTO THE EXCHANGE, HE DOES NOT WALK TO IT (`MESH_FROM_THE_NFL`): paced to arrive on time at an
+            # even speed, the NFL's 1.3 s mesh had him there at 2.0 yd/s, where NFL backs take it at 3.7-4.5 -- the steady
+            # build the end-around already uses (`_buildSpeed`), to the mesh
+            mx, my = self.meshPoint(a, field)
+            T = max(STEP_SECONDS, at - field.clock)
+            d = _m.hypot(mx - a.x, my - a.y)
+            v = a.currentSpeed
+            want = min(a.topSpeed, v + max(0.0, 2.0 * (d - v * T) / (T * T)) * STEP_SECONDS)
+            return max(1e-3, d / max(0.3, want))
         return max(1e-3, at - field.clock)
 
     def _revPace(self, a, field):
@@ -17806,11 +17838,22 @@ def meshFor(los, qb, back, gap):
     sgn = 1.0 if gapY >= 0.0 else -1.0
     beside = backIsBeside(qb, back)
     if beside:
-        mesh = (qb[0] + GUN_MESH_AHEAD, qb[1] + (gapY - qb[1]) * 0.25)
+        mesh = (min(los - GUN_MESH_DEPTH, qb[0] + GUN_MESH_AHEAD) if MESH_FROM_THE_NFL else qb[0] + GUN_MESH_AHEAD,
+                back[1] + sgn * GUN_MESH_ACROSS.get(gap[:1], 1.7) if MESH_FROM_THE_NFL else qb[1] + (gapY - qb[1]) * 0.25)
         return mesh, (qb[0], mesh[1] - HANDOFF_SIDE * sgn)
     depth = max(MESH_DEPTH, los - qb[0] + GUN_MESH_AHEAD)
-    mesh = (los - depth, back[1] + (gapY - back[1]) * 0.25)
+    mesh = (los - depth, back[1] + sgn * MESH_ACROSS.get(gap[:1], 1.5) if MESH_FROM_THE_NFL
+            else back[1] + (gapY - back[1]) * 0.25)
     return mesh, (mesh[0] + 0.2, mesh[1] - HANDOFF_SIDE * sgn)
+
+
+def meshSecondsFor(los, qb, back):
+    """When the back reaches the mesh, by where the two line up: under centre, the pistol, the gun (`MESH_SECONDS`)."""
+    if not MESH_FROM_THE_NFL:
+        return MESH_SECONDS
+    if backIsBeside(qb, back):
+        return GUN_MESH_SECONDS
+    return PISTOL_MESH_SECONDS if los - qb[0] > 2.5 else MESH_SECONDS
 
 
 def meshPoint(los, backY, gap):
@@ -17820,6 +17863,9 @@ def meshPoint(los, backY, gap):
     and each works it out from the call and where he sees the back -- so they meet by construction
     rather than by two copies of the geometry agreeing.
     """
+    if MESH_FROM_THE_NFL:
+        sgn = 1.0 if GAPS.get(gap, 0.0) >= 0.0 else -1.0
+        return (los - MESH_DEPTH, backY + sgn * MESH_ACROSS.get(gap[:1], 1.5))
     return (los - MESH_DEPTH, backY + (GAPS.get(gap, 0.0) - backY) * 0.25)
 
 
@@ -19537,6 +19583,7 @@ def offenseJob(a, call, field):
             # later back.
             mesh, stand = meshFor(field.los, qb.pos, back.pos,
                                   mirrorGap(call.gap) if counter else call.gap)
+            meshSecs = meshSecondsFor(field.los, qb.pos, back.pos)
             if call.concept == 'sweep' and SWEEP_QB_OPENS:
                 # the quarterback opens to the play side and gives it on the back's path to the edge (`SWEEP_QB_OPENS`)
                 sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
@@ -19548,7 +19595,7 @@ def offenseJob(a, call, field):
                 sgn = 1.0 if GAPS.get(call.gap, 0.0) >= 0.0 else -1.0
                 mesh = (field.los - depth, qb.y + sgn * HANDOFF_SIDE)
                 stand = (mesh[0] + 0.2, qb.y)
-                meshSecs = MESH_SECONDS * depth / MESH_DEPTH
+                meshSecs = DRAW_MESH_PER_YARD * depth if MESH_FROM_THE_NFL else MESH_SECONDS * depth / MESH_DEPTH
         # ⚠️ ONLY FROM BEHIND HIM (owner, 2026-10-03, Film Room sweep 5): from the gun the back stands BESIDE the
         # quarterback, on the side away from the play (`SHOTGUN`'s `awayFromAim`), so he crosses the quarterback's face
         # on his way out and takes a handoff on the move; a pitch there, across a yard and a half, looks wrong.
@@ -20045,7 +20092,11 @@ class FieldState:
                 self._toss(q, job)
             return
         b = self.actors.get(job.carrier)
-        if (b is not None and b.downFor <= 0.0
+        # ⚠️ AT THE MESH, NOT THE FIRST MOMENT THEY ARE IN REACH (`MESH_FROM_THE_NFL`): from the gun the back stands within
+        # arm's length of his quarterback at the snap, and the ball changed hands 0.19 s in (NFL 1.1 s)
+        atMesh = (not MESH_FROM_THE_NFL or job.mesh is None or self.clock + 1e-9 >= job.meshSeconds
+                  or (b is not None and _field.distance(b.pos, job.mesh) <= 0.5 * HANDOFF_REACH))
+        if (b is not None and b.downFor <= 0.0 and atMesh
                 and _field.distance(q.pos, b.pos) <= HANDOFF_REACH):
             self.giveBall(job.carrier)
             if q.slot != 'qb':
