@@ -822,7 +822,13 @@ QB_SNEAK_ENABLED = True           # flip off to remove sneaks entirely
 QB_SNEAK_MAX_YTG = 2              # only with this many yards or fewer to go
 QB_SNEAK_GOAL_LINE_YTE = 2        # ...or this close to the goal line (any down)
 QB_SNEAK_MIN_DOWN = 3             # 3rd/4th down, unless it's goal-line
-QB_SNEAK_WEIGHT = 1.30            # call propensity against power in sneak range
+# ⚠️ CALLED AS OFTEN AS THE NFL CALLS IT (owner, 2026-11-01: "what's driving scoring up?", then the sneak call rate first).
+# At 1.30 the sneak was 55% of goal-to-go runs from the 1-2 and 43% of 3rd/4th-and-1-2 runs in the real league
+# (`tools/parity_check.py physical --rows`, 4 seeds x 30), against the NFL's 16% and 21% (FTN charting 2023 `is_qb_sneak`
+# joined to nflverse play-by-play) -- and the field converts it 94-99%, so half the league's short yardage was a near-sure
+# play. Fitted to the NFL's share pooled over both sneak spots, 253 of 1,295 runs (19.5%): x0.29, through each spot's own
+# odds against the rest of its mix.
+QB_SNEAK_WEIGHT = 0.38            # call propensity against power in sneak range
 # Conversion odds. The pivot compares the QB's push (power/discipline, the same
 # attributes as the concept's exec roll) against the defense's effective run
 # defense. Real short-yardage sneaks convert at a very high rate, which is the
