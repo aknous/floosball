@@ -14203,7 +14203,13 @@ RUN_AIM_DEPTH = 12.0             # he runs THROUGH the hole, not to it
 # sideways first -- 1.3-1.6 yd for the middle and the guards, 2.7 for a tackle, 3.2-3.7 for the end, from 7.0 yd deep --
 # and take it 4.2-4.9 deep at 1.3 s, moving 3.7-5.3 yd/s; from the gun, from beside the quarterback, 1.7-1.9 (2.6 for
 # the end), 3.7-4.1 deep at 1.1 s (`tools/nfl_reference/bdb2019_back_setup.py`).
-MESH_FROM_THE_NFL = _os.environ.get('FLOOS_NFL_MESH', '1') not in ('0', 'False')
+# ⚠️ OFF (owner, 2026-11-01: *"yes, turn it off and start on sweeps"*; *"the slower handoff also just doesnt look right, even
+# if it is realistic"* -- so it stays off on film too, not only for the numbers). Right on its own terms, but the inside run game was
+# balanced around the early exchange (with blocks that shed early and drive downfield), and the extra half second went to
+# the defense: real league, power runs 3.82 -> 2.93 yd (stuffed 14 -> 25%), counters 3.94 -> 3.46 (13 -> 30%), while
+# sweeps -- a pitch, with its own timing -- stayed at 8.8-9.8. Inside runs had been near the NFL's (3.8-4.3) before it;
+# the league's high run yardage was the sneak and the sweep. On, the backfield also moves to NFL depths (`LEAD_BACK_DEPTH`).
+MESH_FROM_THE_NFL = _os.environ.get('FLOOS_NFL_MESH', '0') not in ('0', 'False')
 MESH_DEPTH = 4.5 if MESH_FROM_THE_NFL else 4.0     # how far behind the line the handoff happens (NFL, under centre)
 MESH_SECONDS = 1.3 if MESH_FROM_THE_NFL else 0.75  # play clock at which the back reaches the mesh: under centre (NFL p50)
 PISTOL_MESH_SECONDS = 1.2        # ...in the pistol
