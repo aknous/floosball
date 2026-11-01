@@ -24,6 +24,9 @@ KIND = {'resolve': 'pass', 'resolveRun': 'run', 'resolveKickoff': 'kickoff', 're
 POS = {'qb': 'QB', 'rb': 'RB', 'hb': 'FB', 'wr1': 'WR', 'wr2': 'WR', 'te': 'TE', 'ol1': 'OL', 'ol2': 'OL', 'ol3': 'OL', 'ol4': 'OL', 'ol5': 'OL',
        'dl1': 'DL', 'dl2': 'DL', 'dl3': 'DL', 'dl4': 'DL', 'dl5': 'DL', 'de': 'DE', 'lb': 'LB', 'cb1': 'CB', 'cb2': 'CB', 's': 'S', 's2': 'S',
        'k': 'K', 'p': 'P', 'h': 'H', 'ls': 'LS', 'pr': 'R'}
+SPOT_JUMP_YPS = 12.0     # yd/s: faster than any man runs, a carrier's step forward at the whistle is the spot (`slim`)
+
+
 def slim(t, f, every=2):
     slots = t['slots']; n = len(slots); per = len(t['frames'][0]) // n
     offTeam = 0 if f['offense'] == H else 1
@@ -36,9 +39,23 @@ def slim(t, f, every=2):
     # ⚠️ THE TAPE IS CENTRED ON THE BALL: the engine moves the sidelines for a hash snap, so the middle of the field is at
     # y = -hash (`fieldgoal.resolveFieldGoal`). Shifted here, a play sits on its real hash and a kick lines up with the posts.
     hy = round((t.get('hash') or 0.0) * 10)
+    # ⚠️ THE SPOT IS NOT WHERE HE IS (owner, 2026-11-01, the BOS/BUF film, Q1 10:10: *"forward progress correctly spots the ball
+    # to where they got to before getting pushed back, but at the tackle it snaps the ball carrier back up to the spot of
+    # forward progress"*). Down, the engine moves the carrier to the farthest he got (`field_state` `pileBest`), so a man
+    # driven back three yards jumped forward three in the whistle's frame. From the whistle on (and the frames just before it) he stays where he went down:
+    # a step forward faster than `SPOT_JUMP_YPS` there is the spot, not him (the next snap is spotted from the play).
+    tf = [list(fr) for fr in t['frames']]
+    wh = next((e for e in t['events'] if e.get('kind') == 'whistle' and e.get('who') in slots), None)
+    if wh is not None:
+        ci = slots.index(wh['who'])
+        for i in range(max(1, wh['t'] - 3), len(tf)):        # (he is moved to it a frame before the whistle is marked)
+            dt = max(1e-3, t['clock'][i] - t['clock'][i - 1])
+            x0, y0, x1, y1 = tf[i - 1][ci*per], tf[i - 1][ci*per+1], tf[i][ci*per], tf[i][ci*per+1]
+            if (x1 - x0) / 10.0 > max(1.0, SPOT_JUMP_YPS * dt):
+                tf[i][ci*per], tf[i][ci*per+1] = x0, y0
     frames = []
     for i in range(0, len(t['frames']), every):
-        fr, row = t['frames'][i], []
+        fr, row = tf[i], []
         for s in range(n):
             x, y, face, spd, ax, ay, flags, other = fr[s*per:s*per+8]
             row.extend((x, y + hy, face, flags & (1 | 2 | 4 | 16 | 64), other))
