@@ -3147,6 +3147,7 @@ RUN_DICE_MAX_YPS = 2.5            # no pair moves faster than this
 RUN_DICE_REACH_YARDS = float(_os.environ.get('FLOOS_RUN_REACH_YD', '5.0'))  # ...falling to nothing this far from him
 RUN_DICE_OFF_SPEED = 3.5          # how fast a man who gets off is moving as he does
 RUN_DICE_PASSED = 2.0             # the carrier this far past the pair: the block no longer matters
+RUN_DICE_THROUGH_THE_TOSS = _os.environ.get('FLOOS_RUN_DICE_TOSS', '1') not in ('0', 'False')   # (`_runDiceCarrier`)
 PASS_BLOCK_GIVES_GROUND_TO_THE_RING = False  # an engaged pass blocker gives ground to the pocket ring, no further -- OFF until the passer keeps dropping (build plan)
 # ⚠️ AND TWO BLOCKERS ON A MAN ARE ONE BODY AGAINST HIM (`resolveGroupContact`). The run game's double team
 # was resolved as two separate contacts, and `resolveContact` braces the defender at his full leg force in
@@ -20799,6 +20800,14 @@ class FieldState:
     def _runDiceCarrier(self):
         """The man the run is for: the carrier, or the back before the handoff. None once the ball is in the air."""
         if self.ball is not None:
+            # ⚠️ A PITCH IN THE AIR IS STILL THE RUN (2026-11-01, the point of attack). "The ball in the air" was written for
+            # a pass, and a sweep's toss read as one: every block on the line went back to the physics while the pitch was
+            # up and the interior pairs fell apart there -- a third of the defenders free half a second after first contact
+            # (`tools/nfl_reference/bdb2019_interior_pairs.py`). The run is for the man it is pitched to.
+            toss = getattr(self, 'tossInFlight', None)
+            if RUN_DICE_THROUGH_THE_TOSS and toss:
+                r = self.actors.get(toss)
+                return r if r is not None and r.side == OFFENSE else None
             # ⚠️ A KICK IN THE AIR IS A RETURN BEING SET UP: the coverage reaches the return's front before the catch, and
             # with no blocks until then it ran through untouched (`RETURN_DICE`); the man it is coming to is the ball
             ret = getattr(self, 'returner', None)
