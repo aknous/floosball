@@ -5,7 +5,9 @@ app loads them (`TeamManager` -> `PlayerManager` -> `assignPlayersToTeams`), so 
 the live sim would actually field: who wins, the scoring, the box score, fantasy points by position, and the kicks.
 One resolver per process (`physical` installs `physical_resolver` for every game, `legacy` keeps the game's own), the same seed and
 the same list of matchups, each written to JSON; `--compare` reads two and prints them side by side.
-Usage: python tools/parity_check.py physical|legacy GAMES SEED OUT.json [source.db]
+With `--rows ROWS.json` (physical only) it also writes every snap the way light games do (`light_game.recordRows`), so
+`light_game.py --report ROWS.json ...` reads the real league's play-by-play: scrambles, sacks, screens, the incompletion mix.
+Usage: python tools/parity_check.py physical|legacy GAMES SEED OUT.json [source.db] [--rows ROWS.json]
        python tools/parity_check.py --compare A.json B.json"""
 import asyncio
 import json
@@ -57,7 +59,7 @@ def _load(src):
 SLOTS = ('qb', 'rb', 'wr1', 'wr2', 'te', 'k')
 
 
-def play(arm, games, seed, out, src):
+def play(arm, games, seed, out, src, rowsOut=None):
     teams = _load(src)
     import floosball_game as FG
     import light_game as LG
@@ -69,7 +71,12 @@ def play(arm, games, seed, out, src):
         PR.use('legacy')
     rng = random.Random(seed)
     rows = []
+    snaps, current = [], {'game': None}
+    original = LG.recordRows(snaps, current) if rowsOut else None
+    if rowsOut:
+        LG._KICK_ROWS.clear()
     for gi in range(games):
+        current['game'] = gi
         home, away = rng.sample(teams, 2)
         random.seed(seed * 1000 + gi)
         import numpy as np
@@ -92,6 +99,9 @@ def play(arm, games, seed, out, src):
         rows.append({'home': sides[0], 'away': sides[1], 'hs': g.homeScore, 'as': g.awayScore, 'plays': g.totalPlays})
         print('  game %d/%d: %s %d - %d %s' % (gi + 1, games, home.abbr, g.homeScore, g.awayScore, away.abbr), file=sys.stderr)
     json.dump(rows, open(out, 'w'))
+    if rowsOut:
+        FG.Game.playCaller = original
+        json.dump(snaps + list(LG._KICK_ROWS), open(rowsOut, 'w'))
 
 
 def summary(rows):
@@ -134,5 +144,11 @@ if __name__ == '__main__':
         for k in a:
             print('%-26s %10.2f %10.2f' % (k, a[k], b[k]))
     else:
-        src = sys.argv[5] if len(sys.argv) > 5 else os.path.join(ROOT, 'data', 'floosball.db')
-        play(sys.argv[1], int(sys.argv[2]), int(sys.argv[3]), sys.argv[4], src)
+        args = list(sys.argv[1:])
+        rowsOut = None
+        if '--rows' in args:
+            k = args.index('--rows')
+            rowsOut = args[k + 1]
+            del args[k:k + 2]
+        src = args[4] if len(args) > 4 else os.path.join(ROOT, 'data', 'floosball.db')
+        play(args[0], int(args[1]), int(args[2]), args[3], src, rowsOut)

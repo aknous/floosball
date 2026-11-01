@@ -53,24 +53,9 @@ import physical_resolver as PHYS
 from physical_resolver import *  # noqa: F401,F403  (the harness reads the resolver's flags)
 from physical_resolver import FG, PT, FS, _KICK_ROWS, _install
 
-def play(games, seed=20260927):
-    """Play `games` light games; return one row per snap with the pre-snap state and what happened."""
-    _install(seed)
-    rng = random.Random(seed)
-    random.seed(seed)
-    PC.np.random.seed(seed)
-    teams = []
-    for t in range(32):
-        team = PC._makeTeam(f'T{t}', f'T{t:02d}', 10000 + t * 100,
-                            phys=rng.randint(74, 92), ment=rng.randint(74, 92),
-                            defRun=rng.randint(70, 88), defPass=rng.randint(70, 88))
-        team.id = t
-        PC.np.random.seed(900 + t)
-        team.coach.generateAttributes()
-        teams.append(team)
-
-    rows, current = [], {'game': None}
-    _KICK_ROWS.clear()
+def recordRows(rows, current):
+    """Wrap `Game.playCaller` so every snap appends one row to `rows` (the shape `report` reads), tagged with
+    `current['game']`. Returns the original, to put back. Shared with `tools/parity_check.py --rows`."""
     original = FG.Game.playCaller
 
     def hooked(game):
@@ -119,6 +104,28 @@ def play(games, seed=20260927):
         rows.append(pre)
 
     FG.Game.playCaller = hooked
+    return original
+
+
+def play(games, seed=20260927):
+    """Play `games` light games; return one row per snap with the pre-snap state and what happened."""
+    _install(seed)
+    rng = random.Random(seed)
+    random.seed(seed)
+    PC.np.random.seed(seed)
+    teams = []
+    for t in range(32):
+        team = PC._makeTeam(f'T{t}', f'T{t:02d}', 10000 + t * 100,
+                            phys=rng.randint(74, 92), ment=rng.randint(74, 92),
+                            defRun=rng.randint(70, 88), defPass=rng.randint(70, 88))
+        team.id = t
+        PC.np.random.seed(900 + t)
+        team.coach.generateAttributes()
+        teams.append(team)
+
+    rows, current = [], {'game': None}
+    _KICK_ROWS.clear()
+    original = recordRows(rows, current)
     try:
         for gi in range(games):
             home, away = rng.sample(teams, 2)
