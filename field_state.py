@@ -4790,7 +4790,27 @@ def outsideHelp(a, field, mark) -> bool:
     return False
 
 
-def pursuitSpot(a, mark, field=None, horizon=6.0):
+# ⚠️ A BALL RUNNING ACROSS IS NOT ABOUT TO TURN UP WHERE IT IS (owner, 2026-11-01: *"look at the corner and safety on
+# sweeps"*; `tools/nfl_reference/bdb2019_sweep_secondary.py`). With the outside held, `pursuitSpot` meets the carrier "if he
+# turns straight up the field" from where he stands -- and on a sweep, still running across behind the line, that sent the
+# alley safety straight downhill (4.2 yd/s down, -0.3 toward the run's sideline) at a lane the back had left: 4.3 yd inside
+# him at 1.5 s, where the NFL safety flows to the sideline from the handoff and is level with him (+0.3). While the ball
+# runs across behind the line (the front's flow test, `FillGap._flow`) he plays the plain intercept, which leads its run.
+# ⚠️ THE DEEP MAN ONLY (`LastLine`, `leadTheFlow`). The end beaten outside at the line keeps the leverage (owner, Film Room
+# 2026-10-04, `test_corner_run_fit.py`): he is level with the ball, so the back turning up meets him; a safety twelve yards
+# off is not, and the back turns up a second and five yards further on.
+PURSUIT_LEADS_THE_FLOW = _os.environ.get('FLOOS_PURSUIT_FLOW', '1') not in ('0', 'False')
+
+
+def _runningAcross(mark, field) -> bool:
+    """The ball is still behind the line and going more across than up (`FLOW_READ_SPEED`)."""
+    if mark.x >= field.los - 0.5:
+        return False
+    vy = float(getattr(mark, 'vys', 0.0))
+    return abs(vy) >= FLOW_READ_SPEED and abs(float(getattr(mark, 'vxs', 0.0))) < abs(vy)
+
+
+def pursuitSpot(a, mark, field=None, horizon=6.0, leadTheFlow=False):
     """Where a pursuer runs: the earliest intercept, or with none, the point of closest approach.
 
     ⚠️ THE FALLBACK WAS A DIFFERENT PLACE, SO THE AIM JUMPED (2026-09-27, the catch-and-run tail).
@@ -4825,6 +4845,7 @@ def pursuitSpot(a, mark, field=None, horizon=6.0):
     # (sacks 10.5 -> 9.2). Within a linebacker's tackling range (`FIT_TACKLE_RANGE`) he goes at the man.
     if (PURSUIT_LEVERAGE and field is not None
             and _field.distance((me.x, me.y), (mark.x, mark.y)) > FIT_TACKLE_RANGE
+            and not (leadTheFlow and _runningAcross(mark, field))
             and outsideHelp(me, field, mark)):
         # the outside is held: meet him if he turns straight up the field
         import types as _types
@@ -5775,7 +5796,7 @@ class LastLine(Objective):
         onRead = self.onRead and self._alley(a, field, my)
         if onRead or self.attacking or (a.x - mx) <= self.trigger(a, field):
             self.attacking = True
-            p = pursuitSpot(a, mark, field)
+            p = pursuitSpot(a, mark, field, leadTheFlow=PURSUIT_LEADS_THE_FLOW)
             # ⚠️ AND HE DOES NOT CHASE INTO THE BACKFIELD. While the ball is behind the line the
             # carrier is pressing, cutting and meshing, and his velocity projected six seconds on
             # put the aim eighteen yards deep in the offense's backfield one moment and at the
@@ -16404,6 +16425,18 @@ SNEAK_DIVES = _os.environ.get('FLOOS_SNEAK_DIVES', '1') not in ('0', 'False')
 SNEAK_DIVE_BODY = 1.0            # yards his body falls forward, feet to shoulders
 SNEAK_PILE_STALLED = 1.0         # yd/s: driving the pile at the line slower than a walk, it has stopped
 SNEAK_DIVE_LANE = 0.7            # how wide a lunge is: his shoulders, two body radii (`BODY_RADIUS`, set further down)
+# ⚠️ THE PILE IS BODIES (owner, 2026-11-01, the MON/ANC film, Q1 8:35: *"its a QB sneak, but the QB dives forward and it just
+# looks like a dive slide where the QB ends up on the ground past the d line"*). His lunge skipped his own linemen and every
+# engaged defender, so from his center's back at 0.4 s he fell 0.7 yd through the center into the defensive line, and with
+# 1 to go body + arm always reached the line: 99% converted, all at 1.2 yd and 0.44 s (NFL: first contact 1.2 s, 10%
+# stuffed). His body now stops on the first man in his lane; the ball goes over the pile by his arm (`stretchReach`), and
+# he lays out for the line only when that landing gets there -- otherwise he drives behind his center until the pile stops.
+SNEAK_DIVE_INTO_THE_PILE = _os.environ.get('FLOOS_SNEAK_PILE', '1') not in ('0', 'False')
+# ⚠️ ...AND HE DRIVES IT BEFORE HE GOES OVER IT (owner, 2026-11-01, the same sneak re-filmed: *"that sneak still has the QB
+# flopping out behind the line like before"*). Laying out the moment his arm could reach the line, he did it 0.6 s after
+# the snap on his center's back, before there was a pile -- with 0.4 to go, always. He goes down when the pile stops or a
+# free man is on him (NFL: at the line at 1.0 s, first contact 1.2 s, `tools/nfl_reference/bdb2019_sneak.py`).
+SNEAK_DRIVES_THE_PILE = _os.environ.get('FLOOS_SNEAK_DRIVES', '0') not in ('0', 'False')
 
 
 def sneakDives(field, a) -> bool:
@@ -16414,7 +16447,7 @@ def sneakDives(field, a) -> bool:
     if real.ballCarrier != a.slot or getattr(a, 'downFor', 0.0) > 0.0:
         return False
     mark = min(GOAL_LINE, float(getattr(real, 'firstDownX', real.los + 1.0) or real.los + 1.0))
-    if a.x + SNEAK_DIVE_BODY + stretchReach(a) >= mark:
+    if not SNEAK_DRIVES_THE_PILE and (sneakDiveLanding(field, a) if SNEAK_DIVE_INTO_THE_PILE else a.x + SNEAK_DIVE_BODY + stretchReach(a)) >= mark:
         return True                       # a dive gets him the line: he lays out for it, he is not trying to break it
     if a.x >= real.los - BODY_RADIUS and float(getattr(a, 'currentSpeed', 0.0)) < SNEAK_PILE_STALLED:
         return True                       # the pile he is driving has stopped: over it he goes
@@ -16431,6 +16464,12 @@ def sneakDiveLanding(field, a) -> float:
     real = getattr(field, 'field', field)
     reach = a.x + SNEAK_DIVE_BODY
     wall = None
+    if SNEAK_DIVE_INTO_THE_PILE:
+        for m in real.everyone() if hasattr(real, 'everyone') else real.actors.values():
+            if m.slot == a.slot or getattr(m, 'downFor', 0.0) > 0.0:
+                continue
+            if m.x > a.x and abs(m.y - a.y) <= SNEAK_DIVE_LANE + BODY_RADIUS:
+                reach = min(reach, m.x - 2.0 * BODY_RADIUS)   # his body stops on the first man in front of him
     for m in real.side(DEFENSE):
         if getattr(m, 'downFor', 0.0) > 0.0 or getattr(m, 'engagedWith', None) is not None:
             continue                      # a man in a block is the pile he goes over, with his own linemen

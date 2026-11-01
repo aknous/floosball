@@ -437,6 +437,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let carrier = -1;
     for (let k = 0; k < f.team.length; k++) {
       const s = sample(k, t), s0 = sample(k, Math.max(0, t - 0.12));
+      if (LAYOUTS[k] && t >= LAYOUTS[k].t) s.x = Math.min(s.x, LAYOUTS[k].cap);   // a sneak's dive goes down where he is
       let X = toX(s.x, dir), Z = toZ(s.y, dir);
       const lg = LUNGES[k];
       // ⚠️ A DIVE LAYS HIM OUT TO IT, ALL THE WAY (owner, 2026-10-29, the MEX/TAM film Q1 11:49: *"the film shows the ball on
@@ -1062,6 +1063,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return null;
   }
   const JOG_SPEED = 4.5;
+  const REACH_LEAD_YDS = 1.0, REACH_FOLLOW_YDS = 0.5;   // ground a moving catcher covers in the still reach frame, before and after the ball
   // ⚠️ THE LEGS ARE DRIVEN BY GROUND COVERED, NOT BY THE CLOCK (owner: a returner weaving at 5 yd/s churned his feet like a
   // sprinter and went nowhere). A clock-driven cycle ran within 20% of sprint cadence at every speed, so the stride shrank
   // to 2 yd at a slow run. Now a full cycle is a fixed distance, so cadence follows speed and the feet stay planted.
@@ -1157,7 +1159,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
           // ⚠️ A BALL TAKEN BELOW HIS KNEES IS SCOOPED, NOT REACHED UP FOR (owner, 2026-10-26, Q4 10:54: *"I'm guessing this
           // was a shoestring catch, but the way its animated makes it look like it skipped off the ground"*): arms up, the
           // ball came off the turf up into them. Low (`LOW_CATCH_Z`, the engine's `REACH_LOW` knee height) he gets down to it.
-          if (t > when - 0.35 && t < when + 0.1) return (e.off && e.off[2] / 10 < LOW_CATCH_Z && has('stretch')) ? 'stretch0' : 'reach0';
+          // ⚠️ IN STRIDE HE REACHES FOR A STRIDE, NOT FOR HALF A SECOND (owner, 2026-11-01, the MON/ANC film, Q1 9:16: *"the RB
+          // catches a checkdown and does kind of a weird slide right at the catch point before starting to run normally"*). The
+          // reach is one still frame, and held 0.45 s a back at 7 yd/s glided three yards in it. Moving, it is held for about
+          // a yard before the ball and half a yard after; a man set for the ball keeps the whole window.
+          const sp = Math.max(0.1, q.speed), before = Math.max(0.12, Math.min(0.35, REACH_LEAD_YDS / sp)), after = Math.max(0.05, Math.min(0.1, REACH_FOLLOW_YDS / sp));
+          if (t > when - before && t < when + after) return (e.off && e.off[2] / 10 < LOW_CATCH_Z && has('stretch')) ? 'stretch0' : 'reach0';
         }
         // ⚠️ JOG_SPEED is a first guess at the split between a jog and a run; tune it against the engine's speeds
         pose = (q.flags & 1) ? 'block' : q.speed > JOG_SPEED ? 'run' : q.speed > 1.4 ? (sheetImg && sheetAnims.jog ? 'jog' : 'run') : (q.speed > 0.5 ? 'walk' : 'stand');
@@ -2459,9 +2466,20 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
   }
   // the dives for the ball on this play: who, when, and which way along the field the ball was from him (`model`)
-  let DIVES = {}, REACHES = {}, LUNGES = {};
+  let DIVES = {}, REACHES = {}, LUNGES = {}, LAYOUTS = {};
   function findDives(f) {
-    DIVES = {}; REACHES = {}; LUNGES = {};
+    DIVES = {}; REACHES = {}; LUNGES = {}; LAYOUTS = {};
+    // ⚠️ A SNEAK GOES DOWN WHERE HE IS, ARMS OUT (owner, 2026-11-01, the MON/ANC film, Q1 8:35: *"the QB dives forward and it
+    // just looks like a dive slide where the QB ends up on the ground past the d line"*). The engine lays him out in one step
+    // and has him where the BALL comes down (`field_state.sneakDiveLanding`), so he slid half a yard into the dive frame and
+    // was drawn with its arms another `DIVE_HANDS_DRAWN` on, past the line. His body is drawn no further than the ball less
+    // the frame's reach, and never ahead of where he was: he falls forward on the spot and the ball is in his hands there.
+    for (const e of f.events) {
+      if (e.kind !== 'dive for the line' || e.who < 0) continue;
+      const j = Math.min(e.f, f.frames.length - 1), i = Math.max(0, j - 1);
+      const spot = f.frames[j][0][5 * e.who] / 10, before = f.frames[i][0][5 * e.who] / 10;
+      LAYOUTS[e.who] = { t: f.frames[i][2], cap: Math.max(before, spot - DIVE_HANDS_DRAWN) };
+    }
     // ⚠️ AND THE BALL ENDS ON HIM (owner, 2026-10-28: *"ideally all throws should end on the receivers hands or body"*). The
     // engine takes a ball out to his arm's length and a step (half of catches meet it half a yard or more from his middle,
     // one in ten past 1.1, up to 1.4), and the frames draw his hands up or out in front -- so a ball taken at full stretch
