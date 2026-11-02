@@ -424,6 +424,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   // where the ball met a catcher, off his body in tape units (x, y, height), from the catch event at or just before frame `fi`
   const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
+  const SECURE_HANDS_YDS = 0.35, SECURE_HANDS_Z = 1.2;                    // a catch not yet secured: out in his hands, chest high
+  const SECURE_BOBBLE_YDS = 0.18, SECURE_BOBBLE_SECONDS = 0.16;           // ...and juggled: how high, how often
   const CATCH_HANDS_DRAWN = 0.35, CATCH_LUNGE_IN = 0.25, CATCH_LUNGE_OUT = 0.35;   // yards his drawn hands reach; seconds (`findDives`)
   const DIVE_HANDS_DRAWN = 0.8;          // yards the laid-out dive frames' arms reach from his body
   function catchOff(k, fi) {
@@ -476,7 +478,23 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       for (const e of f.events) {
         if (e.kind !== 'catch' || e.who !== carrier || !e.off) continue;
         const tc = f.frames[Math.min(e.f, f.frames.length - 1)][2], u = (t - tc) / PULL_IN;
-        if (u < 0 || u >= 1) continue;
+        if (u < 0) continue;
+        if (e.loose != null) {
+          // ⚠️ HIT LOOSE BEFORE HE HAD IT, IT IS NEVER TUCKED (owner, 2026-11-01, the CHI/SLC film Q3 13:19: *"the film looks
+          // like the receiver caught the ball and took at least 2 steps with it"*). The engine gives a catch `CATCH_HIT_SECONDS`
+          // to be secured, and a man reaching him inside it knocks it out (`jarOnContact`) -- here 0.38 s and two strides on.
+          // Tucked under his arm at once, it read as a catch and a fumble. Until the hit he is still bringing it in: the ball
+          // out in his hands in front of him, juggled, not in his arm.
+          const tl = f.frames[Math.min(e.loose, f.frames.length - 1)][2];
+          if (t >= tl) continue;
+          const s = sample(carrier, t), w = Math.min(1, u), kk = w * w * (3 - 2 * w);
+          const hx = Math.cos(s.face) * SECURE_HANDS_YDS, hy = Math.sin(s.face) * SECURE_HANDS_YDS;
+          const bob = SECURE_BOBBLE_YDS * Math.abs(Math.sin(Math.PI * (t - tc) / SECURE_BOBBLE_SECONDS));
+          ball = { X: toX(s.x + e.off[0] / 10 + (hx - e.off[0] / 10) * kk, dir), Z: toZ(s.y + e.off[1] / 10 + (hy - e.off[1] / 10) * kk, dir),
+                   Y: (Math.max(4, e.off[2]) / 10) * (1 - kk) + SECURE_HANDS_Z * kk + bob, tX: null, tZ: null };
+          continue;
+        }
+        if (u >= 1) continue;
         const s = sample(carrier, t), k = 1 - u * u * (3 - 2 * u);
         const lo = lunged[carrier] || [0, 0];              // ...into his body where it is DRAWN (a dive lays him out to it)
         ball = { X: toX(s.x + lo[0] + (e.off[0] / 10 - lo[0]) * k, dir), Z: toZ(s.y + lo[1] + (e.off[1] / 10 - lo[1]) * k, dir),
@@ -502,7 +520,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     const pulses = [];
     for (const e of f.events) {
-      if (e.who < 0 || !['catch', 'interception', 'fair catch', 'recovery'].includes(e.kind)) continue;
+      if (e.who < 0 || !['catch', 'interception', 'fair catch', 'recovery'].includes(e.kind) || e.loose != null) continue;
       const age = t - f.frames[Math.min(e.f, f.frames.length - 1)][2];
       if (age >= 0 && age <= 0.7) pulses.push({ X: P[e.who].X, Z: P[e.who].Z, k: age / 0.7 });
     }
@@ -1564,6 +1582,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     let turned = Infinity;
     for (const e of f.events) {
       const t = evTime(f, e);
+      if (e.kind === 'catch' && e.who >= 0 && e.loose != null) continue;   // never secured: no catch flourish (`model`)
       if (e.kind === 'catch' && e.who >= 0) {
         if (f.team[e.who] !== offTeam) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
         else {
@@ -2182,6 +2201,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
       if (ev.kind === 'dropped' && ev.effort) word = 'FINGERTIPS';    // he went and got it and could not hold on: no drop
       if (ev.kind === 'broken up' && ev.batted) word = 'BATTED';       // a hand up in the lane at the line (`initiative._batAtLine`)
+      if (ev.kind === 'catch' && ev.loose != null) word = null;         // he never had it (`model`): the hit's call says what happened
+      if (ev.kind === 'broken up' && ev.jar) word = 'KNOCKED LOOSE';
       if ((ev.kind === 'dropped' || ev.kind === 'broken up') && ev.tip) word = 'TIPPED';   // and somebody came down with it
       if (ev.kind === 'fumble') word = 'FUMBLE';
       if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
