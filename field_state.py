@@ -8896,7 +8896,8 @@ def _carryToCatch(field):
         # flight (it had arrived) or at the arrival (it was past him). The path the receiver can catch it on ends where it is
         # inside a defender's body, each man on his own course; short of his reach there, the arrival is there, at him.
         # ⚠️ OFF FOR NOW: real league 4 x 30 against 96a2aa12, INT 2.92 -> 3.40%, Y/A 7.22 -> 6.73, completion 63.3 -> 62.2 --
-        # the passer's read does not see the stretch past the spot. Next (owner 2026-11-01: *"path stop next"*).
+        # the passer's read does not see the stretch past the spot. Left off: the film's missed reach (`reaches`) was what the
+        # play needed (owner 2026-11-01: *"as long as players are shown to be trying to make a play ... it works for me"*).
         t = 0.0
         while t <= end + 1e-9 and hit is None:
             tt = T + t
