@@ -1544,7 +1544,56 @@ GET_OPEN_DEPTH = float(_os.environ.get('FLOOS_GET_OPEN_DEPTH', '15.0'))   # past
 GET_OPEN_STAYS = _os.environ.get('FLOOS_GET_OPEN_STAYS', '1') not in ('0', 'False')
 GET_OPEN_DRIFT = float(_os.environ.get('FLOOS_GET_OPEN_DRIFT', '2.0'))   # yards past his route's depth he works open in
 GET_OPEN_PLANTS = _os.environ.get('FLOOS_GET_OPEN_PLANTS', '1') not in ('0', 'False')   # (`RunRoute.routeCap`)
+# ⚠️ RECEIVERS KEEP THEIR SPACING (owner, 2026-11-01, the BOS/BUF film, Q1 0:41: *"looks like two receivers ran into each
+# other while running their routes"*, then *"Build receiver spacing"*). On a mesh the drag and the shallow cross met at six
+# yards and ran up the field shoulder to shoulder for two seconds: working open he re-rolled a spot every look knowing only
+# where the defenders were (the tight end turned back into the crosser's path), and nothing steered a receiver round
+# another. Working open, a teammate's spot is not open (`RunRoute.openSpot`); closing on one, he goes round him by their
+# motion (`passTeammate`).
+ROUTE_SPACING = _os.environ.get('FLOOS_ROUTE_SPACING', '1') not in ('0', 'False')
+ROUTE_PASS_SECONDS = 1.0         # how far ahead he sees a meeting coming
+ROUTE_PASS_ROOM = 0.3            # yards of daylight past two bodies' width
+ROUTE_PASS_BEYOND = 1.0          # he aims a step past the meeting, so the bend lasts only while it is coming
 GET_OPEN_TEMP = 1.0              # yards of worth that make a spot e times likelier, at instinct 80
+
+
+def passTeammate(a, field, goal):
+    """Aim past the teammate on a route he will run into within `ROUTE_PASS_SECONDS` (`ROUTE_SPACING`), else `goal`.
+
+    By their motion, not by the far aim: their closest approach, his own velocity against the teammate's, inside two bodies
+    and `ROUTE_PASS_ROOM`. He aims a step on (`ROUTE_PASS_BEYOND`) beside where the teammate will be then, on the side
+    away from him -- and when they come square, to his own left, so two men meeting head on both go left and pass."""
+    clear = 2.0 * BODY_RADIUS + ROUTE_PASS_ROOM
+    gx, gy = goal
+    dist = _m.hypot(gx - a.x, gy - a.y)
+    if dist < 1e-6:
+        return goal
+    ux, uy = (gx - a.x) / dist, (gy - a.y) / dist
+    mvx, mvy = (a.vxs, a.vys) if _m.hypot(a.vxs, a.vys) > 0.5 else (ux * 2.0, uy * 2.0)
+    best = None
+    for m in field.side(OFFENSE):
+        if m.slot == a.slot or not isinstance(liveObjective(m), RunRoute):
+            continue
+        rx, ry = m.x - a.x, m.y - a.y
+        wx, wy = m.vxs - mvx, m.vys - mvy
+        ww = wx * wx + wy * wy
+        t = 0.0 if ww < 1e-9 else max(0.0, min(ROUTE_PASS_SECONDS, -(rx * wx + ry * wy) / ww))
+        cx, cy = rx + wx * t, ry + wy * t
+        if _m.hypot(cx, cy) >= clear:
+            continue
+        qx, qy = m.x + m.vxs * t, m.y + m.vys * t          # where he will be when they meet
+        along = (qx - a.x) * ux + (qy - a.y) * uy
+        if along <= 0.0:
+            continue                                        # behind him on his way: not his to go round
+        if best is None or t < best[0]:
+            best = (t, qx, qy, along)
+    if best is None:
+        return goal
+    t, qx, qy, along = best
+    lat = -(qx - a.x) * uy + (qy - a.y) * ux
+    side = -1.0 if lat > 0.05 else (1.0 if lat < -0.05 else 1.0)
+    off = lat + side * clear
+    return (a.x + ux * (along + ROUTE_PASS_BEYOND) - uy * off, a.y + uy * (along + ROUTE_PASS_BEYOND) + ux * off)
 
 
 @dataclass
@@ -1928,6 +1977,13 @@ class RunRoute(Objective):
         return 'break' if field.clock - self.brokeOn <= ROUTE_BREAK_SECONDS else 'route'
 
     def target(self, a, field, at):
+        """His route's aim (`_routeTarget`), past a teammate he is about to run into (`ROUTE_SPACING`)."""
+        goal = self._routeTarget(a, field, at)
+        if not ROUTE_SPACING or goal is None or self.eyesOnBall(a, field):
+            return goal
+        return passTeammate(a, getattr(field, 'field', field), goal)
+
+    def _routeTarget(self, a, field, at):
         # ⚠️ ONCE HE HAS SEEN IT, CATCHING IT IS THE JOB. His objective changes -- it is not a
         # target the caller pushes in from outside, which is how this was first built and is why
         # the receiver and the corner ended up with two mechanisms for one behaviour.
@@ -2016,6 +2072,15 @@ class RunRoute(Objective):
         drifting deep -- a few yards round him, picked by a roll (his instinct the sharper), as the scramble drill does."""
         qb = field.get('qb')
         foes = [d for d in field.side(DEFENSE) if getattr(d, 'engagedWith', None) is None]
+        # ⚠️ HE KNOWS WHERE HIS OWN MEN ARE GOING (`ROUTE_SPACING`): a spot by a teammate on a route -- where he is, or where
+        # he will be by the time this man gets there -- is not open: that man's defender is there too.
+        mates = []
+        if ROUTE_SPACING:
+            real = getattr(field, 'field', field)         # (his own men off the real field, not his view of it)
+            tau = GET_OPEN_STEP / max(2.0, float(getattr(a, 'currentSpeed', 0.0)))
+            for m in real.side(OFFENSE):
+                if m.slot != a.slot and isinstance(liveObjective(m), RunRoute):
+                    mates.append(((m.x, m.y), (m.x + m.vxs * tau, m.y + m.vys * tau)))
         lo, hi = sidelines(field)
         def lane(x, y):
             if qb is None:
@@ -2029,6 +2094,8 @@ class RunRoute(Objective):
             return best
         def score(x, y):
             sep = min((_m.hypot(d.x - x, d.y - y) for d in foes), default=GET_OPEN_SEP_CAP)
+            for now_, then_ in mates:
+                sep = min(sep, _m.hypot(now_[0] - x, now_[1] - y), _m.hypot(then_[0] - x, then_[1] - y))
             cap = GET_OPEN_DEPTH
             if GET_OPEN_STAYS:
                 # ⚠️ HE WORKS OPEN IN HIS AREA, NOT AWAY FROM THE PASSER (owner, 2026-10-26: *"yes start with that"*): with
@@ -8785,6 +8852,8 @@ CATCH_ALONG_PATH = _os.environ.get('FLOOS_CATCH_PATH', '1') not in ('0', 'False'
 CATCH_PATH_STEP = 0.02           # seconds between the points on the ball's remaining path that are tried
 CATCH_PATH_MAX = 0.6             # ...and the longest it is followed past its spot (and, `CATCH_PATH_BEFORE`, before it)
 CATCH_PATH_BEFORE = _os.environ.get('FLOOS_CATCH_BEFORE', '1') not in ('0', 'False')
+CATCH_PATH_HITS_BODIES = _os.environ.get('FLOOS_CATCH_PATH_BODIES', '0') not in ('0', 'False')   # (`_carryToCatch`)
+PATH_BODY_LOW, PATH_BODY_HIGH = 0.3, 1.7   # yards: shins to shoulders (`initiative.BODY_HIT_LOW` / `_HIGH`)
 
 
 def _groundSeconds(b) -> float:
@@ -8806,6 +8875,7 @@ def _carryToCatch(field):
     vz0 = b._vz0()
     field._arrivalAtSpot = dict(at=tuple(b.at), z=float(b.z), r=(r.x, r.y), rv=(r.vxs, r.vys))
     end = min(CATCH_PATH_MAX, _groundSeconds(b))
+    hit = None
 
     def excess(t):
         """How far outside his standing reach the ball is at `t` seconds from its spot (None: past any hand of his)."""
@@ -8819,6 +8889,27 @@ def _carryToCatch(field):
             return None
         return _m.hypot(r.x + r.vxs * t - bx, r.y + r.vys * t - by) - reach
 
+    if CATCH_PATH_HITS_BODIES:
+        # ⚠️ NOT THROUGH A DEFENDER ON THE WAY (owner, 2026-11-01, the BOS/BUF film, Q2 3:29: *"another pass that looks like it
+        # goes right through or by a defender who doesnt attempt a play on the ball"*). Its spot was at a linebacker's chest,
+        # and the search carried it on 0.08 s, through him, to a receiver reaching 1.3 yd back for it: checked by nobody in
+        # flight (it had arrived) or at the arrival (it was past him). The path the receiver can catch it on ends where it is
+        # inside a defender's body, each man on his own course; short of his reach there, the arrival is there, at him.
+        # ⚠️ OFF FOR NOW: real league 4 x 30 against 96a2aa12, INT 2.92 -> 3.40%, Y/A 7.22 -> 6.73, completion 63.3 -> 62.2 --
+        # the passer's read does not see the stretch past the spot. Next (owner 2026-11-01: *"path stop next"*).
+        t = 0.0
+        while t <= end + 1e-9 and hit is None:
+            tt = T + t
+            bx, by = b.origin[0] + vx * tt, b.origin[1] + vy * tt
+            bz = b.z0 + vz0 * tt - 0.5 * GRAVITY_YPSS * tt * tt
+            if PATH_BODY_LOW <= bz <= PATH_BODY_HIGH:
+                for d in field.side(DEFENSE):
+                    if d.downFor <= 0.0 and _m.hypot(d.x + d.vxs * t - bx, d.y + d.vys * t - by) <= BODY_RADIUS:
+                        hit = t
+                        break
+            t += CATCH_PATH_STEP
+        if hit is not None:
+            end = hit
     best, bestEx = 0.0, None
     t = 0.0
     while t <= end + 1e-9:
@@ -8830,6 +8921,8 @@ def _carryToCatch(field):
             if bestEx is None or ex < bestEx - 1e-9:
                 best, bestEx = t, ex
         t += CATCH_PATH_STEP
+    if CATCH_PATH_HITS_BODIES and hit is not None and (bestEx is None or bestEx > 0.0):
+        best, bestEx = hit, None                      # he could not get to it before it got to the defender: at him
     # ⚠️ AND BEFORE IT, FOR A BALL HE COULD NOT REACH AT ITS SPOT (2026-10-12, the throwing machine). A ball thrown long
     # has its spot PAST him and passes over him on the way there, so a search that starts at the spot never tries the
     # high-point catch as it goes over his head -- now that 13% of 30-45 yd throws come down 3+ yd past the receiver,
