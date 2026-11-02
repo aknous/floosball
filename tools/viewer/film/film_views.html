@@ -1154,7 +1154,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         // reaching the intended receiver, it stops in mid air and falls"*): he reaches for it as he would to catch it
         // ⚠️ AND A DEFENDER FOR ONE HE KNOCKS AWAY (owner, 2026-10-29, Q1 10:36: *"did the defender just drop it? did they ever
         // actually try to catch it?"*): the engine gave him his chance at it, and the film drew him running past it
-        for (const e of f.events) if (e.who === k && (e.kind === 'catch' || e.kind === 'dropped' || (e.kind === 'broken up' && e.off))) {
+        // ⚠️ AND A DEFENDER WHO PLAYED IT AND MISSED (owner, 2026-11-01: *"if a player makes a play on a pass, there should be a
+        // sprite that shows that, even if they miss the ball altogether"*): the engine's 'reaches'
+        for (const e of f.events) if (e.who === k && (e.kind === 'catch' || e.kind === 'dropped' || ((e.kind === 'broken up' || e.kind === 'reaches') && e.off))) {
           const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
           // ⚠️ A BALL TAKEN BELOW HIS KNEES IS SCOOPED, NOT REACHED UP FOR (owner, 2026-10-26, Q4 10:54: *"I'm guessing this
           // was a shoestring catch, but the way its animated makes it look like it skipped off the ground"*): arms up, the
@@ -2487,7 +2489,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // moved toward where it met him by as much of that as his drawn hands do not cover (`CATCH_HANDS_DRAWN`). A dive
     // already lays him out to it.
     for (const e of f.events) {
-      if ((e.kind !== 'catch' && e.kind !== 'dropped' && e.kind !== 'broken up') || e.who < 0 || !e.off) continue;
+      if ((e.kind !== 'catch' && e.kind !== 'dropped' && e.kind !== 'broken up' && e.kind !== 'reaches') || e.who < 0 || !e.off) continue;
       const d = Math.hypot(e.off[0], e.off[1]) / 10;
       if (d > CATCH_HANDS_DRAWN) LUNGES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], ox: e.off[0] / 10, oy: e.off[1] / 10, d };
     }
@@ -2495,7 +2497,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // are leaning the opposite direction to make the catch"*): a ball that meets him behind his run is reached back for,
     // not caught leaning on downfield. Through the reach (`frameName`'s reach0 / stretch0) he faces where the ball met him.
     for (const e of f.events) {
-      if ((e.kind !== 'catch' && e.kind !== 'dropped' && e.kind !== 'broken up') || e.who < 0 || !e.off || Math.abs(e.off[0]) < 3) continue;
+      if ((e.kind !== 'catch' && e.kind !== 'dropped' && e.kind !== 'broken up' && e.kind !== 'reaches') || e.who < 0 || !e.off || Math.abs(e.off[0]) < 3) continue;
       REACHES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(e.off[0]) };
     }
     for (const e of f.events) {

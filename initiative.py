@@ -4357,6 +4357,12 @@ def _reachInFlight(fld, dt, rcvSlot, releaseAt):
                     return (uc, d.slot)
                 b.reachDue = (t0 + uc, d.slot)                # the field steps no further than a step at a time
                 return None
+            # ⚠️ AND HE TRIED (owner, 2026-11-01: *"if a player makes a play on a pass, there should be a sprite that shows that,
+            # even if they miss the ball altogether, otherwise it just looks like they didnt even react"*): where it came
+            # nearest him, for the film (`export.Tape`, 'reaches'); it decides nothing
+            fld.missedReaches = getattr(fld, 'missedReaches', []) + [dict(
+                t=fld.clock + uc, who=d.slot, ball=(cx, cy, b.posAt(t0 + uc)[2]), d=(d.x + d.vxs * uc, d.y + d.vys * uc),
+                flipped=bool(getattr(fld, 'flipped', False)))]
         if IN_FLIGHT_NEAREST_FIRST and receiverHasIt(u, bx, by, bz):
             return None                                       # in his receiver's reach, nobody nearer it: the arrival's contest
     return None

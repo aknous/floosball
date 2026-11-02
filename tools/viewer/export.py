@@ -298,6 +298,9 @@ import smooth as _smooth          # noqa: E402  (the presentation pass)
 SMOOTH = True                     # the film is smoothed for the eye (`smooth.py`); `build.py --raw` draws the engine's own
 
 
+REACH_ONCE_SECONDS = 0.4      # a defender who reached for it in flight this recently is not drawn reaching again at the catch
+
+
 class Tape:
     """Everything that happened on one field, step by step."""
 
@@ -470,9 +473,28 @@ class Tape:
             elif f.ballCarrier:
                 if self._thrown:
                     self.mark('catch', f.ballCarrier, **self.reach(f.ballCarrier))
+                    # ...and the defender at the catch point who lost it to him reached for it too
+                    pt = getattr(f, 'arrivalPoint', None) or {}
+                    for ds in (pt.get('d') or {}):
+                        got = self.reach(ds) if ds in f.actors and ds != f.ballCarrier else {}
+                        recent = f.clock - self.__dict__.get('_reachedAt', {}).get(ds, -9.0) < REACH_ONCE_SECONDS
+                        if got and got.get('gap', 99.0) <= FS.standingCatchReach(f.actors[ds]) and not recent:
+                            self.mark('reaches', ds, off=got['off'])      # (one play on the ball is one reach)
                 else:
                     self.mark('handoff', f.ballCarrier)
         self._carrier = f.ballCarrier
+        # ⚠️ A DEFENDER WHO PLAYED THE BALL AND MISSED IT REACHED FOR IT (owner, 2026-11-01: *"if a player makes a play on a pass,
+        # there should be a sprite that shows that, even if they miss the ball altogether"*): his missed hands in flight
+        # (`initiative._reachInFlight`, `missedReaches`), at the moment the ball came nearest him
+        mrs = getattr(f, 'missedReaches', None) or []
+        self._missed = getattr(self, '_missed', 0)
+        while self._missed < len(mrs) and mrs[self._missed]['t'] <= f.clock + 1e-9:
+            m = mrs[self._missed]
+            self._missed += 1
+            (bx, by, bz), (dx_, dy_) = m['ball'], m['d']
+            sgn = -1.0 if m.get('flipped') else 1.0
+            self.mark('reaches', m['who'], off=[round(sgn * (bx - dx_) * 10), round(sgn * (by - dy_) * 10), round(bz * 10)])
+            self.__dict__.setdefault('_reachedAt', {})[m['who']] = f.clock
         moves = getattr(f, 'moveLog', [])
         for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
             if move in ('slide', 'outOfBounds', 'stretch', 'dive for ball', 'goes up', 'dive for the line'):

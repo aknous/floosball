@@ -65,7 +65,7 @@ def slim(t, f, every=2):
         frames.append([row, b if b else None, round(t['clock'][i], 3)])
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
-            'dive for the line',
+            'dive for the line', 'reaches',
             'whistle', 'fumble')
     MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
     # a great catch rides the catch (`field_state.GREAT_CATCH_CHANCE`); a ball he went and got and lost rides the drop
@@ -78,7 +78,7 @@ def slim(t, f, every=2):
                **({'effort': 1} if e['kind'] == 'dropped' and e.get('effort') else {}),
                **({'batted': 1} if e['kind'] == 'broken up' and e.get('how') == 'batted' else {}),
                **({'tip': 1} if e['kind'] in ('dropped', 'broken up') and e['t'] < lastTake else {}),
-               **({'off': e['off']} if e['kind'] in ('catch', 'dropped') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
+               **({'off': e['off']} if e['kind'] in ('catch', 'dropped', 'reaches') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
                # ...and a defender's hands on a ball he knocked away (`export.Tape.handsOn`: `reachWho` is the man the hands are)
                **({'off': e['off']} if e['kind'] == 'broken up' and e.get('off') and e.get('reachWho') == e.get('who') else {}),
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,
