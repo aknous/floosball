@@ -130,6 +130,7 @@ MOMENTUM_DECEL_MULT = 1.60       # braking, as a multiple of his acceleration (G
 # roughly 6-9 m/s^2; in yards, 6.5 to 9.5, placed on agility. One grip budget covers all three
 # (the friction circle): he cannot brake and cut at full force at once, and his launch is inside it.
 GRIP_ENABLED = True
+STANDING_HAS_NO_SPEED = _os.environ.get('FLOOS_STANDING_NO_SPEED', '1') not in ('0', 'False')   # (`Actor.moveToward`)
 GRIP_FLOOR_YPSS = 6.5            # yards/sec^2 of braking-and-turning at agility 60
 GRIP_CEIL_YPSS = 9.5             # ...and at 100
 
@@ -6503,6 +6504,12 @@ class Actor:
             # whose objective is the spot he occupies can never be pushed off it -- which is
             # the pin the frozen block model was rejected for, arriving by a new route.
             self.vx = self.vy = 0.0
+            if STANDING_HAS_NO_SPEED:
+                # ⚠️ ON HIS SPOT HE IS STANDING (owner, 2026-11-02, Q2 11:00): the step leaves him where he is, and his speed
+                # stayed on him -- a receiver gathering on the catch spot stood 0.4 s with 3.8 yd/s still on him, read as
+                # running by every defender's forecast, and set off with it the moment he was let go. A force on him starts
+                # from rest (`_driftOnForce`).
+                self.vxs = self.vys = 0.0
             self.turnInPlace(_field.ROUND_SECONDS * max(0.0, fraction))
             if defer:
                 self._pending = None
@@ -19230,6 +19237,13 @@ PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he t
 # gathers where he stands if he caught it nearly still or drifting back toward his own goal; then he is a runner.
 CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
 CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
+# ⚠️ CAUGHT DRIFTING BACK, HE CARRIES ON ACROSS -- HE DOES NOT STOP DEAD (owner, 2026-11-02, the BOS/DET film Q2 11:00: *"the
+# receiver caught the ball, spun around, starting going backwards first before going downfield"*). Any backward share of
+# his velocity sent him to gather on the catch spot, so a square out caught at 3.8 yd/s, half of it back toward his own
+# goal, stood on the spot for the 0.4 s -- frozen in place with his speed still on him (`STANDING_HAS_NO_SPEED`) -- then
+# started from it going backwards and looped round over a second before he went up the field. He keeps the part of his
+# line that is not backwards: across the field, toward the sideline the out was going to.
+CATCH_SECURE_ACROSS = _os.environ.get('FLOOS_CATCH_SECURE_ACROSS', '1') not in ('0', 'False')
 CATCH_SECURE_LOOKS = _os.environ.get('FLOOS_CATCH_SECURE_LOOKS', '1') not in ('0', 'False')   # a new look when it ends
 CATCH_SECURE_TURNS = _os.environ.get('FLOOS_CATCH_SECURE_TURNS', '1') not in ('0', 'False')   # caught still: turns as he secures
 # ⚠️ AND SECURING IT COSTS HIM PACE (owner, 2026-10-19: *"look at the receivers speed after the catch"*). Held to the speed
@@ -19259,6 +19273,8 @@ def secureTheCatch(field, a):
     a.secureUntil = float(getattr(field, 'clock', 0.0)) + CATCH_SECURE_RUN
     # his line, unless it is taking him back toward his own goal: then he stops on it (a screen caught drifting back)
     a.secureDir = (a.vxs / s, a.vys / s) if s >= CATCH_SECURE_STILL and a.vxs >= 0.0 else None
+    if a.secureDir is None and CATCH_SECURE_ACROSS and abs(a.vys) >= CATCH_SECURE_STILL:
+        a.secureDir = (0.0, 1.0 if a.vys > 0.0 else -1.0)
     a.secureAt = (a.x, a.y)
     a.secureSpeed = max(CATCH_SECURE_GATHER, s * CATCH_SECURE_PACE)     # and no faster than he caught it, or a gather
 
