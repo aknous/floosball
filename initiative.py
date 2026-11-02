@@ -447,6 +447,22 @@ class PlayState:
             if (_dr.random() if _dr is not None else _random.random()) < DE_RUSH_SHARE:
                 self.deRushes = True
                 frontSlots = ['de'] + [s for s in frontSlots if s != DE_SWAP_WITH]
+        self.blitzPackage = defense.get('blitz')
+        if (BLITZ_PACKAGES and self.blitzPackage in ('safety', 'allOut') and self.field.get('s') is not None
+                and rushRatings):
+            # the safety rushes last, as the caller lists him; an all-out blitz sends the middle backer before him
+            core = self.varied[1] if self.varied is not None else ()
+            backer = 'dl5' if (self.field.get('dl5') is not None and 'dl5' not in core) else 'lb'
+            extra = ([backer] if self.blitzPackage == 'allOut' else []) + ['s']
+            if self.varied is not None:
+                picks = [p_ for p_ in _fs.variableRush(self.field, self.varied[0], len(rushRatings) - len(core) - len(extra),
+                                                       _fs.sideRandom(self.field, 'rush34')) if p_ not in extra]
+                frontSlots = list(core) + picks
+            else:
+                frontSlots = [s_ for s_ in frontSlots if s_ not in extra][:len(rushRatings) - len(extra)]
+                picks = []
+            frontSlots += extra
+            self.blitzers = [s_ for s_ in picks + extra if s_ not in _fs.DEFENSE_LINE]
         for extra in ('lb', 'de'):
             if len(frontSlots) >= len(rushRatings):
                 break
@@ -499,6 +515,10 @@ class PlayState:
             # `blocker: None` is the caller saying the protection has not accounted for
             # him. The field honours it, the same way it reads protection from `blocker`.
             a.unblocked = ('blocker' in spec and spec.get('blocker') is None)
+
+        # the men the protection was not told about: the blitz, for the play text (`play_text`) and the coach's re-plan
+        self.blitzSent = [s_ for s_ in frontSlots[:len(rushRatings)]
+                          if self.field.get(s_) is not None and getattr(self.field.get(s_), 'unblocked', False)]
 
         # ⚠️ AND PROTECTION HAS TO REACH IT TOO, FROM WHERE CALLERS ALREADY PUT IT.
         # `rush.py` carried it per-rusher as `blocker=`, which is the shape every existing
@@ -556,6 +576,9 @@ class PlayState:
         if COVERAGE_CALLS_ENABLED and not defense.get('coverageType'):
             self.coverageCall = pickCoverage(_fs.sideRandom(self.field, 'coverage'))
             self.zoneCall = False
+        if BLITZ_PACKAGES and 's' in self.blitzers:
+            self.coverageCall = ('cover0' if self.blitzPackage == 'allOut'
+                                 else BLITZ_SINGLE_HIGH.get(self.coverageCall, self.coverageCall))
         if self.varied is not None:
             coverage, deepLanes = self._threeFourCoverage(set(rushSlots or ()))
         elif self.coverageCall in NAMED_COVERAGES:
@@ -581,6 +604,12 @@ class PlayState:
             playAction=bool(concept.get('playAction')), rollout=float(concept.get('rollout') or 0.0))
         if DEEP_SHELL and self.coverageCall in NAMED_COVERAGES:
             self._alignShell(self.coverageCall, deepLanes)      # after the front is placed: the call's shell on it
+        _sb = self.field.get('s') if (BLITZ_PACKAGES and 's' in self.blitzers) else None
+        if _sb is not None:
+            # the blitzing safety walks down into the box before the snap, on his side of the ball
+            _sb.x = self.field.los + BLITZ_SAFETY_DEPTH
+            _sb.y = max(-BLITZ_SAFETY_WIDTH, min(BLITZ_SAFETY_WIDTH, _sb.y)) if abs(_sb.y) >= 1.0 else BLITZ_SAFETY_WIDTH * 0.5
+            _resetDepth(_sb, self.field)
         _h = getattr(self, 'deHandedTo', None)
         _hm, _te = (self.field.get(_h), self.field.get(coverage.get(_h))) if _h else (None, None)
         if _hm is not None and _te is not None:
@@ -644,7 +673,7 @@ class PlayState:
                    if r['slot'] in _COVER_BY_RECEIVER and f.get(_COVER_BY_RECEIVER[r['slot']]) is not None}
         try:
             if self.coverageCall in NAMED_COVERAGES:
-                coverage, lanes = self._namedCoverage(self.coverageCall, set(core), roleMan)
+                coverage, lanes = self._namedCoverage(self.coverageCall, set(core) | {b for b in saved if b == 's'}, roleMan)
             elif self.zoneCall:
                 coverage, lanes = self._coverageJobs(), {}
             else:
@@ -667,6 +696,11 @@ class PlayState:
         coverage, lanes = {}, {}
         jobs = dict(NAMED_COVERAGES[name])
         handTo = DE_MAN_HANDOFF.get(name) if (DE_MAN_TO_COVER and getattr(self, 'deRushes', False)) else None
+        if BLITZ_PACKAGES and ('s' in rushing or 's' in self.blitzers) and jobs.get('s', ('',))[0] == 'deep':
+            # the safety is blitzing: the second safety rolls to his deep job, and his own job underneath is the hole
+            jobs['s2'] = jobs.pop('s')
+            if handTo == 's2':
+                handTo = 'dl5' if 'dl5' not in rushing and 'dl5' in jobs else None
         if (handTo in jobs and jobs.get('de', ('',))[0] == 'man' and handTo not in rushing
                 and manMap.get(DE_SWAP_WITH, manMap.get('de')) is not None
                 and handTo not in self.blitzers and f.get(handTo) is not None):
@@ -5167,7 +5201,7 @@ DE_SWAP_WITH = 'dl1'             # the lineman on his edge, who takes his place 
 # In a man call the tight end goes to a cover man -- the robber in Cover 1, the underneath zone in Cover 2 man -- and the
 # lineman takes that man's zone. A zone call keeps the swap as it was: the lineman drops into the end's zone.
 DE_MAN_TO_COVER = _os.environ.get('FLOOS_DE_MAN_TO_COVER', '1') not in ('0', 'False')
-DE_MAN_HANDOFF = {'cover1': 's2', 'cover2man': 'dl5'}
+DE_MAN_HANDOFF = {'cover1': 's2', 'cover2man': 'dl5', 'cover0': 's2'}
 # ⚠️ AND NOT HIS ZONE EITHER: A LINEBACKER DROPS, NOT THE LINEMAN (owner, 2026-10-31: *"the dropped lineman should be a
 # linebacker, not dl1"*; of three options, *"End rushes as 4th, LB swaps"*). In a zone call the lineman who gave the end
 # his rush spot took the end's zone -- in Cover 3 and Cover 4 the curl-flat 12-13 yd wide, where a receiver screen goes,
@@ -5179,6 +5213,17 @@ DE_MAN_HANDOFF = {'cover1': 's2', 'cover2man': 'dl5'}
 DE_SWAP_LINEBACKER = _os.environ.get('FLOOS_DE_SWAP_LB', '1') not in ('0', 'False')
 DE_SWAP_BACKERS = ('dl5', 'lb')  # the backers who can take the end's job
 DE_MAN_HANDOFF_DEPTH = 6.0       # ...and lines up this far off, over him (a safety on a tight end in man)
+# ⚠️ THE BLITZ THE DEFENSE CALLED IS THE BLITZ THAT COMES (owner, 2026-11-02: *"do defenses blitz ever?"*, then *"do
+# both"*). The game plan calls a linebacker blitz, a safety blitz or an all-out blitz (`gameplan.BlitzPackage`), and the
+# field sent one extra man for all three -- the middle backer, 4.5 yd off the ball -- so a safety never rushed and nobody
+# ever sent six (four league games: 18 all-out calls, never more than five rushing). Now a safety blitz sends the named
+# safety, walked down before the snap (`BLITZ_SAFETY_DEPTH`), with the second safety rolling to the deep middle: a
+# two-deep call turns single-high (`BLITZ_SINGLE_HIGH`), and the job the second safety had underneath is the hole the
+# blitz costs. An all-out blitz sends the middle backer AND the safety -- six -- with Cover 0 behind it.
+BLITZ_PACKAGES = _os.environ.get('FLOOS_BLITZ_PACKAGES', '1') not in ('0', 'False')
+BLITZ_SINGLE_HIGH = {'cover2': 'cover3', 'cover4': 'cover3', 'cover2man': 'cover1'}
+BLITZ_SAFETY_DEPTH = 6.0        # yards off the ball a blitzing safety lines up (walked down into the box)
+BLITZ_SAFETY_WIDTH = 5.0        # ...no wider than this off the ball: over the guard to the tackle
 DEEP_SHELL = _os.environ.get('FLOOS_DEEP_SHELL', '1') not in ('0', 'False')
 SHELL_DEPTH = 14.0
 SHELL_DEPTH_QUARTERS = 12.5
@@ -5231,6 +5276,10 @@ NAMED_COVERAGES = {
                   's': ('deep', -13.3, 26.7, -COVER2_SAFETY_Y), 's2': ('deep', 13.3, 26.7, COVER2_SAFETY_Y),
                   'dl5': ('zone', UNDER_DEPTH, 0.0)},
 }
+# ⚠️ AN ALL-OUT BLITZ PLAYS COVER 0 (`BLITZ_PACKAGES`): man on every eligible and nobody deep -- the safety and the
+# middle backer are rushing -- with the second safety in the short hole. Never called on its own (not in the shares).
+NAMED_COVERAGES['cover0'] = {'cb1': ('man',), 'cb2': ('man',), 'de': ('man',), 'lb': ('man',),
+                             's2': ('zone', 6.0, 0.0), 'dl5': ('zone', 6.0, 0.0)}
 # How often the league calls each (NFL charting, 2023-24, approximately: Cover 6 folded into quarters,
 # Cover 0 not modelled). The shares ARE the design input -- how often a defense calls something --
 # not an outcome anybody tuned toward.
@@ -5318,6 +5367,8 @@ def _out(st, observer=None):
            'outOfBounds': bool(getattr(st, 'outOfBounds', False)),
            'slid': bool(getattr(st, 'slid', False)),
            'coverage': getattr(st, 'coverageCall', None),
+           'blitz': getattr(st, 'blitzPackage', None) if getattr(st, 'blitzSent', None) else None,
+           'blitzers': list(getattr(st, 'blitzSent', None) or ()),
            'intendedAir': getattr(st, 'intendedAir', None),
            'turnoverReturn': getattr(st, 'returnInfo', None),
            'carry': getattr(st, 'carry', None),

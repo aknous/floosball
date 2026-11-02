@@ -6,7 +6,8 @@ same scheme is rolled the same way -- the play's pre-rolled one when the play ca
 it), else the game plan's -- and the field plays it:
 - coverage: man -> Cover 1 or Cover 2 man, zone -> Cover 3, 4 or 2, each at its league share within the family
   (`initiative.COVERAGE_SHARES`); match -> Cover 4, quarters being the matching coverage
-- blitz: a blitz package sends the fifth rusher (`realroster_check.BLITZ_CALL`) where the field otherwise flipped a coin
+- blitz: a blitz package sends its rushers (`realroster_check.BLITZ_CALL`) where the field otherwise flipped a coin: a
+  linebacker, a safety, or both (`initiative.BLITZ_PACKAGES`)
 - run or pass: the field's guess from the situation (`realroster_check.runRate`), tilted by the plan's run-stop focus at
   the scale the legacy emphasis used ((focus - 0.5) x 0.5)
 The rating multipliers themselves have no place on a field of players; what they stood for is the call above.
@@ -16,6 +17,8 @@ import realroster_check as RC
 MAN_CALLS = (('cover1', 0.24), ('cover2man', 0.05))
 ZONE_CALLS = (('cover3', 0.35), ('cover4', 0.18), ('cover2', 0.13))
 FOCUS_TILT = 0.5
+# the game plan's package, as the field sends it (`initiative.BLITZ_PACKAGES`)
+BLITZ_KINDS = {'LB_BLITZ': 'lb', 'SAFETY_BLITZ': 'safety', 'ALL_OUT': 'allOut'}
 
 
 def scheme(play):
@@ -81,7 +84,9 @@ def fooled(play, kind):
 def arm(play, sit, rng, kind):
     """Set the builders' calls for this snap; returns the scheme (for the coverage name, on a pass)."""
     sch = scheme(play)
-    RC.BLITZ_CALL = (sch.get('blitzPackage') is not None) if (sch is not None and kind == 'pass') else None
+    pkg = sch.get('blitzPackage') if (sch is not None and kind == 'pass') else None
+    RC.BLITZ_CALL = (BLITZ_KINDS.get(getattr(pkg, 'name', None), 'lb') if pkg is not None else False) \
+        if (sch is not None and kind == 'pass') else None
     RC.EXPECTS_CALL = ('run' if kind == 'pass' else 'pass') if fooled(play, kind) else expects(play, sit, rng)
     return sch
 

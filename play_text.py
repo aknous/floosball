@@ -221,6 +221,20 @@ def _catchHow(rec):
     return ''
 
 
+def _blitz(play, rec):
+    """⚠️ THE BLITZ IS SAID WHEN IT GOT THERE (owner, 2026-11-02: *"do defenses blitz ever?"*): a man the protection was
+    not told about came (`initiative.PlayState.blitzSent`), and the passer felt it -- sacked, hurried or flushed. A blitz
+    the protection picked up changes nothing a reader sees, and the legacy text kept the same rule (`Game.formatPlayText`).
+    The named man who came, else the package: an all-out blitz is said as one whoever led it."""
+    sent = rec.get('blitzers') or ()
+    if not sent or not (rec.get('outcome') in ('sack', 'scramble') or rec.get('pressured')):
+        return ''
+    if rec.get('blitz') == 'allOut':
+        return 'All-out blitz! '
+    who = next((n for n in (_name(play, b) for b in sent) if n), None)
+    return f'{who} is blitzing! ' if who else 'Blitz! '
+
+
 def _pass(play, rec):
     qb = _name(play, 'qb') or 'The quarterback'
     target = rec.get('target')
@@ -351,6 +365,6 @@ def describe(play):
     if not rec:
         return None
     try:
-        return _pass(play, rec) if rec.get('kind') == 'pass' else _run(play, rec)
+        return _blitz(play, rec) + _pass(play, rec) if rec.get('kind') == 'pass' else _run(play, rec)
     except Exception:
         return None                          # a narrator never ends the play: the legacy text stands in

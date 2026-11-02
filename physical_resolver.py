@@ -191,7 +191,10 @@ class PhysicalResolver(_seam.PlayResolver):
                                if play.receiver is not None else None)
         # what the passer faced, for the coach's re-plan (`Play._tallyPassFacing`): a fifth rusher
         # the protection did not account for is a blitz, and a throw under pressure is pressure
-        play.blitzKind = 'lb' if any(d.get('blocker', 0) is None for d in defense.get('rushers', ())) else None
+        play.blitzKind = r.get('blitz') or ('lb' if any(d.get('blocker', 0) is None for d in defense.get('rushers', ())) else None)
+        _dfn = getattr(play, 'defense', None)
+        play.blitzedBy = next((_dfn.rosterDict.get(_DEFENSE_SLOT_TO_ROSTER[b]) for b in (r.get('blitzers') or ())
+                               if _dfn is not None and b in _DEFENSE_SLOT_TO_ROSTER), None)
         play.passerPressured = bool(r.get('pressured'))
         play.isPassCompletion = play.isInterception = play.isSack = False
         play.passIsDropped = play.isFumble = play.isFumbleLost = False
@@ -348,6 +351,7 @@ def _passRecord(r, concept, name, target, route):
             'playAction': bool(concept.get('playAction')), 'rollout': concept.get('rollout'),
             'screen': concept.get('screen'), 'catchNote': r.get('catchNote'),
             'pressured': bool(r.get('pressured')), 'sackedBy': r.get('sackedBy'),
+            'blitz': r.get('blitz'), 'blitzers': list(r.get('blitzers') or ()),
             'interceptedBy': r.get('interceptedBy'), 'tackledBy': r.get('tackledBy'),
             'outOfBounds': bool(r.get('outOfBounds')), 'slid': bool(r.get('slid')),
             'touchdown': bool((r.get('carry') or {}).get('touchdown')), 'moveLog': list(r.get('moveLog') or ()),

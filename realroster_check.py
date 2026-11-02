@@ -409,10 +409,17 @@ def buildPass(rng):
         # the field builds him from a different man's profile (`initiative`, `pa`).
         rushers.append({'name':f'r{j}','rating':d['passRush'],'speed':d['speed'],
                         'blocker':b['blocking'],'attrs':defenderAttrs(d)})
+    blitz=None
     if (BLITZ_CALL if BLITZ_CALL is not None else rng.random()<0.25):
-        d=draw(rng, 'RB', ('blitz',))
-        rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None,
-                        'attrs':defenderAttrs(d)})
+        # ⚠️ THE PACKAGE THE DEFENSE CALLED IS WHO COMES (`initiative.BLITZ_PACKAGES`): a linebacker, the named safety,
+        # or both. The safety is drawn as himself (('def', 's'), the defense's own man live), since the field writes a
+        # rusher's attributes onto whoever rushes.
+        blitz=BLITZ_CALL if (isinstance(BLITZ_CALL, str) and initiative.BLITZ_PACKAGES) else 'lb'
+        for pool, role in ((('RB', ('blitz',)),) if blitz=='lb' else (('QB', ('def', 's')),) if blitz=='safety'
+                           else (('RB', ('blitz',)), ('QB', ('def', 's')))):
+            d=draw(rng, pool, role)
+            rushers.append({'name':'b','rating':d['passRush'],'speed':d['speed'],'blocker':None,
+                            'attrs':defenderAttrs(d)})
     covd={}
     for slot in recs:
         d=draw(rng, 'WR' if slot!='te' else 'QB', ('cover', slot))   # CB<-WR, S<-QB
@@ -459,7 +466,7 @@ def buildPass(rng):
                'xFactor':qb['x_factor'],'vision':qb['vision'],
                'pressureHandling':float(qb.get('pressure_handling') or 0.0), **_sizeOf(qb)}},
         {'rushers':rushers,'coverage':covd,'attrs':profAttrs,'speeds':profSpeeds,
-         'expects': expects, 'front': defenseFront(sit, expects) if expects else None},
+         'expects': expects, 'front': defenseFront(sit, expects) if expects else None, 'blitz': blitz},
         {'receivers':recs,'order':spec['order'],'patience':spec['pat'],'name':nm,
          # ⚠️ THE HARNESS IS THE PLAY CALLER, so it picks the set. Uniform on purpose: there is
          # no play caller in this engine to have a tendency, and a flat draw shows every set.

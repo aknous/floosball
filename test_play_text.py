@@ -174,6 +174,25 @@ class Runs(unittest.TestCase):
                          'Frig Lagotis runs up the middle for 2 yards')
 
 
+class Blitzes(unittest.TestCase):
+    """⚠️ SAID WHEN IT GOT THERE (owner, 2026-11-02: *"do defenses blitz ever?"*): the man who came, named if he has a name."""
+    def test_theSafetyWhoGotThereIsNamed(self):
+        t = PT.describe(_play(_pass(outcome='sack', sackedBy='s', blitz='safety', blitzers=['s']), -6))
+        self.assertEqual(t, 'Pathos Ganache is blitzing! Crassus Boffin is sacked by Pathos Ganache for a loss of 6 yards')
+
+    def test_aNamelessBlitzerIsABlitz(self):
+        t = PT.describe(_play(_pass(pressured=True, blitz='lb', blitzers=['dl5']), 9))
+        self.assertTrue(t.startswith('Blitz! Under pressure, '), t)
+
+    def test_allOut(self):
+        t = PT.describe(_play(_pass(pressured=True, blitz='allOut', blitzers=['dl5', 's']), 9))
+        self.assertTrue(t.startswith('All-out blitz! '), t)
+
+    def test_aBlitzPickedUpIsNotSaid(self):
+        t = PT.describe(_play(_pass(blitz='safety', blitzers=['s']), 9))
+        self.assertFalse('litz' in t, t)
+
+
 class Contract(unittest.TestCase):
     def test_aLegacyPlayGetsNoFieldText(self):
         self.assertIsNone(PT.describe(NS(_physical={'kind': 'kneel'})))

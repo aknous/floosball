@@ -107,6 +107,51 @@ class ADeepLaneIsDeepHelp(unittest.TestCase):
         self.assertFalse(job._inLane(0.0))
 
 
+class TheCalledBlitzIsTheOneThatComes(unittest.TestCase):
+    """⚠️ A SAFETY BLITZ SENDS THE SAFETY, AN ALL-OUT BLITZ SENDS SIX (owner, 2026-11-02: *"do both"*): the field sent one
+    middle backer for every package (`initiative.BLITZ_PACKAGES`)."""
+    def _play(self, blitz, seed=5):
+        import realroster_check as RC
+        keep = RC.BLITZ_CALL
+        RC.BLITZ_CALL = blitz
+        try:
+            for n in range(seed, seed + 200):
+                offense, defense, concept, depth, _r, _q = RC.buildPass(random.Random(n))
+                if not concept.get('screen'):
+                    break
+        finally:
+            RC.BLITZ_CALL = keep
+        return I.PlayState(offense, defense, concept, depth, random.Random(1)), defense
+
+    def testTheCoverageRollsTheOtherSafetyDeep(self):
+        f = FS.FieldState(30.0).align()
+        st = I.PlayState.__new__(I.PlayState)
+        st.field, st.blitzers = f, ['s']
+        cov, lanes = _named(st, 'cover1', {'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te', 'lb': 'rb'})
+        self.assertEqual(list(lanes), ['s2'], 'the second safety takes the deep middle')
+        self.assertNotIn('s', cov)
+
+    def testASafetyBlitzSendsTheSafetyFromTheBox(self):
+        st, defense = self._play('safety')
+        self.assertEqual(defense['blitz'], 'safety')
+        self.assertEqual(st.blitzSent, ['s'])
+        self.assertNotIn(st.coverageCall, ('cover2', 'cover2man', 'cover4'), 'a safety blitz plays single-high')
+        s = st.field.get('s')
+        self.assertAlmostEqual(s.x - st.field.los, I.BLITZ_SAFETY_DEPTH)
+        self.assertLessEqual(abs(s.y), I.BLITZ_SAFETY_WIDTH)
+
+    def testAnAllOutBlitzSendsSixWithNobodyDeep(self):
+        st, defense = self._play('allOut')
+        self.assertEqual(len(defense['rushers']), 6)
+        self.assertEqual(sorted(st.blitzSent), ['dl5', 's'])
+        self.assertEqual(st.coverageCall, 'cover0')
+
+    def testALinebackerBlitzIsAsItWas(self):
+        st, defense = self._play('lb')
+        self.assertEqual(len(defense['rushers']), 5)
+        self.assertNotIn('s', st.blitzSent)
+
+
 class TheLeagueCallsThemAtItsRates(unittest.TestCase):
     def testNoStreamIsTheOldCall(self):
         self.assertEqual(I.pickCoverage(None), 'cover2man')
