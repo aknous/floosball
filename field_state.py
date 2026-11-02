@@ -6631,7 +6631,21 @@ class Actor:
             if ROUTE_CURVES and self.paceCap is not None and getattr(self.objective, 'curvesOnRoute', None) is not None \
                     and self.objective.curvesOnRoute():
                 wx, wy = self._curveToward(ux, uy, seconds)
-            dvx, dvy = wx * cap - self.vxs, wy * cap - self.vys
+            tvx, tvy = wx * cap, wy * cap
+            bnd = getattr(self, 'boundary', None)
+            if bnd is not None and tvy:
+                # the field ends at the sideline (`DEFENSE_STAYS_IN`): no faster toward it than he can stop in before it
+                room = max(0.0, (bnd[1] - self.y) if tvy > 0.0 else (self.y - bnd[0]))
+                brake = gripAt(self.agility, _m.hypot(self.vxs, self.vys)) if GRIP_ENABLED else accel * MOMENTUM_DECEL_MULT
+                lim = (2.0 * brake * room) ** 0.5
+                if abs(tvy) > lim:
+                    tvy = lim if tvy > 0.0 else -lim
+                    if abs(self.vys) > lim and abs(tvx) > abs(self.vxs) and tvx * self.vxs >= 0.0:
+                        # ...and while he is still too fast for it he plants rather than speeding up the field: one foot,
+                        # one grip, and accelerating up the line took most of it (replayed: a crossing end lost 0.1 yd/s
+                        # a step toward the line and went 1.8 yd out)
+                        tvx = self.vxs
+            dvx, dvy = tvx - self.vxs, tvy - self.vys
             n = _m.hypot(dvx, dvy)
             if n > 1e-9:
                 # ⚠️ ONLY WITH HIS FEET FREE. A man hand-fighting a block is already spending his
@@ -7894,6 +7908,14 @@ def inBounds(pos: Tuple[float, float], field=None) -> bool:
 # out. Bodies may now stand on the apron; the play still ends the moment the carrier touches it,
 # and the ball is spotted at the sideline.
 SIDELINE_APRON = 4.0             # yards of ground beyond the sideline a body can run onto
+# ⚠️ A DEFENDER DOES NOT RUN OFF THE FIELD WITH THE PLAY ON IT (owner, Film Room 2026-11-01, Q1 14:54: *"the defender chasing
+# the runner just runs right out of bounds instead of attacking the runner"*). A pursuer runs THROUGH his angle (`LastLine.
+# arrive`), and on a pitch the alley safety's angle sat 2.3 yd inside the boundary: he reached it at 9.8 yd/s still going
+# for the sideline, his aim swung back onto the back, and his momentum carried him two yards out of bounds while the back
+# went out in front of him. The apron is ground for a body that is pushed or chooses to go there, not ground to chase on.
+# A free defender runs toward the sideline no faster than he can still stop in before it: the braking law a route already
+# keeps (`ROUTE_SIDELINE_MOMENTUM`), at his own grip, on his speed toward the line only, so he keeps running up it.
+DEFENSE_STAYS_IN = _os.environ.get('FLOOS_DEFENSE_IN', '1') not in ('0', 'False')
 
 
 def clampToField(pos: Tuple[float, float], apron: float = 0.0, field=None,
@@ -21928,6 +21950,8 @@ class FieldState:
             else:
                 a.brakeOnPace = False
             a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None
+            a.boundary = (sidelines(self) if DEFENSE_STAYS_IN and a.side == DEFENSE and self.ballCarrier != a.slot
+                          and not a.engagedWith and not a.wrapping else None)
             a.paceCap = None
             pacer = a.objective if hasattr(a.objective, 'cruise') else live
             if pacer is not None and hasattr(pacer, 'cruise'):
