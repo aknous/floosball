@@ -3242,6 +3242,7 @@ _BASE_LEAGUE = any(_os.environ.get(k, '0') not in ('0', 'False') for k in ('FLOO
 RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.16' if _BASE_LEAGUE else '0.32'))      # chance a rep gets him off, drive = hold
 RUN_DICE_REACH = float(_os.environ.get('FLOOS_RUN_REACH', '9.0'))     # ...added with the carrier at his elbow
 RUN_DICE_EXP = 2.0                # how steeply both follow drive over hold
+RUN_DICE_KEEPS_GOING = _os.environ.get('FLOOS_RUN_KEEPS_GOING', '1') not in ('0', 'False')   # (`_diceRunMove`: 'drag')
 # ⚠️ THE BALL COMING TO HIM FREES HIM ONLY AROUND HIS BLOCKER (owner, 2026-11-02, receiver screens: *"when the receiver
 # catches the ball they start going straight downfield and run directly into the receiver blocking the corner, and most of
 # the time the corner comes off the block to make the tackle"*; then *"previously you changed blocking so defenders couldnt
@@ -5652,6 +5653,8 @@ LAST_LINE_CUSHION = 14.04    # yards of ball he keeps in front of him before he 
 # allowed down to the line of scrimmage, he overran the play: measured, 40+ yard runs rose 8.0%
 # -> 10.0%, because the last man met the back at the line and there was no one behind him.
 LAST_LINE_FIT_DEPTH = 5.0
+LAST_LINE_MEETS_THE_COMMIT = _os.environ.get('FLOOS_LAST_LINE_COMMIT', '1') not in ('0', 'False')   # (`LastLine.target`)
+LAST_LINE_COMMIT_YARDS = 1.0     # the ball within this of the line has committed to it
 LONE_SAFETY_IS_POST = True   # with one deep man he keeps his depth; the rolled-down safety fills (`LastLine._alley`)
 LAST_LINE_HOLD = 15.80       # ...and the depth the last man holds while he reads
 
@@ -5913,7 +5916,16 @@ class LastLine(Objective):
             # put the aim eighteen yards deep in the offense's backfield one moment and at the
             # sideline the next. The last man fills the lane the ball will come through.
             if mx < field.los:
-                p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if onRead else 0.0)), p[1])
+                # ⚠️ ...UNTIL THE BALL IS AT THE LINE IN FRONT OF HIM (owner, 2026-11-03, the SND/CLE film Q1 2:38: *"as the
+                # runner gets past the LOS theres a defender free in front of the runner who can make an attempt to tackle,
+                # but they run right by the runner without an attempt"*). Held at the fit depth while the back was still a
+                # yard behind the line, the safety came downhill at 8.5 yd/s to a spot 4.5 yd from him, and when the back
+                # stepped over the line and the hold let go he was already going the other way: the back went by him at
+                # 2.8 yd. With the ball at the line and the man within his fit depth of reach, the ball has committed: he
+                # meets it, no deeper than the line.
+                committed = (LAST_LINE_MEETS_THE_COMMIT and mx >= field.los - LAST_LINE_COMMIT_YARDS
+                             and _field.distance(a.pos, (mx, my)) <= LAST_LINE_FIT_DEPTH + FIT_TACKLE_RANGE)
+                p = (max(p[0], field.los + (LAST_LINE_FIT_DEPTH if onRead and not committed else 0.0)), p[1])
             # ⚠️ HE KEEPS THE BALL ON HIS OUTSIDE SHOULDER (owner, 2026-09-27, play 1225: the safety
             # *"drift[s] towards the sideline for far too long"*). Aimed at the meeting point itself, he
             # ran along the back's early line toward the boundary -- to y +3.8 when the back was at
@@ -21159,7 +21171,10 @@ class FieldState:
                 ux, uy = (dx / n, dy / n) if n > 1e-6 else (1.0, 0.0)
                 st = dice[d.slot] = {'b': [b.slot], 'ux': ux, 'uy': uy, 'cx': (b.x + d.x) / 2.0,
                                      'cy': (b.y + d.y) / 2.0, 'next': self.clock, 'from': self.clock,
-                                     'v': 0.0, 'shed': float(getattr(job, 'diceShed', RUN_DICE_SHED))}
+                                     'v': 0.0, 'shed': float(getattr(job, 'diceShed', RUN_DICE_SHED)),
+                                     # what he brings into the block: his speed, less the blocker's share of the two men
+                                     'drag': (_m.hypot(d.vxs, d.vys) * d.mass / max(1e-6, d.mass + b.mass)
+                                              if RUN_DICE_KEEPS_GOING else 0.0)}
                 d.diceBody = True
             elif b.slot not in st['b']:
                 st['b'].append(b.slot)          # a double team joins
@@ -21225,6 +21240,21 @@ class FieldState:
             ux, uy = st['ux'], st['uy']
             st['cx'] += ux * st['v'] * dt
             st['cy'] += uy * st['v'] * dt
+            if st.get('drag', 0.0) > 0.0:
+                # ⚠️ A BLOCKER AT HIS SIDE DOES NOT STOP HIM GOING WHERE HE IS GOING (owner, 2026-11-03, the SND/CLE film Q1
+                # 2:38: *"they have a free lane to the runner, and then a blocker to the side of the stops them immediately.
+                # the LB should at least still be able to move forward, if not slowed, towards the runner and make a play"*).
+                # The pair only moved along the line from blocker to defender, at blocking pace, so a linebacker running at
+                # the back at 7.6 yd/s and taken from the side by the tackle stood still for half a second and came off at
+                # 3 yd/s with the back gone. He keeps driving at the ball with the blocker hanging on -- at his speed less
+                # the blocker's share of the two men -- as far as the blocker is NOT between him and it (`_blockerInTheWay`):
+                # a man taken square in his path is stopped, one taken from the side is slowed.
+                tx, ty = car.x - d.x, car.y - d.y
+                tn = _m.hypot(tx, ty)
+                go = st['drag'] * (1.0 - _blockerInTheWay(st, d, car)) if tn > 1e-6 else 0.0
+                if go > 0.0:
+                    st['cx'] += tx / tn * go * dt
+                    st['cy'] += ty / tn * go * dt
             if RUN_DICE_FLOWS:
                 self._diceRunFlow(d, st, car, dt)
             h = DICE_GAP / 2.0
