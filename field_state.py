@@ -2241,7 +2241,14 @@ class RunRoute(Objective):
         if spec is None:
             return (los + _routes.DEFAULT_TIER_YARDS, self.stemY)
         if self.window is not None and spec.get('settle'):
-            if self.brokeOn is None and x - los >= self._routeDepth(spec, los) - 0.25:
+            # ⚠️ SITTING DOWN IN HIS WINDOW IS HIS BREAK (owner, 2026-11-02, the TAM/PIT film Q2 0:00: *"the QB held the ball
+            # for a very long time, somehow the rush never applied pressure"*). The break was only his depth, and the window
+            # (`_settleWindow`) can be shallower than it -- a tight end's stick sat down a yard past the line, four yards
+            # short of his break, so it never came: the passer, timing the ball to it (`initiative._onTimeRelease`), waited
+            # 27 seconds for a break that kept being four seconds away, and the line stood locked until the loop ran out.
+            wx, wy = self.window
+            if self.brokeOn is None and (x - los >= self._routeDepth(spec, los) - 0.25 or (
+                    SETTLE_ARRIVAL_BREAKS and y is not None and _m.hypot(x - wx, y - wy) <= SETTLE_ARRIVE_YARDS)):
                 self.brokeOn = now
             return self.window
         depth = self._routeDepth(spec, los)
@@ -6993,6 +7000,8 @@ SETTLE_IN_WINDOW = True          # a settle route sits down in the passer's wind
 SETTLE_WINDOW_DEPTHS = (-1.5, 0.0, 1.5, 3.0)        # spots he considers around his landmark, yards
 SETTLE_WINDOW_WIDTHS = (-4.0, -2.0, 0.0, 2.0, 4.0)
 SETTLE_MIN_DEPTH = 1.0           # never behind the line: a ball caught there is a loss
+SETTLE_ARRIVAL_BREAKS = _os.environ.get('FLOOS_SETTLE_ARRIVAL', '1') not in ('0', 'False')   # sat down in his window: broken
+SETTLE_ARRIVE_YARDS = 0.75       # ...this close to it
 SETTLE_FIRM_SLACK = 0.05         # seconds of loft that still reads as a firm throw
 SETTLE_SEP_CAP = 6.0             # beyond this, more room from a defender is not worth walking for
 QB_EYES_READ = True              # defenders read the passer's eyes (`readsTheEyes`)
