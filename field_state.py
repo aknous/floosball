@@ -18143,6 +18143,7 @@ SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from th
 SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
 SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
 SCREEN_WING = True                # the tight end lines up beside the receiver on a receiver screen
+SCREEN_CALL_AFTER_SPLIT = _os.environ.get('FLOOS_SCREEN_AFTER_SPLIT', '1') not in ('0', 'False')   # off his real split
 BACKFIELD_DEPTH = 1.0             # a man this far behind the line is in the backfield (`_givesWay`)
 SCREEN_WING_WIDTH = 2.0           # ...this far inside him
 SCREEN_WING_DEPTH = 1.0           # ...and this far off the ball
@@ -21249,6 +21250,15 @@ class FieldState:
             defense.align(self)
         if WR_SPLIT_BY_SIDELINE and offense is not None:
             splitToSideline(self)
+            # ⚠️ A RECEIVER SCREEN IS SET FROM WHERE HE REALLY LINES UP (owner, 2026-11-02: *"the receiver that the screen
+            # is going to lines up with a defender if front of then. at the snap that receiver drops back and the other
+            # receiver comes over to block the corner"*). The call (`screenCall`) is made in the formation's `align`, off
+            # his base split, and the sideline split then moves him (and the corner over him) up to 6 yd: the wing stayed
+            # at -16 whatever he did, three yards OUTSIDE him on a hash to his side, and the catch spot every blocker walls
+            # the corner off from was the old one. Made again here, the wing sets just inside him and the spot is his.
+            scr = getattr(offense, 'screen', None)
+            if SCREEN_CALL_AFTER_SPLIT and isinstance(scr, dict) and scr.get('kind') == 'wr':
+                offense.screen = screenCall(self, 'wr', offense.routes)
         if defense is not None:
             if defense.rebalance:
                 rebalanceCoverage(self, defense)
