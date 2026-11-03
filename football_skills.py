@@ -1867,14 +1867,50 @@ def _rng(pic):
     return r
 
 
-def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False):
+# ⚠️ HANDS ARE NOT A BODY, IN THE DICE LANES TOO (owner, 2026-11-02: *"it feels like ball carriers routinely choose paths
+# that run straight towards defenders. most punts this happens"*, then *"start with C"*). A lane ended wherever a man could
+# get an ARM to it, so a lane straight at him and one slipping past him at arm's length both ended at his reach and scored
+# alike -- and running into the coverage, which gains the most ground before that reach, won. Measured over 16 real-league
+# games: with the nearest free man 5-8 yd in front the lane went within 15 degrees of him 13% of the time, against 17% for a
+# lane picked blind; on designed runs the free tackler was square in the runner's path 60% of the time (NFL 22%,
+# `bdb2019_first_contact.py`). The engine holds a man with its body only once the body is on him (`BODY_ON_YARDS`); hands
+# alone are an arm, which a runner going by tears out of -- the rule the Carry skill's value already reads
+# (`value.HANDS_ODDS`, owner 2026-10-09). So here: his body on the lane is the tackle there; only his hands is a chance at
+# `HANDS_ODDS`, and the rest of the lane, past that man, counts for the miss. Slowing the runner instead (the set-up from
+# the handoff, the traffic pace) was measured first and left the square hits at ~60% while costing the run game.
+DICE_LANE_HANDS = os.environ.get('FLOOS_LANE_HANDS', '1') not in ('0', 'False')
+# ...raced every yard: whether his body or only his hands get to a lane is a half-yard question, and the five points
+# (`DICE_LANE_YARDS`) put a man 2.0 yd off the lane worth more than one 2.5 yd off. A man beaten for his hands rejoins
+# from where he grabbed, and his next contact is his body (`value`'s rule), not another arm.
+DICE_LANE_HANDS_YARDS = tuple(float(y) for y in range(1, 17))
+
+
+def _bodyLater(a, ux, uy, run, s, m, goalX):
+    """Does man `m` get his BODY onto the lane at a point past `s` that the runner has not yet gone by him at?"""
+    dx, dy, top, react, _reach = m
+    along = (dx - a.x) * ux + (dy - a.y) * uy
+    for s2 in DICE_LANE_HANDS_YARDS:
+        if s2 <= s:
+            continue
+        if s2 > along + FS.BODY_ON_YARDS or a.x + ux * s2 >= goalX:
+            return False
+        px, py = a.x + ux * s2, a.y + uy * s2
+        if react + max(0.0, math.hypot(px - dx, py - dy) - FS.BODY_ON_YARDS) / max(1.0, top) <= s2 / max(0.5, run):
+            return True
+    return False
+
+
+def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False, past=0.0):
     """Yards down lane `h` (degrees) before somebody he sees gets to it first (and, `who`, that man -- None if nobody
-    does)."""
+    does). `past`: how far down the lane to start (a man whose hands it got by, `DICE_LANE_HANDS`)."""
     r = math.radians(h)
     ux, uy = math.cos(r), math.sin(r)
     run = max(math.hypot(a.vxs, a.vys), 0.8 * a.topSpeed)
     last = 0.0
-    for s in DICE_LANE_YARDS:
+    for s in (DICE_LANE_HANDS_YARDS if DICE_LANE_HANDS else DICE_LANE_YARDS):
+        if s <= past:
+            last = ux * s
+            continue
         px, py = a.x + ux * s, a.y + uy * s
         if px >= goalX:
             # ⚠️ IN THE END ZONE BEFORE ANYBODY GETS TO HIM IS THE BEST LANE THERE IS (owner, 2026-10-15, seeds 20261087,
@@ -1891,8 +1927,20 @@ def _diceLane(a, h, live, obstacles, goalX, halfWidth, who=False):
         tr = s / max(0.5, run)
         for m in live:
             dx, dy, top, react, reach = m
-            if react + max(0.0, math.hypot(px - dx, py - dy) - reach) / max(1.0, top) <= tr:
+            dist = math.hypot(px - dx, py - dy)
+            if react + max(0.0, dist - reach) / max(1.0, top) <= tr:
                 y = max(0.0, last) + V.AFTER_CONTACT_YARDS
+                if DICE_LANE_HANDS and react + max(0.0, dist - FS.BODY_ON_YARDS) / max(1.0, top) > tr:
+                    if _bodyLater(a, ux, uy, run, s, m, goalX):
+                        continue                    # he gets his body in front of him further on: he waits for that
+                    # only his hands get there: an arm, which holds him a fifth of the time -- otherwise the lane goes on,
+                    # and that man comes again once he has regathered (`value.HANDS_MISS_*`: in front of him, or beside)
+                    ahead = (dx - a.x) * ux + (dy - a.y) * uy > s
+                    again = tr + (V.HANDS_MISS_FRONT_SECONDS if ahead else V.HANDS_MISS_BEHIND_SECONDS)
+                    gx, gy = px + (dx - px) * reach / max(reach, dist), py + (dy - py) * reach / max(reach, dist)
+                    rest = _diceLane(a, h, [o if o is not m else (gx, gy, top, again, FS.BODY_ON_YARDS) for o in live],
+                                     obstacles, goalX, halfWidth, past=s)     # and his next contact is his body
+                    y = V.HANDS_ODDS * y + (1.0 - V.HANDS_ODDS) * max(y, rest)
                 return (y, m) if who else y
         last = px - a.x
     # ⚠️ A LANE NOBODY REACHES IS WORTH ITS GROUND DOWNFIELD, NOT A FLAT 20 (owner, 2026-10-22, film: *"the runner is home
