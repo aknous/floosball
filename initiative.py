@@ -1886,7 +1886,15 @@ def _scrambleDecision(st, qb, passer, concept, rng):
                 + (_fs.SCRAMBLE_PATIENCE_MAX - _fs.SCRAMBLE_PATIENCE_MIN) * (1.0 - disc))
     if st.now - passer.scrambleAt >= patience:
         # out of patience: the best man if he beats giving up the down, otherwise out of bounds
-        if (best is not None and not _byWindow(concept) and bestScore >= 0.0):
+        # ⚠️ WHICHEVER WAY HE READS (owner, 2026-11-02, the PHI/STL film Q2 12:02: *"the QB rolls out and throws the ball
+        # away, but where they ended up there was no pressure ... it doesnt seem like they even tried"*). The window rule
+        # (`_byWindow`) only ever threw a man who cleared his pocket window, so out of patience it gave up the down
+        # whatever was open: traced, the nearest rusher 7.5 yd off and his receiver 29.8 open (seen 23.9, under the ~27 bar),
+        # thrown away. Out of patience the question is the one the value rule asks -- is the throw worth more than the
+        # throwaway -- so he asks it of the same man by value (`_throwValue`) however he reads.
+        worth = bestScore if not _byWindow(concept) else (
+            _throwValue(st, best, bestSeen) if (best is not None and SCRAMBLE_GIVES_UP_BY_VALUE) else -1.0)
+        if best is not None and worth >= 0.0:
             st.target, st.openness, st.forced = best, bestOpen, True
             st.pressuredNow = True
             return _resolveThrow(st, best, bestOpen, rng)
@@ -1894,6 +1902,7 @@ def _scrambleDecision(st, qb, passer, concept, rng):
     return None
 
 
+SCRAMBLE_GIVES_UP_BY_VALUE = _os.environ.get('FLOOS_SCRAMBLE_BY_VALUE', '1') not in ('0', 'False')   # (`_scrambleDecision`)
 RUN_DOWN_FORCES = _os.environ.get('FLOOS_RUN_DOWN_FORCES', '0') not in ('0', 'False')
 RUN_DOWN_WINDOW_SHARE = float(_os.environ.get('FLOOS_RUN_DOWN_SHARE', '0.5'))   # ...of his own window, under the window rule
 
