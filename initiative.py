@@ -616,6 +616,9 @@ class PlayState:
             # the man who takes the end's man lines up on him, as a man defender does (`DE_MAN_HANDOFF_DEPTH`)
             _hm.x, _hm.y = self.field.los + DE_MAN_HANDOFF_DEPTH, _te.y
             _resetDepth(_hm, self.field)
+        _qp = getattr(self.field.get('qb'), 'playCall', None)
+        if _fs.SCREEN_PRESS_OFFSET and _qp is not None:
+            self.field._screenOffThePress(_qp)                    # once the corners are where they will be at the snap
 
 
     def _alignShell(self, name, deepLanes):

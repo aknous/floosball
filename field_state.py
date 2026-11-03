@@ -18152,6 +18152,16 @@ SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from th
 SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
 SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
 SCREEN_WING = True                # the tight end lines up beside the receiver on a receiver screen
+# ⚠️ A SCREEN INTO A PRESSED CORNER IS CAUGHT OFF HIS LINE (owner, 2026-11-02: *"what happened to the idea of just not putting
+# the receiver who is going to get the screen right behind the block so when they start running upfield they dont run right
+# into them?"*, then *"yes try both"*). With the corner a yard off the ball the tight end blocks him at the line and the catch
+# is made 1-2 yd behind the pair: pressed screens 4.9 YAC against 6.8 off. OFF, the owner's call (probe `scrprobe.py`, 600
+# each): 2.5 yd OUTSIDE pressed 4.90 -> 6.92 (Bubble 5.04 -> 6.58), out of bounds 10 -> 13%; 2.5 INSIDE no gain (5.02 /
+# 4.65); 1.5 outside no gain (5.06). Its cost: he walks to his spot (about 2 yd/s), so the throw that waits on him
+# (`initiative.SCREEN_THROWN_ON_THE_SET`) leaves 2.24 s from the snap against 1.49 (NFL 1.40). Checked at the snap, once the
+# shell has set the corners (`initiative`, after `_alignShell`): the call's own corners are not yet where they will be.
+SCREEN_PRESS_OFFSET = float(_os.environ.get('FLOOS_SCREEN_PRESS_OFFSET', '0'))   # yd off a pressed corner's line, + outside
+SCREEN_PRESS_DEPTH = 2.5          # ...a corner this close to the line is pressed
 SCREEN_CALL_AFTER_SPLIT = _os.environ.get('FLOOS_SCREEN_AFTER_SPLIT', '1') not in ('0', 'False')   # off his real split
 BACKFIELD_DEPTH = 1.0             # a man this far behind the line is in the backfield (`_givesWay`)
 SCREEN_WING_WIDTH = 2.0           # ...this far inside him
@@ -21311,6 +21321,30 @@ class FieldState:
                     cover = ReadStance(depth=d.x - self.los)
                 d.objective = ReadRun(cover=cover, run=d.objective, ballY=ballY)
         return self
+
+    def _screenOffThePress(self, offense):
+        """A receiver screen into a pressed corner is caught off the corner's line (`SCREEN_PRESS_OFFSET`, + outside)."""
+        scr = getattr(offense, 'screen', None)
+        if not isinstance(scr, dict) or scr.get('kind') != 'wr':
+            return
+        t = self.get(scr['target'])
+        over = min(self.side(DEFENSE), key=lambda d: _m.hypot(d.x - t.x, d.y - t.y), default=None) if t is not None else None
+        if over is None or over.x - self.los > SCREEN_PRESS_DEPTH or abs(over.y - t.y) > 1.5:
+            return
+        off = float(scr.get('side', 1.0)) * SCREEN_PRESS_OFFSET
+        sp = scr.get('spot')
+        if sp is not None:
+            scr['spot'] = (sp[0], sp[1] + off)
+        job = liveObjective(t)
+        if isinstance(job, RunRoute):
+            job.stemY = (job.stemY if job.stemY is not None else t.y) + off
+        for sl in scr.get('blockers', ()):
+            b = self.get(sl)
+            j = getattr(b, 'objective', None) if b is not None else None
+            for o in (j, getattr(j, 'block', None)):
+                if isinstance(o, ScreenBlock) and o.spot is not None:
+                    o.spot = (o.spot[0], o.spot[1] + off)
+                    o.gapY = o.spot[1]
 
     def _wrapReads(self, offense, defense):
         """Every defender gets a pass job, a run job and the posture of his call (`ReadPlay`).
