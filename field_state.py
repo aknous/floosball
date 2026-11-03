@@ -246,12 +246,14 @@ LAUNCH_ENABLED = True
 # 10 yd past the line, NFL 4%). The NFL's build-up is the same launch curve at about a third of the push: from 4.2 yd/s,
 # 5.3 / 6.2 / 7.5 at 0.5 / 1 / 2 s against 5.3 / 6.1 / 6.9. It is the carrier's whole launch -- a handoff, a catch, a
 # return -- and only the launch: he is never braked, and at speed he keeps what he has (the NFL's runners with a man in
-# front hold their speed, they do not slow for him). The forecast reads a carrier the same way (`moverOf`). ⚠️ OFF (1.0),
-# MEASURED: real league 4 x 30 with the corners (`CONTAIN_KEEPS_IT_IN_FRONT`) on, 0.6 against 1.0: ypc 4.22 -> 4.11, 20+ runs
-# 2.0 -> 1.8%, 20+ runs that score 35 -> 38%, YAC 4.92 -> 4.54, Y/A 7.52 -> 7.09, passing TDs 3.23 -> 2.59 a game, points
-# 49.4 -> 41.8. The corners carry the breakaway gain; this mostly shortens catch-and-runs. At 0.3 the speeds match the NFL
-# and the 15+ yd runs all but go (36 of 3,000 static carries against 134).
-CARRIER_LAUNCH_SHARE = float(_os.environ.get('FLOOS_CARRIER_LAUNCH', '1.0'))
+# front hold their speed, they do not slow for him). The forecast reads a carrier the same way (`moverOf`). ⚠️ 0.75 (owner,
+# 2026-11-03: *"can we reduce the amount that accelaration is slowed? somewhere between"*, then *"yes switch it on at 75%"*).
+# Real league 4 x 30 with the corners (`CONTAIN_KEEPS_IT_IN_FRONT`) on, by share (1.0 / 0.85 / 0.75 / 0.6): points 49.4 /
+# 49.2 / 47.3 / 41.8, passing TDs a game 3.23 / 3.24 / 3.10 / 2.59, ypc 4.22 / 4.47 / 4.05 / 4.11, 20+ runs 2.0 / 2.3 / 1.95
+# / 1.8%, 20+ runs that score 35 / 37 / 29 / 38% (NFL ~18), run TDs from 20+ out a game 0.36 / 0.43 / 0.28 / 0.35 (NFL
+# 0.17-0.23), YAC 4.92 / 4.96 / 4.74 / 4.54 (NFL 4.7). One 120-game sample each, and 0.85's ypc rising shows the noise.
+# At 0.3 the speeds match the NFL and the 15+ yd runs all but go (36 of 3,000 static carries against 134).
+CARRIER_LAUNCH_SHARE = float(_os.environ.get('FLOOS_CARRIER_LAUNCH', '0.75'))
 LAUNCH_FLOOR_YPSS = 12.2         # launch from a standstill at burst 60
 LAUNCH_CEIL_YPSS = 16.15         # ...and at 100
 
