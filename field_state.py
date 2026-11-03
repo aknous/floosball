@@ -3149,7 +3149,10 @@ PASS_BLOCK_TUG_OF_WAR = True
 # edge or power through the man -- off how he matches up (`DICE_MOVES`). At the throw, a scramble or a roll the pairs
 # go back to the physics as they stand.
 LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '1') not in ('0', 'False')
-DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.09'))      # chance a rep beats the block, drive = hold
+# ⚠️ 0.09 -> 0.35 WITH THE SLIP AT HIS OWN PACE (`DICE_SLIP_AT_HIS_PACE`, 2026-11-03): a third of the sacks were the slip's
+# 18 yd/s. Real league 4 x 30, smooth slip ending on a new block, by rate 0.14 / 0.20 / 0.35: sacks 3.85 / 4.37 / 5.70%
+# (6.0 before, NFL 7.0), pressured 33.5 / 35.0 / 38.3% (39.2). A shorter `DICE_RAMP` (1.0, rate 0.20) gave 4.71%.
+DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.35'))      # chance a rep beats the block, drive = hold
 DICE_BEAT_EXP = float(_os.environ.get('FLOOS_DICE_BEAT_EXP', '3.0'))   # ...and how steeply it follows drive over hold
 DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a second the pocket gives, drive = hold
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
@@ -3195,6 +3198,10 @@ HOLD_CLOSES_AT = (float(_os.environ.get('FLOOS_HOLD_CLOSES_AT', '0.12')) or None
 DICE_SLIP = _os.environ.get('FLOOS_DICE_SLIP', '1') not in ('0', 'False')   # a won rep slips past (`_slipMove`)
 DICE_SLIP_YPS = float(_os.environ.get('FLOOS_DICE_SLIP_YPS', '18.0'))     # yd/s he gets past his man at
 DICE_SLIP_MAX = 0.4               # seconds at most
+DICE_SLIP_AT_HIS_PACE = _os.environ.get('FLOOS_DICE_SLIP_PACE', '1') not in ('0', 'False')   # (`_slipMove`)
+DICE_SLIP_AT_HIS_TOP = _os.environ.get('FLOOS_DICE_SLIP_TOP', '1') not in ('0', 'False')   # ...or at no more than his top
+DICE_SLIP_MIN_YPS = 2.0           # ...from no slower than this
+DICE_SLIP_ENDS_ON_A_BLOCK = _os.environ.get('FLOOS_DICE_SLIP_ENDS', '1') not in ('0', 'False')   # a new block ends it
 DICE_BODY_HOLDS = _os.environ.get('FLOOS_DICE_BODY_HOLDS', '1') not in ('0', 'False')   # (`_resolveBodies`)
 DICE_TURN_DPS = 540.0             # degrees a second a dice-placed man's facing turns at most (`_dicePlace`)
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
@@ -8591,6 +8598,7 @@ LEAP_FLOOR = 0.6                 # yards of vertical at burst 60 (about 22 inche
 LEAP_CEIL = 1.1                  # ...and at 100 (about 40)
 LEAP_TIMING_FLOOR = 0.6          # the share of his leap a man who cannot read the ball's flight gets at the top
 JUMP_KEEPS_SPEED = 0.4           # the share of his speed he lands with: the gather and the landing take the rest
+JUMP_LANDS_LATER = _os.environ.get('FLOOS_JUMP_LANDS_LATER', '1') not in ('0', 'False')   # ...on landing (`_jumpLandings`)
 
 
 def leapOf(a) -> float:
@@ -9164,7 +9172,15 @@ def _landDives(field):
     for slot in getattr(field, '_arrivalJumps', (None, None)):
         a = field.get(slot) if slot else None
         if a is not None and slot not in dove:
-            a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
+            if JUMP_LANDS_LATER:
+                # ⚠️ ...WHEN HE COMES DOWN, NOT AT THE TOP (owner, 2026-11-03, the COL/SLC film Q3 3:43: *"the film shows the
+                # receiver soaring in air to meet the ball, but then when the catch is made, they stop moving forward
+                # through the air and drop straight down to keep running"*). His stride went the instant his hands met the
+                # ball -- 8 yd/s to 3 -- so the second half of the leap was drawn straight down. He keeps going through the
+                # air and gives it up on his feet, the fall from his leap's height later (`_jumpLandings`).
+                a.jumpLandsAt = field.clock + _m.sqrt(2.0 * max(0.05, leapOf(a)) / GRAVITY_YPSS)
+            else:
+                a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
             field.moveLog = getattr(field, 'moveLog', []) + [(slot, None, 'goes up')]
     field._arrivalDives = (None, None)
     field._arrivalJumps = (None, None)
@@ -21112,7 +21128,8 @@ class FieldState:
                     # two yards in a frame). Still out of the physics, he goes to the spot past his man's shoulder at
                     # `DICE_SLIP_YPS` (`_slipMove`), and is the physics' once there -- or `DICE_SLIP_MAX` on.
                     r.diceBody = True
-                    self.__dict__.setdefault('_slips', {})[rs] = {'to': (tx, ty), 'from': self.clock, 'u': (ux, uy)}
+                    self.__dict__.setdefault('_slips', {})[rs] = {'to': (tx, ty), 'from': self.clock, 'u': (ux, uy),
+                                                                  'v0': r.currentSpeed}
                     r.heldTarget = None
                     return
                 r.x, r.y = tx, ty
@@ -21120,6 +21137,16 @@ class FieldState:
             r.vy = r.vys = -uy * 3.0
             r.currentSpeed = 3.0
             r.heldTarget = None
+
+    def _jumpLandings(self):
+        """A man who went up for the ball gives up his stride as his feet come down (`JUMP_LANDS_LATER`)."""
+        for a in self.actors.values():
+            t = getattr(a, 'jumpLandsAt', None)
+            if t is not None and self.clock + 1e-9 >= t:
+                a.jumpLandsAt = None
+                a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
+                if getattr(a, 'caughtAt', None) is not None:
+                    a.caughtAt = min(a.caughtAt, a.currentSpeed)    # landed slow, he runs his lane from here (`securesOnHisLine`)
 
     def _slipMove(self, dt: float):
         """Carry each rusher who won his rep to his spot past his man (`DICE_SLIP`), and free him there."""
@@ -21131,17 +21158,34 @@ class FieldState:
             tx, ty = sl['to']
             ux, uy = sl['u']
             d = _m.hypot(tx - r.x, ty - r.y)
-            if d <= 0.1 or self.clock - sl['from'] >= DICE_SLIP_MAX or r.downFor > 0.0:
+            # ⚠️ HE SLIPS PAST AT HIS OWN PACE, NOT A SLINGSHOT'S (owner, 2026-11-03, the COL/SLC film Q2 2:23: *"odd rubber
+            # banding type movement from a rusher, kind of slingshots past the offensive line block into the RB block,
+            # wobbles a bit, and slingshots past the RB"*). The slip ran at `DICE_SLIP_YPS` (18 yd/s, twice his top), so a
+            # rush that won its rep went 1.1-1.4 yd in a frame; and picked up by the back mid-slip he stayed in it for the
+            # whole `DICE_SLIP_MAX` while the block held him, his velocity climbing to 16 yd/s, and was flung off again
+            # when it ran out. He comes off from the speed he won at, gathering at his launch, never past his top; and a
+            # man who takes hold of him ends the slip there (the block is what moves him then).
+            if DICE_SLIP_AT_HIS_PACE:
+                pace = min(r.topSpeed, max(DICE_SLIP_MIN_YPS, sl.get('v0', 0.0))
+                           + launchOf(r.agility, r.power) * (self.clock - sl['from']))
+            elif DICE_SLIP_AT_HIS_TOP:
+                pace = min(DICE_SLIP_YPS, r.topSpeed)
+            else:
+                pace = DICE_SLIP_YPS
+            held = DICE_SLIP_AT_HIS_PACE and DICE_SLIP_ENDS_ON_A_BLOCK and r.engagedWith is not None
+            if d <= 0.1 or self.clock - sl['from'] >= DICE_SLIP_MAX or r.downFor > 0.0 or held:
                 self._slips.pop(rs, None)
                 r.diceBody = False
                 r.heldTarget = None
                 # by him, he is going at the passer at his slip's pace (as the jump's release set him off at him)
-                sp = max(3.0, min(DICE_SLIP_YPS, r.topSpeed))
+                sp = max(3.0, min(pace, r.topSpeed))
+                if held:
+                    sp = min(sp, max(0.0, r.currentSpeed))
                 r.vx = r.vxs = -ux * sp
                 r.vy = r.vys = -uy * sp
                 r.currentSpeed = sp
                 continue
-            step = min(d, DICE_SLIP_YPS * dt)
+            step = min(d, pace * dt)
             self._dicePlace(r, r.x + (tx - r.x) / d * step, r.y + (ty - r.y) / d * step, -ux, -uy, dt)
 
     # ── the run block as dice (`RUN_DICE`) ──────────────────────────────────
@@ -21751,6 +21795,8 @@ class FieldState:
         dt = STEP_SECONDS if dt is None else float(dt)
         if POWERS_ON_FIELD:
             glitchClock(self)
+        if JUMP_LANDS_LATER:
+            self._jumpLandings()
         self._resolveJams()
         self._reformEngagements()
         if LINE_DICE or KICK_DICE:
