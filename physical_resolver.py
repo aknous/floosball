@@ -325,12 +325,11 @@ class PhysicalResolver(_seam.PlayResolver):
             off, dfn = RN.carry(self.rng)
         finally:
             RN.runSituation = keep
-        if kind == 'kneel':
-            r = I.resolveKneel(off, dfn, rng=self.rng)
-            play.yardage = int(round(r['yards']))
-        else:
-            r = I.resolveSpike(off, dfn, rng=self.rng)
-            play.yardage = 0
+        # ⚠️ THROUGH THE WORKER LIKE EVERY OTHER SNAP (owner, 2026-11-02: *"the film doesnt seem to show kneeling plays, I
+        # also havent seen any spikes either"*). Called directly, a kneel or a spike never passed `physics_worker.onField`,
+        # which is where the film tapes a snap (`tools/viewer/film/capture.py`), so no game film ever had one.
+        r = PW.onField('initiative', 'resolveKneel' if kind == 'kneel' else 'resolveSpike', self.rng, off, dfn)
+        play.yardage = int(round(r['yards'])) if kind == 'kneel' else 0
         play._physical = {'kind': kind, 'outcome': kind, 'seconds': r.get('seconds'), 'clockOut': False,
                           'sideline': False}
         return r
