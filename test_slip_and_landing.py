@@ -16,6 +16,15 @@ import field_state as FS
 
 
 class TheSlip(unittest.TestCase):
+    """(Switched off by the owner, 2026-11-03; tested with it switched on.)"""
+
+    def setUp(self):
+        self._keep = (FS.DICE_SLIP_AT_HIS_PACE, FS.DICE_SLIP_ENDS_ON_A_BLOCK)
+        FS.DICE_SLIP_AT_HIS_PACE = FS.DICE_SLIP_ENDS_ON_A_BLOCK = True
+
+    def tearDown(self):
+        FS.DICE_SLIP_AT_HIS_PACE, FS.DICE_SLIP_ENDS_ON_A_BLOCK = self._keep
+
     def _slip(self):
         f = FS.FieldState(30.0).align()
         r = f.get('dl2')

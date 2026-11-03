@@ -3152,7 +3152,9 @@ LINE_DICE = _os.environ.get('FLOOS_LINE_DICE', '1') not in ('0', 'False')
 # ⚠️ 0.09 -> 0.35 WITH THE SLIP AT HIS OWN PACE (`DICE_SLIP_AT_HIS_PACE`, 2026-11-03): a third of the sacks were the slip's
 # 18 yd/s. Real league 4 x 30, smooth slip ending on a new block, by rate 0.14 / 0.20 / 0.35: sacks 3.85 / 4.37 / 5.70%
 # (6.0 before, NFL 7.0), pressured 33.5 / 35.0 / 38.3% (39.2). A shorter `DICE_RAMP` (1.0, rate 0.20) gave 4.71%.
-DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.35'))      # chance a rep beats the block, drive = hold
+# ⚠️ BACK TO 0.09 WITH THE 18 YD/S SLIP (owner, 2026-11-03: *"lets go back to the before build where the slingshot happened.
+# it doesnt seem to happen often at least"*). The refit above is for the slip at his pace; both are kept, switched off.
+DICE_BEAT = float(_os.environ.get('FLOOS_DICE_BEAT', '0.09'))      # chance a rep beats the block, drive = hold
 DICE_BEAT_EXP = float(_os.environ.get('FLOOS_DICE_BEAT_EXP', '3.0'))   # ...and how steeply it follows drive over hold
 DICE_PUSH_YPS = float(_os.environ.get('FLOOS_DICE_PUSH', '0.8'))   # yards a second the pocket gives, drive = hold
 DICE_GAP = 2.0 * 0.35 + 0.3       # the blocker's chest on the rusher's (two body radii and the hands)
@@ -3198,10 +3200,10 @@ HOLD_CLOSES_AT = (float(_os.environ.get('FLOOS_HOLD_CLOSES_AT', '0.12')) or None
 DICE_SLIP = _os.environ.get('FLOOS_DICE_SLIP', '1') not in ('0', 'False')   # a won rep slips past (`_slipMove`)
 DICE_SLIP_YPS = float(_os.environ.get('FLOOS_DICE_SLIP_YPS', '18.0'))     # yd/s he gets past his man at
 DICE_SLIP_MAX = 0.4               # seconds at most
-DICE_SLIP_AT_HIS_PACE = _os.environ.get('FLOOS_DICE_SLIP_PACE', '1') not in ('0', 'False')   # (`_slipMove`)
-DICE_SLIP_AT_HIS_TOP = _os.environ.get('FLOOS_DICE_SLIP_TOP', '1') not in ('0', 'False')   # ...or at no more than his top
+DICE_SLIP_AT_HIS_PACE = _os.environ.get('FLOOS_DICE_SLIP_PACE', '0') not in ('0', 'False')   # (`_slipMove`)  OFF, owner
+DICE_SLIP_AT_HIS_TOP = _os.environ.get('FLOOS_DICE_SLIP_TOP', '0') not in ('0', 'False')   # ...or at no more than his top
 DICE_SLIP_MIN_YPS = 2.0           # ...from no slower than this
-DICE_SLIP_ENDS_ON_A_BLOCK = _os.environ.get('FLOOS_DICE_SLIP_ENDS', '1') not in ('0', 'False')   # a new block ends it
+DICE_SLIP_ENDS_ON_A_BLOCK = _os.environ.get('FLOOS_DICE_SLIP_ENDS', '0') not in ('0', 'False')   # a new block ends it
 DICE_BODY_HOLDS = _os.environ.get('FLOOS_DICE_BODY_HOLDS', '1') not in ('0', 'False')   # (`_resolveBodies`)
 DICE_TURN_DPS = 540.0             # degrees a second a dice-placed man's facing turns at most (`_dicePlace`)
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
