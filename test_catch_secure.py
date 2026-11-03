@@ -48,5 +48,25 @@ class StandingOnHisSpot(unittest.TestCase):
         self.assertEqual((a.vxs, a.vys), (0.0, 0.0))
 
 
+
+class CaughtSlowHeRunsHisLane(unittest.TestCase):
+    """(owner, 2026-11-03, the ANC/STL film Q1 6:59 and Q2 11:59: the screen man stood, or drifted along the line.)"""
+
+    def test_caughtStillHeRunsHisLane(self):
+        f, a = _receiver(0.0, 0.0)
+        FS.secureTheCatch(f, a)
+        self.assertFalse(FS.securesOnHisLine(a))
+
+    def test_caughtSlowGoingAcrossHeRunsHisLane(self):
+        f, a = _receiver(0.3, 3.0)
+        FS.secureTheCatch(f, a)
+        self.assertFalse(FS.securesOnHisLine(a))
+
+    def test_caughtAtSpeedHeKeepsHisLine(self):
+        f, a = _receiver(1.0, 6.0)
+        FS.secureTheCatch(f, a)
+        self.assertTrue(FS.securesOnHisLine(a))
+
+
 if __name__ == '__main__':
     unittest.main()

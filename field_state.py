@@ -19369,6 +19369,24 @@ PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he t
 CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
 CATCH_SECURE_NO_MOVES = _os.environ.get('FLOOS_CATCH_SECURE_NO_MOVES', '1') not in ('0', 'False')   # no move while he secures it
 CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
+# ⚠️ ...BUT HE GATHERS ON THE MOVE, INTO HIS FIRST LANE (owner, 2026-11-03, the ANC/STL film Q1 6:59: *"the receiver catches
+# the screen and just stands there. this issue seems to keep happening"*). Caught still -- a screen set on his spot, a hitch
+# -- he stood on the catch for all of `CATCH_SECURE_RUN` (0.4 s) while the linebacker closed from 5.5 to 2.8 yd, then started
+# from nothing and was wrapped half a second later. Securing caps his legs (`secureSpeed`, at least `CATCH_SECURE_GATHER`); it
+# does not freeze them. He takes the lane his carry would take (so a hitch caught still need not turn straight upfield --
+# the reason starting him up the field was left out: hitches 92% downfield a second on, NFL 68%), no faster than the gather.
+CATCH_STILL_RUNS_HIS_LANE = _os.environ.get('FLOOS_CATCH_STILL_LANE', '1') not in ('0', 'False')
+# ⚠️ ...AND SO DOES A MAN CAUGHT MOVING (owner, 2026-11-03, Q2 11:59: *"the receiver makes the catch and doesnt stand still
+# but just slowly moves parallel to the LOS. they need to be immediately starting to run down field"*). Caught going across
+# at 3 yd/s, a screen man held that line (`secureDir`, `CATCH_SECURE_ACROSS`) for the securing and ran straight into the
+# backer coming from the inside. He takes his lane from the catch, at no more than `secureSpeed`; the lane's own plant cost
+# (`football_skills.CATCH_KEEPS_MOMENTUM`) is what keeps a man caught at speed from turning on a dime. ⚠️ ONLY A MAN CAUGHT
+# SLOWER THAN THE GATHER (`CATCH_SECURE_GATHER`, 4 yd/s): one caught at speed has momentum to carry and keeps his line, as
+# the NFL's outs and crossers do. For every catch: real league 4 x 30, YAC 4.71 -> 5.66 (NFL 4.7), Y/A 7.37 -> 7.63,
+# passing TDs 2.98 -> 3.47 a game, points 45.0 -> 48.5, WR screens 5.66 -> 7.49 (NFL 7.5); the extra came from outs,
+# crossers and hitches (gained in the first second 1.0 / 1.1 / 1.5 -> 2.0 / 2.3 / 3.1 yd). Slow catches only (as shipped):
+# YAC 4.71 -> 5.03, Y/A 7.37 -> 7.55, passing TDs 2.98 -> 3.12, points 45.0 -> 46.7, WR screens 5.66 -> 7.76.
+CATCH_SECURE_RUNS_HIS_LANE = _os.environ.get('FLOOS_CATCH_SECURE_LANE', '1') not in ('0', 'False')
 # ⚠️ CAUGHT DRIFTING BACK, HE CARRIES ON ACROSS -- HE DOES NOT STOP DEAD (owner, 2026-11-02, the BOS/DET film Q2 11:00: *"the
 # receiver caught the ball, spun around, starting going backwards first before going downfield"*). Any backward share of
 # his velocity sent him to gather on the catch spot, so a square out caught at 3.8 yd/s, half of it back toward his own
@@ -19408,7 +19426,18 @@ def secureTheCatch(field, a):
     if a.secureDir is None and CATCH_SECURE_ACROSS and abs(a.vys) >= CATCH_SECURE_STILL:
         a.secureDir = (0.0, 1.0 if a.vys > 0.0 else -1.0)
     a.secureAt = (a.x, a.y)
+    a.caughtAt = s                       # his speed at the catch (`CATCH_SECURE_RUNS_HIS_LANE`)
     a.secureSpeed = max(CATCH_SECURE_GATHER, s * CATCH_SECURE_PACE)     # and no faster than he caught it, or a gather
+
+
+def securesOnHisLine(a) -> bool:
+    """Does he hold his line while he secures the catch -- a man caught at speed -- rather than run his lane from it (a man
+    caught slower than the gather: `CATCH_STILL_RUNS_HIS_LANE`, `CATCH_SECURE_RUNS_HIS_LANE`)."""
+    if not CATCH_STILL_RUNS_HIS_LANE:
+        return True
+    if getattr(a, 'secureDir', 1) is None:
+        return False
+    return not (CATCH_SECURE_RUNS_HIS_LANE and getattr(a, 'caughtAt', 99.0) < CATCH_SECURE_GATHER)
 
 
 def _secureSpot(a, field):
@@ -19424,7 +19453,8 @@ def secureFacing(field, a):
     the spot (`_secureSpot`, no line of his own), nothing asked him to face anywhere, so he stood square to the passer for
     the whole securing and only began his turn once it was over -- another quarter second before he was going anywhere.
     His feet do not drive while he secures it; his hips can come round."""
-    if not CATCH_SECURE_TURNS or getattr(a, 'secureDir', 1) is not None or not field._securing(a):
+    if (not CATCH_SECURE_TURNS or CATCH_STILL_RUNS_HIS_LANE or getattr(a, 'secureDir', 1) is not None
+            or not field._securing(a)):
         return None
     return (1.0, 0.0)
 
@@ -23809,7 +23839,7 @@ class FieldState:
         # rule reads "anyone holding the ball runs at the goal line", which is right for a
         # ball carrier and catastrophic for a quarterback in a dropback — `align()` hands
         # him the ball, so he matched it on every snap and sprinted 20 yards downfield.
-        if self._securing(a):
+        if self._securing(a) and securesOnHisLine(a):
             return _secureSpot(a, self)       # securing the catch: on his line, no cut yet (`CATCH_SECURE_RUN`)
         fake = getattr(a, 'fakeTo', None)
         if (fake is not None and self.clock < a.fakeUntil
