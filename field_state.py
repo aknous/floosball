@@ -3212,9 +3212,24 @@ RUN_DICE = _os.environ.get('FLOOS_RUN_DICE', '1') not in ('0', 'False')
 # it back, the same for every back, so the spread between them stays: 0.20 -> 3.99 ypc, 0.16 -> 4.22 (NFL 4.28), stuffed
 # 17.2% (18.2), median 2.9 (3). Today's league is fitted at 0.20, so 0.16 holds only for a league drawn from bases.
 _BASE_LEAGUE = any(_os.environ.get(k, '0') not in ('0', 'False') for k in ('FLOOS_BASE_ATTRIBUTES', 'FLOOS_REGEN_BASES'))
-RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.16' if _BASE_LEAGUE else '0.20'))      # chance a rep gets him off, drive = hold
-RUN_DICE_REACH = float(_os.environ.get('FLOOS_RUN_REACH', '4.0'))     # ...added with the carrier at his elbow
+# ⚠️ REFIT FOR `RUN_DICE_REACH_AROUND` (2026-11-03): with the reach term only around the blocker the real league ran 4.80 ypc
+# (stuffed 11.8%, 20+ 2.5%, points 53.5) against 4.13 (14.0, 1.6, 46.7). The reach alone cannot give it back -- what the
+# rule took away is the man coming off THROUGH his blocker as the back runs at him -- so the base rate does: real league
+# 4 x 30 at 0.32 / reach 9: ypc 4.29 (NFL 4.3), stuffed 15.6% (18), 20+ 2.0% (2.5), Y/A 7.19, YAC 4.99, points 49.0. At
+# 0.26: 4.45 / 13.9 / 2.0, points 50.5. Reach 9 against 4 at shed 0.20: 4.70 against 4.80. ⚠️ The base-attribute league's
+# 0.16 was fitted without the rule and has not been refit.
+RUN_DICE_SHED = float(_os.environ.get('FLOOS_RUN_SHED', '0.16' if _BASE_LEAGUE else '0.32'))      # chance a rep gets him off, drive = hold
+RUN_DICE_REACH = float(_os.environ.get('FLOOS_RUN_REACH', '9.0'))     # ...added with the carrier at his elbow
 RUN_DICE_EXP = 2.0                # how steeply both follow drive over hold
+# ⚠️ THE BALL COMING TO HIM FREES HIM ONLY AROUND HIS BLOCKER (owner, 2026-11-02, receiver screens: *"when the receiver
+# catches the ball they start going straight downfield and run directly into the receiver blocking the corner, and most of
+# the time the corner comes off the block to make the tackle"*; then *"previously you changed blocking so defenders couldnt
+# come of their blocks as easily and it affected everything, but it was more realistic. can we try getting that under
+# control?"*). `RUN_DICE_REACH` made a rep near-certain to win with the carrier inside `RUN_DICE_REACH_YARDS` wherever he
+# was, so a man walled off from the ball came off through his blocker's body. A carrier straight behind the blocker (from
+# the defender) adds nothing; one level with the pair or on the defender's side adds it all (`_blockerInTheWay`).
+RUN_DICE_REACH_AROUND = _os.environ.get('FLOOS_RUN_REACH_AROUND', '1') not in ('0', 'False')
+
 RUN_DICE_RAMP = float(_os.environ.get('FLOOS_RUN_RAMP', '0.6'))       # seconds into a block before a rep can win outright
 RUN_DICE_DRIVE_YPS = float(_os.environ.get('FLOOS_RUN_DRIVE', '2.0'))  # yards a second the pair moves per unit of margin
 RUN_DICE_EDGE = float(_os.environ.get('FLOOS_RUN_EDGE', '0.2'))       # the blocker's edge at hold = drive (he knows the snap)
@@ -11827,6 +11842,16 @@ def blockingScale(slot: str) -> float:
         if slot.startswith(key):
             return val
     return 1.0
+
+
+def _blockerInTheWay(st, d, car) -> float:
+    """How squarely his blocker stands between a run-dice defender and the carrier: 1 with the carrier straight behind the
+    blocker, 0 with him level with the pair or on the defender's side (`RUN_DICE_REACH_AROUND`)."""
+    vx, vy = car.x - d.x, car.y - d.y
+    n = _m.hypot(vx, vy)
+    if n < 1e-6:
+        return 0.0
+    return max(0.0, -(st['ux'] * vx + st['uy'] * vy) / n)
 
 
 def blockHold(a) -> float:
@@ -21145,6 +21170,8 @@ class FieldState:
                 # ⚠️ HE COMES OFF AS THE BALL COMES TO HIM: each rep's chance grows as the carrier closes on him
                 # (`RUN_DICE_REACH` at his elbow, nothing past `RUN_DICE_REACH_YARDS`), and then off toward it
                 near = max(0.0, 1.0 - _m.hypot(car.x - d.x, car.y - d.y) / RUN_DICE_REACH_YARDS)
+                if RUN_DICE_REACH_AROUND and near > 0.0:
+                    near *= 1.0 - _blockerInTheWay(st, d, car)
                 if self._diceRoll() < min(0.9, drive ** RUN_DICE_EXP * (st.get('shed', RUN_DICE_SHED) * ramp
                                                                         + RUN_DICE_REACH * near)):
                     named = d.slot in DEFENSE_SLOTS
