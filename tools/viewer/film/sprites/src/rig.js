@@ -381,6 +381,16 @@
     { L: -4, C: 7, tuck: true, farLeg: { k: [20, 25], a: [22, 28], f: 'flat' }, nearLeg: { k: [22, 28], a: [27, 28], f: 'toeup' },
       farArm: { e: [-2, 4], h: [-4, 8] }, nearArm: { e: [1, 3], h: [3, 4] } },
   ];
+  // ── taking a knee (owner, 2026-11-02: *"the kneel should be its own sprite. right now the QB just falls over"*): the
+  // quarterback in the victory formation, the ball tucked to his chest in both arms. Frame 0 sinks, the back knee
+  // bending toward the turf; frame 1 is down on the back knee, the front shin upright, the ball kept. Joints absolute
+  // (the hip sits at 21 + C), as `kneel` and `hold` are.
+  const TAKE_KNEE = [
+    { L: 1, C: 3, tuck: true, farLeg: { k: [14, 27], a: [10, 28], f: 'heelup' }, nearLeg: { k: [20, 23], a: [20, 28], f: 'flat' },
+      farArm: { e: [1, 3], h: [4, 3] }, nearArm: { e: [1, 3], h: [3, 4] } },
+    { L: 1, C: 5, tuck: true, farLeg: { k: [13, 29], a: [9, 29], f: 'kick' }, nearLeg: { k: [21, 24], a: [21, 28], f: 'flat' },
+      farArm: { e: [1, 3], h: [4, 3] }, nearArm: { e: [1, 3], h: [3, 4] } },
+  ];
   // the sheet's rows, in the page's order; the new rows go last so no existing row moves
   const ROWS = ['stand', 'run', 'walk', 'block', 'throw', 'reach', 'celebrate', 'kneel', 'dive', 'down',
     'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold', 'set', 'ready'];
@@ -391,6 +401,7 @@
     if (name === 'hold') return HOLD.map(draw);
     if (name === 'set') return [draw(SET[0])];
     if (name === 'slide') return SLIDE.map(draw);
+    if (name === 'takeKnee') return TAKE_KNEE.map(draw);
     if (name === 'ready') return [ready(0)];
     const cm = /^(run|jog|walk)Carry$/.exec(name);
     if (cm) { const cy = CYCLES[cm[1]]; return cy.leg.map((_, i) => cycleFrame(cy, i, true)); }

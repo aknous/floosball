@@ -178,6 +178,11 @@
       "name": "slide",
       "row": 31,
       "frames": 2
+    },
+    {
+      "name": "takeKnee",
+      "row": 32,
+      "frames": 2
     }
   ],
   "keys": {

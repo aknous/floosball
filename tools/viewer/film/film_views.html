@@ -351,6 +351,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const GUN_DEPTH = 2.0;                                                 // yd behind the line: deeper is a shotgun snap (`PASSER_GUN_DEPTH`)
   const SNAP_UNDER = 0.12, SNAP_GUN = 0.3;                               // seconds from the center's hands to the quarterback's
   let SNAP = null;
+  let KNEEL = null;                                                      // the quarterback taking a knee: { who, t }
+  const KNEEL_SINK = 0.2, KNEEL_HOLD = 1.3;                              // s: sinking before the mark; on his knee after the whistle
   let hits = [], release = null, qbIndex = -1, labelEls = [];
   const camX = { v: 60, ready: false };
   const film = () => R.plays[state.idx].film;
@@ -840,6 +842,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // the slide, feet first (the sheet's own frames are drawn by `sprites/src/rig.js`; these stand in without one)
     slide0: P_(-2, 4, [-1, -4, 0], [1, 7, 1], [-5, 6], [2, 2]),
     slide1: P_(-3, 7, [1, 4, 3], [1, 9, 0], [-6, 8], [2, 1]),
+    // taking a knee: sinking, then down on the back knee with the ball held (the sheet's frames, `rig.js` TAKE_KNEE)
+    takeKnee0: P_(1, 3, [-1, -4, 0], [1, 3, 0], [3, 3], [3, 3]),
+    takeKnee1: P_(1, 5, [-1, -6, 0], [1, 3, 0], [3, 3], [3, 3]),
   };
   const SW = 22, SH = 32, CX = 10, FOOT = 28, OY = 2;          // OY: headroom for arms raised over the helmet
   function line(g, x0, y0, x1, y1, w, col) {
@@ -956,7 +961,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const ANIMS = [['stand', 2], ['run', 4], ['walk', 4], ['block', 2], ['throw', 2], ['reach', 1], ['celebrate', 2],
                  ['kneel', 1], ['dive', 1], ['down', 1],
                  ['stiffarm', 2], ['juke', 2], ['spin', 4], ['hurdle', 3], ['leap', 2], ['stretch', 1], ['pumpfake', 1], ['swipe', 1],
-                 ['slide', 2]];
+                 ['slide', 2], ['takeKnee', 2]];
   const CELL = 32, ANCHOR = [16, 30];
   const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
                  trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', piping: '#ff0080', socks: '#00ffff', socksDark: '#008080',
@@ -1142,6 +1147,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (SNAP.gun && has('reach')) return 'reach0';
       if (!SNAP.gun && has('ready')) return 'ready0';
     }
+    // ⚠️ TAKING A KNEE IS NOT FALLING OVER (owner, 2026-11-02: *"the kneel should be its own sprite. right now the QB just
+    // falls over"*). The engine marks the kneel ('kneel', `initiative.resolveKneel`) as he goes down; he sinks into it
+    if (!pose && KNEEL && k === KNEEL.who && t > KNEEL.t - KNEEL_SINK) return 'takeKnee0';
     const mv = !pose && !(q.flags & 4) ? activeMove(k, t) : null;
     if (mv) return mv.name;
     if (KICK && state.phase === 'live' && !(q.flags & 6)) {
@@ -1448,7 +1456,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (x < -30 || x > PW + 30) continue;
       if (sc !== 1) g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       else if (!glitchDraw(g, spr, x, y, k, effT, q)) g.drawImage(spr, x, y);
-      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01])$/.test(name)) {   // these frames draw their own ball
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01])$/.test(name)) {   // these frames draw their own ball
         const turned = name.startsWith('down') || name.startsWith('dive');
         const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
         if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
@@ -2329,7 +2337,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       for (const x of cands) if (Math.abs(x - c.X) <= 4) { X = x; break; }
       mark = { X, Z: Math.max(-HALF + 0.5, Math.min(HALF - 0.5, c.Z)), t: w ? evTime(f, w) : duration() };
     }
-    if (carrier >= 0 && scorer < 0) {
+    if (KNEEL && KNEEL.who === carrier) {
+      // a knee: he stays on it, the ball in his arms, for a beat after the whistle; the defense let him, so nobody falls
+      const c = out[carrier];
+      c.vx = c.vz = 0; c.kneeling = KNEEL_HOLD + hash(carrier, 1) * 0.3;
+      spot = gather = { X: mark ? mark.X : c.X, Z: c.Z };
+    } else if (carrier >= 0 && scorer < 0) {
       const c = out[carrier], fr = f.frames, them = f.team[carrier];
       let goesDown = false;
       if (w) {
@@ -2396,7 +2409,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = E.men[k], tc = Math.min(tau, 0.7), c = tc - tc * tc / 1.4, team = f.team[k];
       let X = e.X + e.vx * c, Z = e.Z + e.vz * c, dx = e.dx, pose, speed = Math.hypot(e.vx, e.vz) * Math.max(0, 1 - tau / 0.7);
       const cX = e.X + e.vx * 0.35, cZ = e.Z + e.vz * 0.35;                 // where his momentum leaves him
-      const up = e.sliding ? 0.75 + hash(k, 1) * 0.35 : e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
+      const up = e.kneeling ? e.kneeling : e.sliding ? 0.75 + hash(k, 1) * 0.35 : e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
       // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
       const travel = (G, start, fast) => {
         const wx = G.X - cX, wz = G.Z - cZ, d = Math.hypot(wx, wz);
@@ -2407,6 +2420,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       };
       let setFrame = null;                                                 // (not `frame`: that is the page's draw loop)
       if (e.sliding && tau < up) { pose = 'slide'; setFrame = tau < 0.12 ? 0 : 1; }   // onto the hip, then on along the turf
+      else if (e.kneeling && tau < up) { pose = 'takeKnee'; setFrame = tau < 0.12 ? 0 : 1; }   // down on the knee, the ball kept
       else if (e.falling && tau < 0.2) pose = 'dive';                     // on his way down
       else if (e.down && tau < up) pose = 'down';
       else if (e.down && tau < up + 0.45) pose = 'kneel';
@@ -2434,7 +2448,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
       P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose, frame: setFrame });
     }
-    const carryT = E.scorer >= 0 ? ri.T : 0.7;
+    const carryT = E.scorer >= 0 ? ri.T : E.carrier >= 0 && E.men[E.carrier].kneeling ? E.men[E.carrier].kneeling : 0.7;
     const carrying = E.carrier >= 0 && tau < carryT;
     const ball = carrying ? null : { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
     return { P, carrier: carrying ? E.carrier : -1, ball, trail: [], flight: [], bursts: [], pulses: [], kick: false };
@@ -2556,6 +2570,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         SNAP = { qb, center, gun, T: gun ? SNAP_GUN : SNAP_UNDER, X: toX(f.los / 10, f.dir), Z: toZ(fr0[5 * center + 1] / 10, f.dir) };
       }
     }
+    const kn = f.events.find(e => e.kind === 'kneel' && e.who >= 0);
+    KNEEL = kn ? { who: kn.who, t: evTime(f, kn) } : null;
     findEffects(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
