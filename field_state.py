@@ -11982,7 +11982,11 @@ def tripOdds(tackler, carrier, leverage: float, reachShare: float = 1.0) -> floa
     balance = carrierBalance(carrier)
     return hold / max(1e-9, hold + balance)
 
-ENCOUNTER_RETRY = _os.environ.get('FLOOS_ENCOUNTER_RETRY', '0') not in ('0', 'False')   # (`contestCarrier`)
+# ⚠️ ON SINCE 2026-11-02 (owner, the PHI/STL film Q1 5:49: *"theres a defender literaly right on top of the recevier and
+# they dont try for a tackle"*): a corner whose wrap at the catch was torn off stayed 0.4-1.4 yd from the receiver for two
+# seconds and never tried again. Left off 2026-10-15 because it cost runs ~0.2 ypc; runs now sit at the NFL's 4.3 and the
+# yards after the catch 0.5 over it.
+ENCOUNTER_RETRY = _os.environ.get('FLOOS_ENCOUNTER_RETRY', '1') not in ('0', 'False')   # (`contestCarrier`)
 ENCOUNTER_RETRY_SECONDS = float(_os.environ.get('FLOOS_ENCOUNTER_RETRY_S', '1.0'))
 
 
@@ -12054,6 +12058,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # engaged with a blocker cannot lay out at all: his body is somebody else's.
             sx, sy = rb.x - a.x, rb.y - a.y
             opening = sx * (rb.vxs - a.vxs) + sy * (rb.vys - a.vys) > 0.0
+            if PURSUIT_STOPS_WAITING and not opening:
+                opening = not closesWithin(a, rb, upright)    # not coming into his reach in time: the dive is his shot
             if not opening or a.engagedWith is not None:
                 continue
             if bodyStillComing(a, rb):
@@ -12769,7 +12775,29 @@ def keepsClosing(a, rb, near: float, held: bool = False) -> bool:
     d = _m.hypot(dx, dy)
     if d < 1e-9:
         return False
+    if PURSUIT_STOPS_WAITING:
+        return closesWithin(a, rb, BODY_ON_YARDS)
     return ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / d > 0.0
+
+
+# ⚠️ "STILL CLOSING" HAS TO MEAN CLOSING IN TIME (owner, 2026-11-02, the PHI/STL film Q1 5:49: *"on the pursuit the
+# defender is right on the heels of the receiver and never attempts a dive, and the receiver scores"*). Traced: a corner
+# 1.4-1.8 yd behind a receiver for the last 50 yards, 0.1-0.3 yd/s faster and the gap barely moving. Both of his last
+# resorts waited on him getting closer: a grab within reach held off while the gap was closing at all (`keepsClosing`),
+# and a dive needed the gap to be OPENING (`contestCarrier`) -- so a man who neither closed nor fell back never did
+# either. The body forecast beside them already looks only `LEG_BODY_HORIZON` ahead; the gap now has to come in within
+# that too, or he goes now.
+PURSUIT_STOPS_WAITING = _os.environ.get('FLOOS_PURSUIT_STOPS_WAITING', '1') not in ('0', 'False')
+
+
+def closesWithin(a, rb, toDist: float) -> bool:
+    """Is the gap to the carrier closing fast enough to come down to `toDist` inside `LEG_BODY_HORIZON`?"""
+    dx, dy = rb.x - a.x, rb.y - a.y
+    d = _m.hypot(dx, dy)
+    if d <= toDist:
+        return True
+    closing = ((a.vxs - rb.vxs) * dx + (a.vys - rb.vys) * dy) / max(1e-9, d)
+    return closing > 0.0 and (d - toDist) / closing <= LEG_BODY_HORIZON
 
 
 # ⚠️ HIS BODY HAS TO GET THERE BEFORE THE MAN IS GONE FROM HIS HANDS (2026-10-09, alley drill). "Still coming" asked
