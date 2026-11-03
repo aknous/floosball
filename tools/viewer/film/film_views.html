@@ -401,6 +401,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const j = u >= 1 ? i + 1 : i;                                          // flags are a frame's, not a blend
     return { x, y, face: (a0 + da * u) * Math.PI / 180, flags: g(j, 3), other: g(j, 4) };
   }
+  // a kickoff's ball, stood on its tee until the kicker gets to it
+  const teeBall = f => ({ X: toX(f.tee[0] / 10, f.dir), Z: toZ(f.tee[1] / 10, f.dir), Y: 0, rest: true, tee: true });
   function ballAt(t) {
     const fr = film().frames, { i, u } = at(t);
     const a = fr[i][1], b = fr[Math.min(i + 1, fr.length - 1)][1];
@@ -475,6 +477,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const b = ballAt(t);
     let ball = b ? { X: toX(b.x, dir), Z: toZ(b.y, dir), Y: Math.max(0, b.z),
       tX: b.tx != null ? toX(b.tx, dir) : null, tZ: b.ty != null ? toZ(b.ty, dir) : null } : null;
+    if (!ball && f.tee && t < f.tee[2]) ball = teeBall(f);                // on the tee until the kick (`build_reel`)
     if (!ball && carrier >= 0) {
       // ...and brought in from his hands over `PULL_IN`, rather than tucked the instant he has it
       for (const e of f.events) {
@@ -1482,6 +1485,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         g.fillStyle = '#5c2e0f'; g.fillRect(x - 4, y - 2, 8, 5);
         g.fillStyle = '#8a4a1f'; g.fillRect(x - 3, y - 1, 6, 3); g.fillStyle = '#f8fafc'; g.fillRect(x - 1, y - 1, 2, 1);
       }
+    } else if (m.ball && m.ball.tee) {                                        // stood up on its point on the kicking tee
+      const x = px(m.ball.X), y = py(m.ball.Z);
+      g.fillStyle = '#0b1220'; g.fillRect(x - 3, y - 2, 7, 3); g.fillRect(x - 2, y - 9, 5, 8);
+      g.fillStyle = '#ea580c'; g.fillRect(x - 2, y - 1, 5, 1); g.fillRect(x - 1, y - 2, 3, 1);   // the tee
+      g.fillStyle = '#8a4a1f'; g.fillRect(x - 1, y - 8, 3, 6);                                   // the ball, nose up
+      g.fillStyle = '#b56d3a'; g.fillRect(x - 1, y - 7, 1, 4);
+      g.fillStyle = '#5c2e12'; g.fillRect(x + 1, y - 7, 1, 4);
+      g.fillStyle = '#f8fafc'; g.fillRect(x, y - 6, 1, 2);                                       // the laces
     } else if (m.ball) {                                                      // a dead ball, lying on its spot
       const x = px(m.ball.X), y = py(m.ball.Z);
       const d = ballAnim('dead');
@@ -2479,7 +2490,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (q.pose === 'stand' && has('ready')) q.pose = 'ready';            // crouched under center, or set in the gun
       return { P, carrier: -1, ball: { X: SNAP.X, Z: SNAP.Z, Y: 0, rest: true }, trail: [], flight: [], bursts: [], pulses: [], kick: false };
     }
-    return { P, carrier, ball: null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
+    return { P, carrier, ball: f.tee ? teeBall(f) : null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
   function currentModel() {
     if (state.phase === 'pre') return preModel(state.wait);

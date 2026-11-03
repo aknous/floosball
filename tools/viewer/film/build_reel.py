@@ -99,8 +99,20 @@ def slim(t, f, every=2):
         pos = ['R' if s == 'pr' else ('K' if s == 'k' else '') for s in slots]
     # a fake punt or field goal is a play from scrimmage out of a kick formation: a pass if he threw it, a run if not
     kind = KIND.get(t['kind']) or ('pass' if any(e.get('kind') == 'throw' for e in t['events']) else 'run')
+    # ⚠️ THE BALL SITS ON THE TEE UNTIL IT IS KICKED (owner, 2026-11-02: *"on kickoffs, theres no ball sitting on a tee, the
+    # kicker kicks at nothing and then the ball flies"*). The engine makes the ball at the kick (`kickoff.kickDeep` and the
+    # onside and squib balls start at the tee, (tee, 0)), so the tape has none before it. A kick off the tee is one where the
+    # kicker reached the tee by the kick; a free kick punted from the hand after a safety is not, and gets no tee.
+    tee = None
+    if t['kind'] == 'resolveKickoff' and 'k' in slots:
+        i0 = next((i for i, b in enumerate(t['ball']) if b), None)
+        if i0:
+            kx, ky = t['frames'][i0 - 1][slots.index('k')*per:slots.index('k')*per+2]
+            if ((kx - t['los'])**2 + ky**2) ** 0.5 <= 20:          # tenths: within two yards of the tee
+                tee = [t['los'], hy, round(t['clock'][i0], 3)]   # where, and when the ball first leaves it
     return {'kind': kind, 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
-            'frames': frames, 'events': ev, 'names': names, **({'hangFlag': True} if t.get('hangFlag') else {})}
+            'frames': frames, 'events': ev, 'names': names, **({'hangFlag': True} if t.get('hangFlag') else {}),
+            **({'tee': tee} if tee else {})}
 SCRIMMAGE = ('resolve', 'resolveRun')
 def nextSnap(f):
     """Where the game snapped next, when its next play is from scrimmage: a reel skips plays, so the page cannot tell from
