@@ -239,6 +239,19 @@ LAUNCH_ENABLED = True
 # ⚠️ RE-ANCHORED TO THE COMBINE (owner, 2026-10-09): solved with top speed from the forty and its ten-yard split
 # (`field.SPEED_FLOOR_YPS`): 12.7 / 14.3 / 15.5 yd/s^2 at ratings 65 / 80 / 93, the rostered league's p10 / 50 / 90. The back's-mesh anchor above (63% of top
 # at an I-formation mesh) set 10.7 at burst 80, which with the old tops ran a 5.93 forty.
+# ⚠️ WITH THE BALL HE BUILDS SPEED, HE DOES NOT SPRINT (owner, 2026-11-03, breakaways: *"yes, corners first then the back"*).
+# Both take a handoff at ~4 yd/s, but the sim's back was at 6.5 yd/s half a second later (7.0 on runs that went 15+) where
+# the NFL's is at 4.4 (5.3), and at 8.6 a second on against 6.1 (`bdb2019_loose_front`): loose, he ran 86-100% of his top
+# where the NFL's runs 71-87% (`bdb2019_open_field_speed`), and a run past 40 yd went the distance (to 60 yd: 8-9% of runs
+# 10 yd past the line, NFL 4%). The NFL's build-up is the same launch curve at about a third of the push: from 4.2 yd/s,
+# 5.3 / 6.2 / 7.5 at 0.5 / 1 / 2 s against 5.3 / 6.1 / 6.9. It is the carrier's whole launch -- a handoff, a catch, a
+# return -- and only the launch: he is never braked, and at speed he keeps what he has (the NFL's runners with a man in
+# front hold their speed, they do not slow for him). The forecast reads a carrier the same way (`moverOf`). ⚠️ OFF (1.0),
+# MEASURED: real league 4 x 30 with the corners (`CONTAIN_KEEPS_IT_IN_FRONT`) on, 0.6 against 1.0: ypc 4.22 -> 4.11, 20+ runs
+# 2.0 -> 1.8%, 20+ runs that score 35 -> 38%, YAC 4.92 -> 4.54, Y/A 7.52 -> 7.09, passing TDs 3.23 -> 2.59 a game, points
+# 49.4 -> 41.8. The corners carry the breakaway gain; this mostly shortens catch-and-runs. At 0.3 the speeds match the NFL
+# and the 15+ yd runs all but go (36 of 3,000 static carries against 134).
+CARRIER_LAUNCH_SHARE = float(_os.environ.get('FLOOS_CARRIER_LAUNCH', '1.0'))
 LAUNCH_FLOOR_YPSS = 12.2         # launch from a standstill at burst 60
 LAUNCH_CEIL_YPSS = 16.15         # ...and at 100
 
@@ -307,8 +320,14 @@ def moverOf(m, field=None, reaction=None):
         rate = lambda n, d: float(getattr(m, n, d))
     ag, pw = rate('agility', 80.0), rate('power', 80.0)
     fx, fy = getattr(m, 'fx', None), getattr(m, 'fy', None)
+    launch = launchOf(ag, pw)
+    if CARRIER_LAUNCH_SHARE < 1.0:
+        real = getattr(field, 'field', field)
+        who = real.actors.get(m.slot) if real is not None and hasattr(real, 'actors') else m
+        if who is not None and isCarrying(getattr(who, 'objective', None)):
+            launch *= CARRIER_LAUNCH_SHARE       # everyone reads a carrier as building speed (`CARRIER_LAUNCH_SHARE`)
     return _fc.Mover(float(m.x), float(m.y), float(getattr(m, 'vxs', 0.0)), float(getattr(m, 'vys', 0.0)),
-                     top=rate('topSpeed', 8.0), launch=launchOf(ag, pw), grip=gripOf(ag),
+                     top=rate('topSpeed', 8.0), launch=launch, grip=gripOf(ag),
                      reaction=rate('reaction', 0.25) if reaction is None else float(reaction),
                      fx=None if fx is None else float(fx), fy=None if fy is None else float(fy),
                      held=getattr(m, 'faceWant', None) is not None, turnRate=turnRateOf(ag),
@@ -5924,6 +5943,7 @@ class LastLine(Objective):
 # and the back cuts BACK -- which is what forcing the ball inside means. A verb that only ever
 # mattered when it made a tackle would be a tackle bonus wearing a name.
 CONTAIN_LEVERAGE = 2.6      # yards outside the ball he keeps his shoulder
+CONTAIN_KEEPS_IT_IN_FRONT = _os.environ.get('FLOOS_CONTAIN_IN_FRONT', '1') not in ('0', 'False')   # deep of where it will be
 CONTAIN_CUSHION = 1.2       # yards upfield of the ball he stays, so he is never outrun
 
 # ⚠️ OFF, AND NOT BECAUSE OF FIXTURES THIS TIME -- THE MODEL HAS NO OUTSIDE RUN TO CONTAIN.
@@ -6109,6 +6129,21 @@ class Contain(Objective):
             y = sgn * max(sgn * py, sgn * my) + sgn * self.leverage
             return (min(px + self.cushion, los + self.cushion), max(lo + 1.0, min(hi - 1.0, y)))
         y = my + max(0.0, sgn * drift) * sgn + sgn * self.leverage
+        ahead = 0.0
+        if CONTAIN_KEEPS_IT_IN_FRONT:
+            # ⚠️ HE KEEPS THE BALL IN FRONT OF HIM: DEEP OF WHERE IT WILL BE, NOT OF WHERE IT IS (owner, 2026-11-03, breakaways:
+            # *"yes, corners first then the back"*). A yard upfield of the ball as it is, a corner came down to the line with
+            # the back still in the backfield and was passed: 0.29 corners in front of a carrier ten yards past the line,
+            # NFL 1.46, and at three seconds 47% of corners shallower than the ball (NFL 21%). The NFL's give ground as they
+            # come across -- 4.3 -> 7.5 yd deep in three seconds, the ball 8.8 -> 3.5 yd in front of them
+            # (`bdb2019_corner_run_depth`) -- because the edge is where the ball will be when he can get there.
+            tt = interceptWhen(a, mark, horizon=STALK_LEAD_HORIZON)
+            if tt is None:
+                tt = closestApproachWhen(a, mark, STALK_LEAD_HORIZON)
+            ahead = max(0.0, getattr(mark, 'vxs', 0.0)) * tt
+            # Real league 4 x 30: 20+ yd runs that score 46 -> 35%, run TDs from 20+ yd out 0.47 -> 0.36 a game (NFL ~0.2),
+            # ypc 4.29 -> 4.22, 20+ runs 2.0 -> 2.0%, points 49.0 -> 49.4. Static probe: corners in front of a carrier 10 yd past
+            # the line 0.28 -> 0.62 (NFL 1.46); at 2 s 6.7 yd off the line (NFL 6.7), 4.4 deeper than the ball (NFL 4.9).
         if CORNER_RUN_FITS and los is not None:
             # ⚠️ HE FITS OUTSIDE-IN, AND WHILE THE BALL IS IN THE BACKFIELD HE HOLDS THE ALLEY (owner,
             # 2026-09-28: *"give corners their run fits"*). Squeezing on "the ball plus leverage" from
@@ -6125,6 +6160,8 @@ class Contain(Objective):
             mx = max(mx, los)
         lo, hi = sidelines(field)
         y = max(lo + 1.0, min(hi - 1.0, y))
+        if ahead > 0.0:
+            mx = max(mx, at(who)[0] + ahead)
         return (mx + self.cushion, y)
 
 
@@ -6758,6 +6795,8 @@ class Actor:
         if LAUNCH_ENABLED:
             # launch fades with speed: hard off the mark, nothing left at top gear
             accel = launchOf(self.agility, self.power) * max(0.0, 1.0 - sp / max(0.1, self.topSpeed))
+            if CARRIER_LAUNCH_SHARE < 1.0 and isCarrying(self.objective):
+                accel *= CARRIER_LAUNCH_SHARE           # with the ball he builds speed, he does not sprint (`CARRIER_LAUNCH_SHARE`)
         fx, fy = getattr(self, 'fx', None), getattr(self, 'fy', None)
         if sp < 1e-6:
             n = _m.hypot(dvx, dvy)
