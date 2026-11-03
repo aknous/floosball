@@ -12103,7 +12103,12 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             for o in field.actors.values()))
         passer = rb.slot == 'qb' and isinstance(liveObjective(rb), Passer)
         pocket = passer and not liveObjective(rb).scrambling
-        if held or chooses or (passer and getattr(rb, 'windup', False)):
+        # ⚠️ NOR WHILE HE IS STILL SECURING THE CATCH (owner, 2026-11-02, the TAM/PIT film Q1 5:36: *"the receiver uses a
+        # stiff arm immediately after catching the ball. not sure this would even be possible as theyd still be gathering
+        # the catch at that point"*). His hands are on the ball for `CATCH_SECURE_RUN`; a man meeting him then is tackled
+        # or missed on the rep alone (`CATCH_SECURE_NO_MOVES`).
+        securing = CATCH_SECURE_NO_MOVES and field._securing(rb)
+        if held or chooses or securing or (passer and getattr(rb, 'windup', False)):
             move, burst = None, 0.0               # (in his throwing motion he is committed to the throw: no escape)
         elif pocket:
             move, burst = electEscape(rb, a, rng)      # in the pocket a passer's only move is his escape (`ESCAPE_MOVE`)
@@ -19264,6 +19269,7 @@ PLAY_ACTION_MESH = (1.0, 0.8)    # the passer's mesh: this far behind where he t
 # along the line he caught it on at no more than the speed he caught it at -- his legs carry on, they do not drive -- or
 # gathers where he stands if he caught it nearly still or drifting back toward his own goal; then he is a runner.
 CATCH_SECURE_RUN = float(_os.environ.get('FLOOS_CATCH_SECURE_RUN', '0.4'))
+CATCH_SECURE_NO_MOVES = _os.environ.get('FLOOS_CATCH_SECURE_NO_MOVES', '1') not in ('0', 'False')   # no move while he secures it
 CATCH_SECURE_STILL = 1.5         # yd/s: slower than this at the catch, he gathers on the spot
 # ⚠️ CAUGHT DRIFTING BACK, HE CARRIES ON ACROSS -- HE DOES NOT STOP DEAD (owner, 2026-11-02, the BOS/DET film Q2 11:00: *"the
 # receiver caught the ball, spun around, starting going backwards first before going downfield"*). Any backward share of
