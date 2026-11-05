@@ -40,6 +40,39 @@ What the game is for. Check features against this before building them.
   → This vetoed the 498b→498c letter-burn as a mechanic (it implied a restart). The lore survives
   as the Cores' own fear — motive for the opponent, never a thing that happens to your league.
 
+## PAUSED — defenders on the game-day copy, and the overall's offense/defense weight (2026-11-04)
+
+Parked so the trading updates can ship this season (owner, 2026-11-05). Pick up here.
+
+**Built on this branch** (`36434b36`, switch `DEFENDER_GAME_ATTRIBUTES`, default on): the eight
+per-play defender checks read `gameAttributes`, and league compression scales `defensiveTalent`.
+Before it, compression, fatigue, form and the facility edge never reached an individual defender.
+See the CLAUDE.md entry under Game Simulation for the numbers.
+
+**Why it started:** the owner wants the overall to stop over-crediting defense (a player billed
+as a QB can be 87 overall on an 83 offense and a 91 safety rating; the overall is
+`(offense + defense) / 2` and every front-office decision prices players off it). Leaning toward
+weighting offense more (owner's option 2), set from measurement, not chosen.
+
+**Measured** (season-11 snapshot, 29-34 complete seasons an arm, one side shifted on even-id teams):
+per rating point, offense 0.08 / defense 0.76 wins a season before the fix; offense 0.28 ±0.06 /
+defense 0.20 ±0.04 after, so offense is ~59% (anything from 50/50 to 70/30 fits the error).
+
+**Open, in order:**
+1. **Why games get more lopsided with the fix:** 21+ point games 17.2% -> 24.9% while the
+   season-long spread of team wins tightens (SD 3.70 -> 3.14). Do not ship until explained.
+2. **Scoring fell 40.2 -> 36.0 points a game.** `LEAGUE_COMPRESSION_MEAN` is the dial if wanted.
+3. **Merge `development` into this branch before re-measuring.** Main still has the FA-draft bug
+   that leaves roster slots empty (`5d4286e4` fixes it on development); every arm had crashed games.
+4. **Re-measure the offense/defense split** on the settled engine.
+5. **Set `playerRating` to that weight.** It moves stars, tiers, card edition eligibility, salaries,
+   draft boards and trade prices; the trade market's need tilt (`TradeMarket.ratingFor`) stays.
+
+**Harness** (session scratchpad, re-create from this description): wrap `Game.playGame` to shift
+profile attributes before each game and restore after. Defense arm: `defensiveTalent` +/-N.
+Offense arm: the physical skills +/-N, then `defensiveTalent` offset so each player's defense
+rating holds. Plus a no-shift control. Compare even-id vs odd-id wins per complete season.
+
 ## The list (owner, 2026-08-07)
 
 Eleven items for the next cutover, in the owner's order. Each is annotated with what
