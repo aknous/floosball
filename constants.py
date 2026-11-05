@@ -2088,6 +2088,16 @@ LEAD_EASE_OFF_MAX = float(_os.environ.get('FLOOS_LEAD_EASE_MAX', '0.15'))
 # the offense-only behavior is now a documented deliberate choice rather than an
 # accident. FLOOS_DEF_MODS=on to re-enable (and re-measure before trusting it).
 DEFENSE_MODIFIERS_ENABLED = _os.environ.get('FLOOS_DEF_MODS') != 'off'
+# ⚠️ EACH DEFENDER PLAYS FROM THE GAME-DAY COPY TOO (owner, 2026-11-04). The per-play
+# defender checks (tackling, coverage, pass rush, safety help) read the PROFILE attributes,
+# so league compression, fatigue, form and the facility edge never reached an individual
+# defender, and each player's defensiveTalent shift (-15 to +10) was never compressed at
+# all: defensive differences reached the field at full strength while offensive ones were
+# squeezed to 45%. Measured on the season-11 snapshot before this: a point of defense
+# rating was worth ~0.76 wins a season against ~0.08 for a point of offense. On (default):
+# `floosball_game._defensiveAttributesOf` reads `gameAttributes`, and compression scales
+# defensiveTalent by LEAGUE_COMPRESSION_FACTOR. FLOOS_DEFENDER_GAME_ATTRS=off for an A/B.
+DEFENDER_GAME_ATTRIBUTES = _os.environ.get('FLOOS_DEFENDER_GAME_ATTRS') != 'off'
 # 'momentum'  — a run feeds itself and a slump deepens, bounded by FORM_DECAY.
 #               The only shape measured to actually sustain a season arc.
 # 'reverting' — the originally specced negative feedback. Stable, and measured to

@@ -141,6 +141,15 @@ def _runConceptEdge(conceptName, scheme, defGameplan):
             + e['runFocus'] * (runFocus - 0.5) + e['aggr'] * (aggr - 0.5))
 
 
+
+def _defensiveAttributesOf(player) -> dict:
+    """A defender's tackling, coverage and pass-rush values for a play: from the game-day
+    copy (`gameAttributes`), so compression, fatigue, form and the facility edge reach him
+    as they reach the offense (`DEFENDER_GAME_ATTRIBUTES`). Falls back to the profile."""
+    from constants import DEFENDER_GAME_ATTRIBUTES
+    attrs = getattr(player, 'gameAttributes', None) if DEFENDER_GAME_ATTRIBUTES else None
+    return (attrs or player.attributes).getDefensiveAttributes(player.position)
+
 class PlayType(enum.Enum):
     Run = 'Run'
     Pass = 'Pass'
@@ -12748,6 +12757,12 @@ class Game:
                 # Stay within the engine's expected 30-100 envelope.
                 compressed = max(30, min(100, round(compressed)))
                 setattr(player.gameAttributes, attr, compressed)
+            # The defensive talent shift is a deviation already, so it takes the same
+            # squeeze (`DEFENDER_GAME_ATTRIBUTES`); left whole, defense kept its full spread.
+            from constants import DEFENDER_GAME_ATTRIBUTES
+            talent = getattr(player.gameAttributes, 'defensiveTalent', None)
+            if DEFENDER_GAME_ATTRIBUTES and talent:
+                player.gameAttributes.defensiveTalent = round(talent * factor)
             # Recompute derived ratings from the compressed leaves so
             # skillRating, xFactor, overallRating all reflect the curve.
             try:
@@ -19449,7 +19464,7 @@ class Play():
         defRating = self.defense.defenseRunCoverageRating
         if tackler is not None:
             try:
-                dAttrs = tackler.attributes.getDefensiveAttributes(tackler.position)
+                dAttrs = _defensiveAttributesOf(tackler)
                 tAttrs = getattr(tackler, 'gameAttributes', None) or tackler.attributes
                 defRating = (dAttrs.get('tackling', defRating) * 0.65
                              + getattr(tAttrs, 'discipline', 80.0) * 0.35)
@@ -19741,7 +19756,7 @@ class Play():
         defDiscipline = 80.0
         if tackler is not None:
             try:
-                dAttrs = tackler.attributes.getDefensiveAttributes(tackler.position)
+                dAttrs = _defensiveAttributesOf(tackler)
                 tackling = dAttrs.get('tackling', defRating)
             except Exception:
                 tackling = defRating
@@ -20461,7 +20476,7 @@ class Play():
 
         passRusher = getattr(defGameplanObj, 'passRusher', None) if defGameplanObj else None
         if passRusher:
-            deAttrs = passRusher.attributes.getDefensiveAttributes(passRusher.position)
+            deAttrs = _defensiveAttributesOf(passRusher)
             basePassRush = deAttrs.get('passRush', self.defense.defensePassRushRating)
             basePassRush += self._defenderMentalMod(passRusher)
         else:
@@ -20724,7 +20739,7 @@ class Play():
                     # Look up the assigned defender for this receiver slot
                     assignedDefender = coverageAssignments.get(key)
                     if assignedDefender:
-                        defAttrs = assignedDefender.attributes.getDefensiveAttributes(assignedDefender.position)
+                        defAttrs = _defensiveAttributesOf(assignedDefender)
                         individualCoverage = defAttrs.get('coverage', effectivePassDef)
                         individualCoverage += self._defenderMentalMod(assignedDefender)
 
@@ -20742,7 +20757,7 @@ class Play():
                                 safetyPlayer = coverageAssignments.get('rb')
                                 safetyPlayReading = 70
                                 if safetyPlayer:
-                                    sAttrs = safetyPlayer.attributes.getDefensiveAttributes(safetyPlayer.position)
+                                    sAttrs = _defensiveAttributesOf(safetyPlayer)
                                     safetyPlayReading = sAttrs.get('playReading', 70)
                                     safetyPlayReading += self._defenderMentalMod(safetyPlayer)
                                 # Better safety play-reading → more man-like (stronger)
@@ -20994,7 +21009,7 @@ class Play():
                 # Use individual defender coverage if available
                 coveringDefender = self.selectedTarget.get('coveringDefender')
                 if coveringDefender:
-                    defAttrs = coveringDefender.attributes.getDefensiveAttributes(coveringDefender.position)
+                    defAttrs = _defensiveAttributesOf(coveringDefender)
                     catchDefCoverage = defAttrs.get('coverage', self.defense.defensePassCoverageRating)
                     catchDefCoverage += self._defenderMentalMod(coveringDefender)
                 else:
@@ -21220,7 +21235,7 @@ class Play():
                         # Covering defender tackling rating — falls back to team
                         # coverage if no individual matchup is available.
                         if coveringDefender:
-                            covAttrs = coveringDefender.attributes.getDefensiveAttributes(coveringDefender.position)
+                            covAttrs = _defensiveAttributesOf(coveringDefender)
                             slipDef = covAttrs.get('tackling', catchDefCoverage)
                             slipDef += self._defenderMentalMod(coveringDefender)
                         else:
@@ -21448,7 +21463,7 @@ class Play():
                         rcvFumbleResist = round(self.receiver.gameAttributes.power * 0.7 + self.receiver.gameAttributes.discipline * 0.3)
                         defStripAbility = 70
                         if hasattr(primaryTackler, 'attributes'):
-                            defAttrs = primaryTackler.attributes.getDefensiveAttributes(primaryTackler.position)
+                            defAttrs = _defensiveAttributesOf(primaryTackler)
                             defStripAbility = defAttrs.get('tackling', 70)
                             defStripAbility += self._defenderMentalMod(primaryTackler)
                         if (defStripAbility + batched_randint(-5, 5)) >= (rcvFumbleResist + batched_randint(-5, 5)):
