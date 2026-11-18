@@ -310,3 +310,28 @@ def test_theUpgradeBarFallsForATeamThatCanEasilyPay():
     assert rich < mid < bar
     # A deal costing nothing net is judged against the minimum, not a zero.
     assert faMarket.upgradeBar(bar, 64, -200, 64) == bar
+
+
+def test_aContractIsBoughtOutOnlyWhenThePlayerNeverLivedUpToIt():
+    from constants import FA_BUYOUT_UNDERPERFORM_MARGIN as m
+    bad = 85 - m
+    brain = SimpleNamespace(performanceMap={
+        1: [(15, 85, bad)],                              # one bad season
+        2: [(14, 85, bad), (15, 85, bad)],               # two of two
+        3: [(13, 85, bad), (14, 85, 85), (15, 85, bad)], # two of three
+        4: [(13, 85, bad), (14, 85, 85), (15, 85, 84)],  # one of three
+        5: [(13, 85, bad), (14, 85, 85), (15, 85, bad)],
+        6: [(15, 85, bad)],                              # earlier deal seasons unrecorded
+    })
+    def p(i, term, left):
+        return SimpleNamespace(id=i, term=term, termRemaining=left)
+    assert not faMarket.buyoutAllowed(brain, p(1, 3, 2), 15)     # one season on the deal
+    assert not faMarket.buyoutAllowed(brain, p(2, 3, 2), 15)     # a bad season but only one on this deal
+    assert faMarket.buyoutAllowed(brain, p(2, 3, 1), 15)
+    assert faMarket.buyoutAllowed(brain, p(3, 4, 1), 15)
+    assert not faMarket.buyoutAllowed(brain, p(4, 4, 1), 15)
+    # Only the seasons on THIS deal count: a bad 13 predates a deal two seasons old.
+    assert not faMarket.buyoutAllowed(brain, p(5, 3, 1), 15)
+    assert faMarket.buyoutAllowed(brain, p(5, 4, 1), 15)
+    assert not faMarket.buyoutAllowed(brain, p(6, 3, 1), 15)     # one season on record
+    assert not faMarket.buyoutAllowed(brain, SimpleNamespace(id=9, term=4, termRemaining=1), 15)

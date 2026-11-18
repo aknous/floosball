@@ -351,6 +351,39 @@ def planRoster(options: list, budget: float, top: int = FA_PLAN_TOP, enumCap: in
         chosen[pick[0]] = pick[1]
 
 
+def seasonsOnDeal(player) -> int:
+    """Seasons he has played on his current contract (read in the offseason, after the
+    contract countdown)."""
+    try:
+        return max(0, int(getattr(player, 'term', 0) or 0) - int(getattr(player, 'termRemaining', 0) or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def buyoutAllowed(brain, player, season: int) -> bool:
+    """Teams honor the contracts they sign (owner, 2026-11-17: "if multiple positions on
+    rosters are turning over every season, that makes it hard for fans to have favorite
+    players"). In the free agency market a player under contract can only be bought out
+    (released for an upgrade, the cut fee paid) when he has never lived up to the deal:
+    at least FA_BUYOUT_MIN_SEASONS seasons played on it with a record, and in most of the
+    seasons on record he played at least FA_BUYOUT_UNDERPERFORM_MARGIN (a full star tier)
+    below the rating he carried. One bad season is not a reason ("has to be more than one
+    season of underperforming"). The GM's history reaches back FO_PERF_HISTORY_SEASONS, so
+    a longer deal is judged on its latest seasons."""
+    from constants import FA_BUYOUT_UNDERPERFORM_MARGIN, FA_BUYOUT_MIN_SEASONS
+    served = seasonsOnDeal(player)
+    if served < int(FA_BUYOUT_MIN_SEASONS):
+        return False
+    pid = getattr(player, 'id', None)
+    history = ((getattr(brain, 'performanceMap', None) or {}).get(pid) or []) if pid is not None else []
+    onDeal = [(r, perf) for seasonNum, r, perf in history
+              if season - served < int(seasonNum) <= season and r and perf]
+    if len(onDeal) < int(FA_BUYOUT_MIN_SEASONS):
+        return False
+    under = sum(1 for r, perf in onDeal if float(r) - float(perf) >= float(FA_BUYOUT_UNDERPERFORM_MARGIN))
+    return 2 * under > len(onDeal)
+
+
 def upgradeBar(bar: float, room: float, cost: float, minimum: int) -> float:
     """The value a free agent must add over the starter he would replace, for a team with
     `room` Floobits a season to spend on an upgrade costing `cost` (his salary plus the cut
@@ -646,7 +679,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                         # An upgrade: never anyone signed or re-signed this offseason,
                         # filled in this market, or cut-protected.
                         if (slot in team._draftFilledSlots or signedThisOffseason(inc)
-                                or isCutProtected(inc, season)):
+                                or isCutProtected(inc, season)
+                                or not buyoutAllowed(brain, inc, season)):
                             continue
                         baseline = value(inc) + float(brain.starterStanding(inc, team, coach))
                         bar = (getattr(pm, '_faCutBars', None) or {}).get(team.id, 6.0)
@@ -794,7 +828,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                     held = [(sl, team.rosterDict.get(sl)) for sl in slots
                             if sl not in team._draftFilledSlots
                             and not signedThisOffseason(team.rosterDict.get(sl))
-                            and not isCutProtected(team.rosterDict.get(sl), season)]
+                            and not isCutProtected(team.rosterDict.get(sl), season)
+                            and buyoutAllowed(brain, team.rosterDict.get(sl), season)]
                     if not held:
                         why['noSlot'] += 1
                         continue

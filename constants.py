@@ -2492,6 +2492,13 @@ FA_COMP_MAX = 1.6
 # to FA_RICH_BAR_FLOOR of it once the room covers the deal FA_RICH_ROOM_MULT times.
 FA_RICH_ROOM_MULT = float(_os.environ.get('FLOOS_RICH_MULT', '4.0'))
 FA_RICH_BAR_FLOOR = float(_os.environ.get('FLOOS_RICH_FLOOR', '0.25'))
+# Teams honor their contracts (owner, 2026-11-17): in the free agency market a player under
+# contract is bought out (released for an upgrade, cut fee paid) only when he has played at
+# least FA_BUYOUT_MIN_SEASONS seasons on the deal and, in most of them, his performance
+# rating fell at least FA_BUYOUT_UNDERPERFORM_MARGIN (a full star tier) below his rating
+# (`faMarket.buyoutAllowed`): a player who never lived up to it, not one bad season.
+FA_BUYOUT_UNDERPERFORM_MARGIN = float(_os.environ.get('FLOOS_BUYOUT_MARGIN', '8.0'))
+FA_BUYOUT_MIN_SEASONS = int(_os.environ.get('FLOOS_BUYOUT_MIN_SEASONS', '2'))
 FA_LAST_CALL_ENABLED = True
 FA_LAST_CALL_MIN_RATING = 76
 FA_LAST_CALL_FLOOR = float(_os.environ.get('FLOOS_LC_FLOOR', '0.4'))
