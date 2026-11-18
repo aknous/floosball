@@ -110,6 +110,8 @@ class Harness:
     _planRating = PlayerManager._planRating
     _planMarket = PlayerManager._planMarket
     _planMarketUncached = PlayerManager._planMarketUncached
+    _planMarketBudget = PlayerManager._planMarketBudget
+    _planMarketBudgetUncached = PlayerManager._planMarketBudgetUncached
     _planSlotHolders = staticmethod(PlayerManager._planSlotHolders)
     _planOpenSlots = PlayerManager._planOpenSlots
     _prospectsTakingOpenSlots = PlayerManager._prospectsTakingOpenSlots

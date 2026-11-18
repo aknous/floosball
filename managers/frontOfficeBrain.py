@@ -61,7 +61,7 @@ from constants import (
     VENUE_POSITION_WEIGHT,
     FO_SCOUT_VISION_FLOOR, FO_SCOUT_VISION_CEILING, FO_SCOUT_NOISE_MAX, FO_SCOUT_NOISE_FLOOR,
     FO_CEILING_CREDIT, FO_DEVELOPING_HEADROOM,
-    FO_RESIGN_SURPLUS_MARGIN, FO_RESIGN_MIN_RATING, FO_FA_CONTENTION,
+    FO_RESIGN_SURPLUS_MARGIN, FO_RESIGN_MIN_RATING, FO_FA_CONTENTION, FO_RESIGN_CONTINUITY_RATING,
     FO_CUT_ENABLED, FO_CUT_UPGRADE_MARGIN, FO_CUT_MAX_PER_TEAM,
     FO_CUT_MIN_CONFIDENCE,
     SENTIMENT_MAX_VALUE_SWING,
@@ -1865,10 +1865,28 @@ class FrontOfficeBrain:
                 continue
             if gain is None:
                 continue
-            if gain > bar:
+            if gain > bar - self._continuityAllowance(player, team):
                 ranked.append((player, gain))
         ranked.sort(key=lambda pair: -pair[1])
         return ranked
+
+    def _continuityAllowance(self, player, team=None) -> float:
+        """How much better the plan without a walk-year starter must be before the team lets
+        him go (owner, 2026-11-18: keep a player unless the replacement is clearly better).
+        FO_RESIGN_CONTINUITY_RATING (half a star tier) for each season he would hold the slot
+        (`planResignTerms`, from `_planResignRead`), position-weighted: the units of the
+        plan's gain. Only once salaries charge: until then the re-sign limit decides how
+        many stay, and this would only reorder who."""
+        try:
+            from managers import payroll
+            if payroll.resignLimitActive():
+                return 0.0
+            run = (getattr(self, 'planResignTerms', None) or {}).get(getattr(player, 'id', None))
+            held = int(run[0]) if run else 0
+            return (float(FO_RESIGN_CONTINUITY_RATING) * max(0, held)
+                    * positionValue(player, venueBiasFor(team)))
+        except Exception:
+            return 0.0
 
     def worthResigningOnStars(self, player, coach=None, team=None) -> bool:
         """The simple floor under every re-sign (`FO_RESIGN_MIN_RATING`): a player under 3

@@ -4686,6 +4686,18 @@ class PlayerManager:
         pool = [fa for fa in (getattr(self, 'freeAgents', None) or [])
                 if fa is not None and getattr(getattr(fa, 'position', None), 'value', None) == posValue
                 and getattr(fa, 'team', 'Free Agent') in ('Free Agent', None)]
+        budget = self._planMarketBudget(team, contractShift)
+        if budget is not None:
+            # ⚠️ ONLY WHO THE TEAM CAN PAY AT HIS ASKING SALARY (owner, 2026-11-18). With
+            # salaries charging, the plan counted on the best free agent left at its pick
+            # whatever he cost, so an unfunded team let its own 78 walk expecting another
+            # 78, then found one only as a leftover on a cheap one-season deal, and did the
+            # same again a season later. A bargain the market might throw up is not a plan.
+            from managers import payroll
+            _signs = signsHere
+
+            def signsHere(fa):
+                return _signs(fa) and payroll.askingSalary(fa) <= budget
         if k == 1:
             taken = sum(self._planOpenSlots(brain, t, posValue, 1, contractShift, intent)
                         for t in ahead)
@@ -4729,6 +4741,33 @@ class PlayerManager:
         candidates.sort(key=lambda fa: -valueFn(fa, getattr(team, 'coach', None), team=team))
         picked = candidates[taken:taken + count]
         return picked + [None] * (count - len(picked))
+
+    def _planMarketBudget(self, team, contractShift: int = 0):
+        """With salaries charging, the most this team could pay one new signing a season:
+        the re-sign step's budget test (`maxAffordable` over FA_RESIGN_BUDGET_SEASONS) on the
+        contracts it already holds past this offseason. None when salaries do not charge or
+        its finances are unknown (the budget fails open)."""
+        cache = self.__dict__.setdefault('_planMarketCache', {})
+        key = ('budget', getattr(team, 'id', id(team)), int(contractShift))
+        if key in cache:
+            return cache[key]
+        cache[key] = self._planMarketBudgetUncached(team, contractShift)
+        return cache[key]
+
+    def _planMarketBudgetUncached(self, team, contractShift):
+        try:
+            from managers import payroll
+            from constants import FA_RESIGN_BUDGET_SEASONS
+            tid = getattr(team, 'id', None)
+            if not payroll.salariesActive() or not payroll.hasFinances(tid):
+                return None
+            income, upkeep = payroll.financesOf(tid)
+            contracts = payroll.schedule(team, preDecrement=int(contractShift) > 0)
+            return payroll.maxAffordable(contracts, int(FA_RESIGN_BUDGET_SEASONS),
+                                         payroll.balanceOf(tid), income, upkeep,
+                                         seasons=FA_RESIGN_BUDGET_SEASONS)
+        except Exception:
+            return None
 
     def projectedMarketPool(self, brain, teams, contractShift: int = 0, intent: dict = None) -> list:
         """Next offseason's free agent market as this offseason sees it: today's pool after

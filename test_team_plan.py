@@ -7,6 +7,7 @@ ratings, not just the overall. and coaches should have a preference."
 
 Run: .venv/bin/python -m pytest -q test_team_plan.py
 """
+import pytest
 from floosball_player import Position
 from managers.frontOfficeBrain import FrontOfficeBrain
 from test_rookie_draft import FakePlayer, FakeTeam, Harness
@@ -421,3 +422,37 @@ def test_a_star_whose_deal_ends_in_the_long_view_is_assumed_kept():
     plan = h.positionPlan(brain, team, Position.QB, faOrder=[team], horizon=5)
     assert plan[2][0]['player'] is not star, plan
     print("PASS a star whose deal ends in the long view is assumed kept")
+
+
+def test_with_salaries_the_plan_counts_only_free_agents_the_team_can_pay(monkeypatch):
+    """Owner, 2026-11-18: a team plans on the free agent it can pay at his asking salary,
+    not a bargain the market might throw up. The same 86 RB that covers the position when
+    the team can afford him leaves the need open when it cannot."""
+    from managers import payroll
+    monkeypatch.setattr(payroll, 'salariesActive', lambda: True)
+    monkeypatch.setattr(payroll, 'hasFinances', lambda tid: True)
+    monkeypatch.setattr(payroll, 'financesOf', lambda tid: (0.0, 0.0))
+    monkeypatch.setattr(payroll, 'schedule', lambda team, preDecrement=False, exclude=None: [])
+    monkeypatch.setattr(payroll, 'askingSalary', lambda p, unit=None, prospect=False: 500)
+    team = FakeTeam(1, 'Club')
+    team.rosterDict = {}
+    rookies = [FakePlayer(1, 76, Position.RB, 'RB Rookie'), FakePlayer(2, 70, Position.TE, 'TE Rookie')]
+    brain = PlanBrain({'RB Rookie': 84, 'TE Rookie': 80}, teams=[team])
+    pool = [_freeAgent(800, 86, Position.RB, 'Market RB')]
+    monkeypatch.setattr(payroll, 'balanceOf', lambda tid: 5000)
+    assert _pick(team, rookies, brain, pool=pool) == 'TE Rookie'
+    monkeypatch.setattr(payroll, 'balanceOf', lambda tid: 300)
+    assert _pick(team, rookies, brain, pool=pool) == 'RB Rookie'
+
+
+def test_continuity_keeps_a_starter_unless_the_replacement_is_clearly_better(monkeypatch):
+    from managers import payroll
+    from constants import FO_RESIGN_CONTINUITY_RATING
+    brain = object.__new__(FrontOfficeBrain)
+    brain.planResignTerms = {7: (3, 3, 0.0)}
+    p = FakePlayer(7, 80, Position.QB, 'Walk Year QB')
+    monkeypatch.setattr(payroll, 'resignLimitActive', lambda: False)
+    allowance = brain._continuityAllowance(p)
+    assert allowance == pytest.approx(FO_RESIGN_CONTINUITY_RATING * 3 * 1.0, rel=0.2)
+    monkeypatch.setattr(payroll, 'resignLimitActive', lambda: True)
+    assert brain._continuityAllowance(p) == 0.0          # the re-sign limit still decides

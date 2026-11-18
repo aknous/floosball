@@ -3354,6 +3354,10 @@ FO_DEVELOPING_HEADROOM = 2
 # by this margin (in value points). Slots then go to the biggest surpluses
 # first, so a team spends them where the incumbent genuinely wins.
 FO_RESIGN_SURPLUS_MARGIN = 0.5
+# Continuity (owner, 2026-11-18): once salaries charge, a walk-year starter is kept unless the
+# team plan without him is better by this many rating points (half a star tier) for each
+# season he would hold the slot (`FrontOfficeBrain._continuityAllowance`).
+FO_RESIGN_CONTINUITY_RATING = float(_os.environ.get('FLOOS_CONTINUITY', '4.0'))
 # ⚠️ A WALK-YEAR PLAYER UNDER 3 STARS IS NOT RE-SIGNED (owner, 2026-10-03: "not
 # re-signing low star rated players and take a chance with FA or rookie draft to
 # improve"). Rated under this (2 stars or fewer) he walks, and the slot goes to free
