@@ -40,6 +40,38 @@ What the game is for. Check features against this before building them.
   → This vetoed the 498b→498c letter-burn as a mechanic (it implied a restart). The lore survives
   as the Cores' own fear — motive for the opponent, never a thing that happens to your league.
 
+## PAUSED — salaries and the free agency market (2026-11-17)
+
+Salaries still ship switched off (`SALARIES_CHARGE_ENABLED` False). Where it stands:
+
+**Done on this branch** (`6e50b160`, `9aaad585`; see CLAUDE.md, Payroll, "The last call"):
+- An open slot can always offer a leftover star the minimum in the last call.
+- The upgrade bar falls for teams that can easily pay (`faMarket.upgradeBar`).
+- Teams honor contracts: a market upgrade is a buyout, only for a player a full star tier
+  under his rating in most of 2+ seasons on his deal (`faMarket.buyoutAllowed`).
+- Measured from the season-15 prod snapshot, offseasons 15-17: 84+ free agents unsigned
+  5-7 -> 0-1; market buyouts 0-2 an offseason; no forced cuts.
+
+**Open, in order:**
+1. **Leftover stars still mostly sign with fanless teams at the minimum** on one-season
+   deals (released players and walk-years nobody with money has a slot for). Decide whether
+   that windfall is acceptable.
+2. **Starter turnover is 25-38% a season** (prod without salaries: 24-31%). Buyouts are no
+   longer the cause; walk-year departures, retirements and trades are. Retention target was
+   ~60% of walk-year 76+ players; re-check it on the current code.
+3. **The draft-time re-sign projection budgets the whole contract term**, the real decision
+   only the first 2 seasons (`FA_RESIGN_BUDGET_SEASONS`), so projections read "cannot afford"
+   far more often (~87 lines in one offseason).
+4. Rich teams with 20k-130k Treasuries still have nowhere to spend outside free agency.
+
+**Harness** (re-create from this): pull a prod snapshot, stamp `treasury_first_funded_season`
+to its season in a copy, launch `run_api.py --timing=fast` through a wrapper that sets
+`constants.SALARIES_CHARGE_ENABLED = True` before import, with `DATABASE_DIR`, `PORT`,
+`FLOOS_SYNTH_FANS=1`, `NO_TRADE_VOTES=1`. Read the `FA last call:`, `FA leftovers:`,
+`FA market signing:` and `Re-sign offer:` log lines. Knobs by env: `FLOOS_LC_FLOOR`,
+`FLOOS_RICH_MULT`, `FLOOS_RICH_FLOOR`, `FLOOS_BUYOUT_MARGIN`, `FLOOS_BUYOUT_MIN_SEASONS`.
+⚠️ Run sims detached (`nohup` from a script): a tool timeout kills children of the call.
+
 ## PAUSED — defenders on the game-day copy, and the overall's offense/defense weight (2026-11-04)
 
 Parked so the trading updates can ship this season (owner, 2026-11-05). Pick up here.
