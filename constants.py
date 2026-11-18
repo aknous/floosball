@@ -857,6 +857,12 @@ ONSIDE_AGGR_K = 0.8               # log-odds swing from a timid (-1) to a bold (
 # kicker to the NFL's 52-58 yard cliff.
 FOURTH_KICK_MID = 0.61
 FOURTH_KICK_SCALE = 0.043
+# A kick the coach's curve takes at least FOURTH_KICK_NO_PUNT_AT of the time is never a
+# punt (the go-rate remainder goes to the kick); at FOURTH_KICK_NO_PUNT_FROM or less the
+# go / kick / punt mix is unchanged; linear between. At the default midpoint that is a
+# ~76% make and a ~70% make. Owner 2026-11-12: no punting in range unless the kick is poor.
+FOURTH_KICK_NO_PUNT_FROM = 0.90
+FOURTH_KICK_NO_PUNT_AT = 0.97
 # The sim's median kicker's make curve (measured over the harness league), and the range
 # beyond which he cannot kick at all. Used to recover the kick share the NFL go table
 # implicitly assumes, so the go rate can be conditioned on THIS team's kicker.
@@ -3096,19 +3102,34 @@ COACH_FANTRUST_INDEPENDENT_MAX = 70   # ignores them entirely
 # ONLY as the position-supply deficit fill, and any class left in the database is
 # released into free agency on load rather than being stranded there forever.
 ROOKIE_DRAFT_ENABLED = True
-# The top N slots of the rookie draft take the BEST PROSPECT AVAILABLE by the club's own
-# read of his ceiling, ignoring position value and roster need, kickers excluded (owner,
-# 2026-10-01: "with high picks, prospects are assets"). A top pick is the one chance at a
-# headline prospect, and on the old board the QB multiplier let a 75-ceiling quarterback
-# go #2 while a 99 went #4. After these slots the board shifts from asset value toward
-# NEED (playerManager.rookieNeedWeight).
-# ⚠️ 5 -> 2, AND PURE NEED BY PICK 8 INSTEAD OF THE LAST PICK (owner, 2026-10-17:
-# "hopefully teams are drafting based on need outside of the top couple picks"). At 5
-# slots with a linear ramp to #32, need was ~19% of the decision at #10 and ~44% at #17,
-# and 16% of the picks after #5 landed behind a 4-star+ starter, where a good prospect
-# washes out (prod: Hersh Pruitt #8 behind a 92 TE; SEA's two RBs behind an 84-88).
-ROOKIE_DRAFT_BPA_SLOTS = 2
-ROOKIE_DRAFT_NEED_FULL_SLOT = 8
+# EVERY PICK IS MADE BY NEED (owner, 2026-11-06: "teams just need to be picking by need
+# at all picks"; `playerManager.chooseRookiePick`). The top slots used to take the best
+# prospect available whatever the need (5 slots from 2026-10-01, 2 from 2026-10-17, then
+# a ramp to pure need at pick 8). The top N slots keep two jobs: they never take a
+# kicker unless a kicker is all that is left (owner, 2026-10-01), and they are the picks
+# the re-sign check predicts a team will make (`playerManager.expectedDraftees`; owner,
+# 2026-10-02: a team with a top pick "should have a good idea of which players will be
+# available").
+ROOKIE_DRAFT_TOP_SLOTS = 2
+# ⚠️ NO PICK GOES TO A POSITION A SUPERSTAR HOLDS, NOT EVEN A TOP PICK (owner,
+# 2026-11-04: a top-3 team with a 5-star starter in his prime "and no plans to replace
+# them" should not draft there). A rookie behind him washes out unless he is traded, and
+# a trade may never come. A position is locked when every starting slot there holds a
+# player rated at least this (the 5-star line) who is not past his longevity, not
+# retiring and has more than one season left (`playerManager.superstarLockedPositions`).
+ROOKIE_DRAFT_SUPERSTAR_RATING = 92
+# ⚠️ A CLEAR NEED BEATS THE BEST PLAYER AVAILABLE WHEN THE UPSIDE IS COMPARABLE (owner,
+# 2026-11-04). When the pick a team would make plays behind a STAR it is keeping (rated
+# at least the first line, the 4-star line, same rules as the superstar lock) and a
+# rookie within `ROOKIE_DRAFT_NEED_CEILING_GAP` ceiling points of him plays a position of
+# CLEAR NEED (what he must beat there, `_rookieNeedBar`, is under the second line, the
+# 3-star line, i.e. a starter of 2 stars or below, an open or departing slot, and no
+# better prospect in the pipeline), the team takes the best of those instead. The gap
+# is half a star tier, the "roughly matches" gap the promotion rules use
+# (`FO_PROSPECT_LAST_WINDOW_TODAY_GAP`). Kickers never take a pick this way.
+ROOKIE_DRAFT_STAR_RATING = 84
+ROOKIE_DRAFT_CLEAR_NEED_RATING = 76
+ROOKIE_DRAFT_NEED_CEILING_GAP = 4.0
 
 
 def rookieDraftEnabled() -> bool:
@@ -3481,6 +3502,15 @@ FO_STANDING_ENABLED = True
 # decline is extended over the rest of this horizon. A developing starter needs no such
 # term, because his value already credits growth toward his ceiling.
 FO_STANDING_HORIZON_SEASONS = 3
+# A rookie pick looks further ahead than the rest of the plan (owner, 2026-11-13: teams
+# "have a ceiling expectation for their prospects, so they should be able to see that
+# after 3 seasons theres probably more upside than an ageing or holding steady veteran").
+# `rookiePlanValue` sums its gain over ROOKIE_PLAN_HORIZON_SEASONS, each season past
+# FO_STANDING_HORIZON_SEASONS counted at ROOKIE_PLAN_LATE_SEASON_WEIGHT: those seasons
+# fall past the prospect window, the ceiling read, the veteran's aging and the market are
+# all further from today, and a season further out is worth less to a GM now.
+ROOKIE_PLAN_HORIZON_SEASONS = 5
+ROOKIE_PLAN_LATE_SEASON_WEIGHT = 0.5
 # Free agents are priced over the contract they would sign, not next season alone
 # (`FrontOfficeBrain.contractValue`, owner 2026-11-01): the average projected value across
 # its seasons, so a veteran's declining years cost and a rising player's later years count.
@@ -3592,6 +3622,10 @@ TRADE_CUT_FEE_WEIGHT = 0.25
 # the anchor every surplus-over-replacement number in the front office and the trade
 # market prices against, and it is measured off the pool rather than guessed.
 REPLACEMENT_RATING = 67.0
+# Share of the distance to 1500 a team's ELO gives back at the season reset
+# (`teamManager.updateEloRatings`). The trade market's offseason prior reads the same
+# number (`trading.priorContention`) so the two cannot drift.
+ELO_SEASON_REGRESSION = 0.5
 
 # ============================================================================
 # IN-SEASON AND OFFSEASON TRADING  (docs/TRADING_PLAN.md)
@@ -3651,8 +3685,9 @@ def tradingEnabled(session=None) -> bool:
 #   - the league-wide vote has more yes than no, and
 #   - each team involved with fans gets at least `TRADE_VOTE_FAN_FRACTION` of its fans
 #     (minimum 1) voting yes, and its own fans do not vote it down (more no than yes).
-# "Fans" means ACTIVE fans (owner, 2026-10-30): signed in within
-# SUPPORTER_ACTIVITY_WINDOW_DAYS, or voted on this trade (`tradeVotes.activeFanCounts`).
+# "Fans" means ACTIVE fans: signed in since the trade's season started (an offseason trade
+# runs under the season that just ended), or voted on this trade (`tradeVotes.activeFanCounts`,
+# owner 2026-11-11; was the 14-day SUPPORTER_ACTIVITY_WINDOW_DAYS, which spans two seasons).
 # A team with no active fans needs no fan approvals of its own: the league-wide yes it already
 # needs is the "anyone can approve it" the owner asked for. No vote, or too few fan
 # approvals, and the trade fails.
@@ -3802,6 +3837,28 @@ TRADE_NEED_SENSITIVITY = 2.5
 # between his two halves: a player 20 points better defensively than offensively is worth
 # up to 10 points more to a club that badly needs defense, and 10 less to one that does not.
 TRADE_NEED_MAX_TILT = 1.0
+
+# ---- A coach's offense/defense preference (docs/TEAM_PLAN.md) ----
+# Owner, 2026-11-06: "coaches should have a preference, are they a defensive minded team,
+# offensive, or both?" Read off the attributes every coach already has: defensiveMind minus
+# offensiveMind over FO_SIDE_COACH_SPAN (the full 60-100 attribute range) is the lean, -1
+# offense to +1 defense, and FO_SIDE_COACH_WEIGHT is how much of the side tilt it can supply
+# (`FrontOfficeBrain.sideTilt`, added to the team's own need, `sideNeedTilt`). At 0.5 the
+# most one-sided coach moves a player's read by a quarter of the gap between his offense
+# and defense; a coach with equal minds is neutral.
+FO_SIDE_COACH_SPAN = 40.0
+FO_SIDE_COACH_WEIGHT = 0.5
+# A team planning a later offseason (docs/TEAM_PLAN.md) cannot count on another team's
+# player reaching free agency if he is rated at least this (the 4-star line) and not past
+# his longevity: his team is likely to re-sign him (owner, 2026-11-06). A deal ending after
+# next season is decided by the GM's own re-sign read instead (`walkYearResignIntent`).
+FO_MARKET_KEEP_RATING = 84
+# The team plan's commitments (docs/TEAM_PLAN.md, stage 3): when the re-sign step lets a
+# starter walk because a prospect (or a top-pick rookie) will take over, the FA draft and
+# the washout last look honor it. Saved as {"season": N, "teams": {teamId: {playerId:
+# positionValue}}} so a restart between step 3 and the FA draft keeps it. Season-scoped:
+# `clear_db` deletes it.
+PROSPECT_COMMITMENTS_SETTING = 'prospect_commitments'
 
 # ---- The core a club builds around is NOT a trade asset ----
 # ⚠️ BEING HIGHLY RATED IS NOT THE SAME AS BEING AVAILABLE (owner, 2026-09-15: "teams
@@ -3974,7 +4031,12 @@ TRADE_WINDOW_ENABLED = True
 # qualified and an aging franchise quarterback — the textbook closing window — read as wide
 # open. The measured median regressing share is 17%, so this sits just above it.
 TRADE_WINDOW_DECLINE_HIGH = 0.22
-TRADE_WINDOW_ASCENT_HIGH = 0.70     # this much still climbing = the window is ahead
+# ⚠️ A MAJORITY STILL RISING (2026-11-02; was 0.70). The old bar was set off a spread measured
+# while `classifyArc` called every past-peak player with headroom "developing"; with the label
+# meaning "still rising" no non-contender on the season-11 prod snapshot reached 0.70 (max
+# 0.68), so the window could never open. 'Opening' is a team most of whose weighted starters
+# are still climbing.
+TRADE_WINDOW_ASCENT_HIGH = 0.50
 
 # ⚠️ IT MOVES `nowWeight`, WHICH IS THE ONE DIAL THE WHOLE MARKET ALREADY TURNS ON. A
 # closing contender pays up because next season is worse — the alternative to winning now is
@@ -4027,6 +4089,12 @@ TRADE_PICK_PREMIUM_TOP_SLOTS = 3
 #      the PRIME arc, with `TRADE_TOP_PICK_STAR_MIN_TERM` seasons of contract.
 # Future-draft picks are unaffected: their class does not exist yet.
 TRADE_HEADLINE_PICK_SLOTS = 5
+# ⚠️ THE TOP THREE ARE HEADLINE PICKS IN ANY CLASS (owner, 2026-11-04: "a trade for a top 3
+# pick must have a return that guarantees a 4-5 star impact player, not just a bunch of
+# middle picks and average prospects that equal a star player in total value"). This
+# overrides the 2026-10-01 weak-class exception for slots 1-3; slots 4 to
+# TRADE_HEADLINE_PICK_SLOTS stay headline only when the class projects a 5-star there.
+TRADE_HEADLINE_PICK_ALWAYS_SLOTS = 3
 TRADE_HEADLINE_PICK_CEILING = 92
 TRADE_TOP_PICK_PIECE_DECAY = 0.5
 TRADE_TOP_PICK_STAR_RATING = 84
@@ -4175,6 +4243,64 @@ TRADE_MAX_PIECES = 3                # a trade should read as a sentence
 # is what makes an early pick a real asset and gives the market denominations to settle a
 # gap with.
 TRADE_PICK_HORIZON_SEASONS = 2      # how far out a pick may be traded
+
+# What a pick in each slot band typically becomes, shown to fans on trade votes (owner,
+# 2026-11-04: fans could not tell what a traded pick was worth). Rows are
+# ((first, last), median best rating, share reaching 3 stars, share reaching 4 stars): the
+# best rating a drafted player reaches within five seasons. MEASURED on the CURRENT prospect
+# model, not the league's own drafts, which ran under the old one (owner): 200 generated
+# 48-player classes, drafted 32 deep off an average scout's board (vision 0.5; the league
+# averages ~0.6) and developed in the league's average environment (coach development 83,
+# Training Facility level 3; prod season 11: 82.8 and 2.9). ⚠️ It drafts on rating alone,
+# so it ignores position value and need, and it reads the best rating reached rather than a
+# roster spot. Re-measure whenever prospect generation, development or the class size moves:
+#   .venv/bin/python prospect_redraft_check.py --classes 100 --quick --by-slot --seed 1
+# The public consensus projection of the prospect at each slot (index 0 = pick 1), averaged
+# over generated 48-player classes, for a trade vote's star column on a pick whose class does
+# not exist yet. ⚠️ THE SAME MEASURE AS AN UPCOMING PICK'S STARS (the real class prospect's
+# consensus projection), so a future pick and this year's pick at one slot read alike;
+# PICK_OUTCOME_BY_SLOT's best-rating-reached runs a few points higher and would make every
+# future pick look better than the current draft (owner review, 2026-11-04). Re-measure with:
+#   .venv/bin/python prospect_redraft_check.py --consensus-by-slot --classes 200 --seed 1
+PICK_CONSENSUS_BY_SLOT = (93, 90, 89, 88, 87, 86, 85, 84, 84, 83, 83, 82, 82, 81, 81, 80,
+                          80, 79, 79, 78, 78, 77, 77, 77, 76, 76, 75, 75, 75, 74, 74, 73)
+
+# ⚠️ WHAT THE MARKET PRICES A PICK IN A FUTURE DRAFT ON (`trading.pickSlotSkill`, owner
+# 2026-11-04): the ceiling an average GM reads at each class rank (index 0 = pick 1), the
+# same read the draft board and an upcoming pick's price use (`_ceilingRating`: the
+# projection's ceiling at the GM's vision plus its standing scouting error). It replaced
+# an order-statistic formula fitted to the OLD model (32-player classes, no hidden talent),
+# which put pick 24 at 72 and pick 32 at 57 against 80 and 76 here, so the market priced a
+# future late pick at about nothing while the same slot in the upcoming draft was worth a
+# real prospect. Measured at the league's average vision (0.62); 0.45 and 0.85 move it by
+# under a point. Re-measure whenever prospect generation, scouting or the class size moves:
+#   .venv/bin/python prospect_redraft_check.py --ceiling-by-slot 0.62 --classes 200 --seed 1
+PICK_CEILING_BY_SLOT = (95.1, 92.9, 91.5, 90.4, 89.5, 88.8, 88.1, 87.4, 86.8, 86.2, 85.7,
+                        85.2, 84.6, 84.1, 83.7, 83.2, 82.7, 82.3, 81.9, 81.5, 81.0, 80.5,
+                        80.1, 79.7, 79.2, 78.8, 78.4, 78.0, 77.5, 77.1, 76.6, 76.2)
+
+PICK_OUTCOME_BY_SLOT = (
+    ((1, 3), 92, 1.00, 0.99),
+    ((4, 8), 87, 1.00, 0.85),
+    ((9, 16), 84, 0.98, 0.51),
+    ((17, 24), 80, 0.86, 0.13),
+    ((25, 32), 76, 0.57, 0.03),
+)
+
+# ⚠️ NOBODY USED TO WATCH THE CUPBOARD (owner, 2026-11-03: "there should be some decisions to
+# rebuild pick supply"). A team is SHORT when it holds no pick in any of the next
+# TRADE_PICK_SHORT_DRAFTS drafts (the drafts still to be held, so after the draft has run the
+# window starts next season). A short team lists a player it does not need for a return
+# that must include one (`pick_restock`; a contender only in the offseason).
+# ⚠️ THE PREMIUM A SHORT TEAM PUT ON A PICK IT WAS OFFERED (`TRADE_PICK_SCARCITY_PREMIUM`,
+# 1.5x) IS REMOVED (owner, 2026-11-04): once no trade may take a team's last window pick
+# (below), it could only act on a cupboard emptied before that rule.
+TRADE_PICK_SHORT_DRAFTS = 2
+TRADE_PICK_RESTOCK_ENABLED = True   # read lazily, so a harness can switch it off
+# ⚠️ AND NO TRADE MAY TAKE A TEAM'S LAST PICK IN THOSE DRAFTS (owner, 2026-11-04): a
+# bundle skips it (`TradeMarket._assemble`), a restock payment and the draft-day slot sale
+# (`playerManager.findPickBuyer`) need a second one. Pricing the emptied cupboard instead
+# changed nothing measurable, so it was replaced by this rule.
 
 # ⚠️ A FUTURE PICK IS DISCOUNTED BY SLOT, NOT FLAT, and the measurement says why. Variance
 # by slot over 6,000 simulated classes, as a fraction of the surplus that slot delivers:
