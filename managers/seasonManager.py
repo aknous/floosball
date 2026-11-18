@@ -9200,6 +9200,19 @@ class SeasonManager:
         finally:
             # The market's reduced asks only hold for this FA step.
             from managers import payroll
+            try:
+                left = sorted((p for p in self.playerManager.freeAgents
+                               if not getattr(p, 'willRetire', False)
+                               and float(getattr(p, 'playerRating', 0) or 0) >= 76),
+                              key=lambda p: -float(p.playerRating))
+                logger.info("FA leftovers: " + json.dumps({
+                    'season': season, 'count76': len(left),
+                    'count84': sum(1 for p in left if p.playerRating >= 84),
+                    'players': [{'player': p.name, 'position': p.position.name,
+                                 'rating': round(float(p.playerRating), 1),
+                                 'ask': payroll.askingSalary(p)} for p in left[:20]]}))
+            except Exception as e:
+                logger.debug(f"FA leftovers log failed: {e}")
             for p in self.playerManager.freeAgents:
                 p._marketAsk = None
             payroll.flushContracts()

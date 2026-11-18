@@ -2482,11 +2482,19 @@ FA_COMP_MIN = 0.6
 FA_COMP_MAX = 1.6
 # The last call (owner, 2026-11-01): after the market's passes, every unsigned player rated
 # FA_LAST_CALL_MIN_RATING or more gets one-season offers from each team with a hole at his
-# position or that he would upgrade, at what its budget can spend, down to FA_LAST_CALL_FLOOR of
-# his curve price; he takes the best. A good player never sits out a season.
+# position or that he would upgrade, at what its budget can spend (a team with an open slot
+# can always offer the minimum, since the fill step pays that for the slot anyway); he takes
+# the best rather than sit out a season. FA_LAST_CALL_FLOOR is the share of his curve price a
+# last-call deal counts at as a comparable contract (`payroll.marketRate`), however little
+# he signed for, so leftover-market deals pull prices down without collapsing them.
+# The upgrade bar falls for a team that can easily pay for the upgrade (owner, 2026-11-17,
+# `faMarket.upgradeBar`): the GM's bar while the deal costs its whole room, falling linearly
+# to FA_RICH_BAR_FLOOR of it once the room covers the deal FA_RICH_ROOM_MULT times.
+FA_RICH_ROOM_MULT = float(_os.environ.get('FLOOS_RICH_MULT', '4.0'))
+FA_RICH_BAR_FLOOR = float(_os.environ.get('FLOOS_RICH_FLOOR', '0.25'))
 FA_LAST_CALL_ENABLED = True
 FA_LAST_CALL_MIN_RATING = 76
-FA_LAST_CALL_FLOOR = 0.4
+FA_LAST_CALL_FLOOR = float(_os.environ.get('FLOOS_LC_FLOOR', '0.4'))
 # The re-sign head start (owner, 2026-11-01): a team offers its walk-year players first, at
 # their asking salary less their pull toward it. A player accepts if offer + pull reaches
 # what he thinks he is worth this offseason, a share of his ask drawn in this range (seeded

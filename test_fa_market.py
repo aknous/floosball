@@ -277,3 +277,36 @@ def test_theGreedyFallbackRespectsTheBudget():
     plan = faMarket.planRoster(slots, 2500, enumCap=10)
     assert sum(c for _p, c in plan) <= 2500
     assert sum(1 for p, _c in plan if p is not None) >= 4
+
+
+def test_anOpenSlotCanAlwaysOfferTheMinimumInTheLastCall():
+    # A fanless team with ~0F of room still fills an open slot at the minimum afterwards,
+    # so it can offer an unsigned star that minimum instead.
+    assert faMarket.lastCallOffer(900, 0, 64, openSlot=True) == 64
+    assert faMarket.lastCallOffer(900, -500, 64, openSlot=True) == 64
+    assert faMarket.lastCallOffer(900, 300, 64, openSlot=True) == 300
+    assert faMarket.lastCallOffer(200, 300, 64, openSlot=True) == 200      # never above his ask
+    assert faMarket.lastCallOffer(200, float('inf'), 64, openSlot=True) == 200
+    # An upgrade has no slot the fill step would pay for: only what the budget allows.
+    assert faMarket.lastCallOffer(900, 0, 64, openSlot=False) == 0
+
+
+def test_aCheapLastCallDealCountsAtTheFloorAsAComparable():
+    from constants import FA_LAST_CALL_FLOOR
+    assert faMarket.lastCallComparable(64, 900) == round(FA_LAST_CALL_FLOOR * 900)
+    assert faMarket.lastCallComparable(700, 900) == 700
+
+
+def test_theUpgradeBarFallsForATeamThatCanEasilyPay():
+    from constants import FA_RICH_ROOM_MULT, FA_RICH_BAR_FLOOR
+    bar = 6.0
+    assert faMarket.upgradeBar(bar, 500, 500, 64) == bar                      # takes all its room
+    assert faMarket.upgradeBar(bar, 0, 500, 64) == bar                        # broke
+    assert faMarket.upgradeBar(bar, float('inf'), 500, 64) == bar            # no finances
+    rich = faMarket.upgradeBar(bar, 500 * FA_RICH_ROOM_MULT, 500, 64)
+    assert rich == pytest.approx(bar * FA_RICH_BAR_FLOOR)
+    assert faMarket.upgradeBar(bar, 500 * FA_RICH_ROOM_MULT * 10, 500, 64) == pytest.approx(rich)
+    mid = faMarket.upgradeBar(bar, 500 * (1 + FA_RICH_ROOM_MULT) / 2, 500, 64)
+    assert rich < mid < bar
+    # A deal costing nothing net is judged against the minimum, not a zero.
+    assert faMarket.upgradeBar(bar, 64, -200, 64) == bar

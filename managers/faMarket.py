@@ -351,6 +351,43 @@ def planRoster(options: list, budget: float, top: int = FA_PLAN_TOP, enumCap: in
         chosen[pick[0]] = pick[1]
 
 
+def upgradeBar(bar: float, room: float, cost: float, minimum: int) -> float:
+    """The value a free agent must add over the starter he would replace, for a team with
+    `room` Floobits a season to spend on an upgrade costing `cost` (his salary plus the cut
+    fee, less the released player's salary). The GM's own bar (`bar`) while the deal takes
+    a real share of the budget; falling as the team could pay for it many times over, to
+    FA_RICH_BAR_FLOOR of the bar at FA_RICH_ROOM_MULT times (owner, 2026-11-17: rich teams
+    sat on 20,000-130,000F Treasuries with full rosters while stars went unsigned). The
+    bar only guards against churn the money would be better spent avoiding; a team with
+    nothing else to spend on can take any real upgrade. Never below zero: an upgrade
+    still has to be one. No finances (`room` infinite, the budget fails open) keeps the
+    GM's bar."""
+    from constants import FA_RICH_ROOM_MULT, FA_RICH_BAR_FLOOR
+    if room == float('inf') or room <= 0:
+        return bar
+    ratio = float(room) / max(float(minimum), float(cost), 1.0)
+    t = max(0.0, min(1.0, (ratio - 1.0) / max(1e-9, float(FA_RICH_ROOM_MULT) - 1.0)))
+    return max(0.0, bar * (1.0 - t * (1.0 - float(FA_RICH_BAR_FLOOR))))
+
+
+def lastCallOffer(ask: int, spend: float, minimum: int, openSlot: bool) -> int:
+    """A team's last-call offer: what its budget can spend, never above his ask. For an
+    OPEN slot never under the minimum: the fill step after the market signs someone into
+    that slot at the minimum whatever the budget says (upkeep unpaid if it must), so the
+    team can always offer this player the minimum instead."""
+    offer = int(min(ask, spend)) if spend != float('inf') else int(ask)
+    return max(offer, int(minimum)) if openSlot else offer
+
+
+def lastCallComparable(salary: int, reference: float) -> int:
+    """The salary a last-call deal counts at as a comparable contract. A deal signed near
+    the minimum says what a leftover team could afford, not what he is worth, so it counts
+    at no less than FA_LAST_CALL_FLOOR of his curve price (`reference`): prices still fall
+    for players like him without collapsing."""
+    from constants import FA_LAST_CALL_FLOOR
+    return max(int(salary or 0), int(round(float(FA_LAST_CALL_FLOOR) * float(reference or 0))))
+
+
 def walkAwayPrice(ask: int, value: float, nextValue: float) -> int:
     """The most a team pays: the asking salary, scaled up by how much better this player
     is than its next option (`FA_MAX_BID_EDGE`), never past `FA_MAX_BID_CAP` times it."""
@@ -508,7 +545,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
         # pulls them down. The shrink toward 1.0 in `payroll.marketRate` anchors it to the
         # curve, so it cannot run away in either direction.
         reference = payroll.baseAskingSalary(f) * (FA_OPPORTUNITY_ASK if motive == 'opportunity' else 1.0)
-        payroll.recordContract(f, f.salary, 'lastcall' if passLabel == 'last call' else 'market',
+        counted = lastCallComparable(f.salary, reference) if passLabel == 'last call' else f.salary
+        payroll.recordContract(f, counted, 'lastcall' if passLabel == 'last call' else 'market',
                                season, ask=reference)
         if passLabel == 'last call':
             reason = 'one-season deal'
@@ -612,9 +650,11 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                             continue
                         baseline = value(inc) + float(brain.starterStanding(inc, team, coach))
                         bar = (getattr(pm, '_faCutBars', None) or {}).get(team.id, 6.0)
-                        cands = [f for f in fas if value(f) - baseline >= bar][:FA_LIST_LENGTH]
                         term, release, relSal = None, inc.id, payroll.salaryOf(inc)
                         relFee = int(cutFeeFor(inc))
+                        cands = [f for f in fas if value(f) - baseline >= upgradeBar(
+                            bar, room[team.id], asks[f.id] - relSal + relFee,
+                            payroll.minimumSalary())][:FA_LIST_LENGTH]
                     if not cands:
                         continue
                     if baseline is None:
@@ -710,10 +750,14 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
     # a one-season offer from each team with a hole at his position or that he would
     # upgrade (the market's own rules: the GM's bar, nobody signed this offseason, no
     # protected player, the cut fee), at what its budget can spend after holding a minimum
-    # salary back for its other open slots, never above his ask and never under
-    # FA_LAST_CALL_FLOOR of his curve price. He takes the best offer by salary plus his
-    # pull, an exact tie to the worse team. Next offseason he is back at his full price.
-    from constants import FA_LAST_CALL_ENABLED, FA_LAST_CALL_MIN_RATING, FA_LAST_CALL_FLOOR
+    # salary back for its other open slots, never above his ask. A team with an open slot
+    # can always offer the minimum: the fill step after the market signs someone into that
+    # slot at the minimum anyway (2026-11-17: on a prod snapshot, 5-7 players rated 84+ went
+    # unsigned by the third salaried offseason while fanless teams with open slots, ~0F of
+    # room, filled them with ~65-rated players). He takes the best offer by salary plus his
+    # pull rather than sit out a season, an exact tie to the worse team. Next offseason he
+    # is back at his full price.
+    from constants import FA_LAST_CALL_ENABLED, FA_LAST_CALL_MIN_RATING
     if FA_LAST_CALL_ENABLED:
         minimum = payroll.minimumSalary()
         lcValues = {}
@@ -730,12 +774,16 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                            key=lambda f: -float(f.playerRating))
         for f in leftovers:
             ask = payroll.askingSalary(f)
-            floor = max(minimum, int(round(FA_LAST_CALL_FLOOR * payroll.baseAskingSalary(f))))
+            # He takes the best offer rather than sit out a season, down to the minimum.
+            floor = minimum
             motive = motiveOf(f)
             best = None
+            why = {'released': 0, 'noSlot': 0, 'belowBar': 0, 'belowFloor': 0, 'offers': 0}
+            bestShort = None
             for team in teams:
                 if f.id in released[team.id] or (
                         getattr(f, 'previousTeam', None) == team.name and fanVerdict(f) == 'walk'):
+                    why['released'] += 1
                     continue
                 slots = POS_SLOTS[f.position.value]
                 openHere = [sl for sl in slots if team.rosterDict.get(sl) is None]
@@ -748,22 +796,33 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                             and not signedThisOffseason(team.rosterDict.get(sl))
                             and not isCutProtected(team.rosterDict.get(sl), season)]
                     if not held:
+                        why['noSlot'] += 1
                         continue
                     slot, inc = min(held, key=lambda h: lcValue(team, h[1]))
                     baseline = lcValue(team, inc) + float(brain.starterStanding(inc, team, coach))
                     bar = (getattr(pm, '_faCutBars', None) or {}).get(team.id, 6.0)
-                    if lcValue(team, f) - baseline < bar:
-                        continue
                     releaseId, relSal, fee = inc.id, payroll.salaryOf(inc), int(cutFeeFor(inc))
+                    if lcValue(team, f) - baseline < upgradeBar(
+                            bar, _room(team, payroll), ask - relSal + fee, minimum):
+                        why['belowBar'] += 1
+                        continue
                 otherOpen = sum(1 for sl in SLOTS if team.rosterDict.get(sl) is None) - (1 if releaseId is None else 0)
                 spend = _room(team, payroll) - minimum * max(0, otherOpen) + (relSal - fee if releaseId else 0)
-                offer = int(min(ask, spend)) if spend != float('inf') else int(ask)
+                offer = lastCallOffer(ask, spend, minimum, openSlot=releaseId is None)
                 if offer < floor:
+                    why['belowFloor'] += 1
+                    if bestShort is None or offer > bestShort:
+                        bestShort = offer
                     continue
+                why['offers'] += 1
                 p = teamPull(f, team, ask, (success, comfort))
                 key = (offer + p, -rank.get(team.id, 0))
                 if best is None or key > best[0]:
                     best = (key, team, slot, offer, releaseId, p)
+            logger.info("FA last call: " + json.dumps({
+                'season': season, 'playerId': f.id, 'player': f.name, 'position': f.position.name,
+                'rating': round(float(f.playerRating), 1), 'ask': int(ask), 'floor': int(floor),
+                'bestShortOffer': bestShort, 'signed': best is not None, **why}))
             if best is not None:
                 _key, team, slot, offer, releaseId, p = best
                 sign(team, f, slot, offer, 1, releaseId, 'last call', motive, p, ask)
