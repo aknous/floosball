@@ -367,10 +367,15 @@ def buyoutAllowed(brain, player, season: int) -> bool:
     (released for an upgrade, the cut fee paid) when he has never lived up to the deal:
     at least FA_BUYOUT_MIN_SEASONS seasons played on it with a record, and in most of the
     seasons on record he played at least FA_BUYOUT_UNDERPERFORM_MARGIN (a full star tier)
-    below the rating he carried. One bad season is not a reason ("has to be more than one
-    season of underperforming"). The GM's history reaches back FO_PERF_HISTORY_SEASONS, so
-    a longer deal is judged on its latest seasons."""
-    from constants import FA_BUYOUT_UNDERPERFORM_MARGIN, FA_BUYOUT_MIN_SEASONS
+    below the rating he carried AND below the 3-star line (FO_RESIGN_MIN_RATING, the line
+    a GM will not re-sign a walk-year player under). One bad season is not a reason ("has
+    to be more than one season of underperforming"), and neither is a star playing like a
+    good 4-star (owner, 2026-11-18): measured on prod seasons 11-14, the margin alone made
+    11 of its 22 eligible players stars rated 88+; with the 3-star line, 1 of 12. The GM's
+    history reaches back FO_PERF_HISTORY_SEASONS, so a longer deal is judged on its latest
+    seasons."""
+    from constants import (FA_BUYOUT_UNDERPERFORM_MARGIN, FA_BUYOUT_MIN_SEASONS,
+                           FO_RESIGN_MIN_RATING)
     served = seasonsOnDeal(player)
     if served < int(FA_BUYOUT_MIN_SEASONS):
         return False
@@ -380,7 +385,9 @@ def buyoutAllowed(brain, player, season: int) -> bool:
               if season - served < int(seasonNum) <= season and r and perf]
     if len(onDeal) < int(FA_BUYOUT_MIN_SEASONS):
         return False
-    under = sum(1 for r, perf in onDeal if float(r) - float(perf) >= float(FA_BUYOUT_UNDERPERFORM_MARGIN))
+    under = sum(1 for r, perf in onDeal
+                if float(r) - float(perf) >= float(FA_BUYOUT_UNDERPERFORM_MARGIN)
+                and float(perf) < float(FO_RESIGN_MIN_RATING))
     return 2 * under > len(onDeal)
 
 

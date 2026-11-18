@@ -314,7 +314,7 @@ def test_theUpgradeBarFallsForATeamThatCanEasilyPay():
 
 def test_aContractIsBoughtOutOnlyWhenThePlayerNeverLivedUpToIt():
     from constants import FA_BUYOUT_UNDERPERFORM_MARGIN as m
-    bad = 85 - m
+    bad = min(85 - m, 75)
     brain = SimpleNamespace(performanceMap={
         1: [(15, 85, bad)],                              # one bad season
         2: [(14, 85, bad), (15, 85, bad)],               # two of two
@@ -335,3 +335,18 @@ def test_aContractIsBoughtOutOnlyWhenThePlayerNeverLivedUpToIt():
     assert faMarket.buyoutAllowed(brain, p(5, 4, 1), 15)
     assert not faMarket.buyoutAllowed(brain, p(6, 3, 1), 15)     # one season on record
     assert not faMarket.buyoutAllowed(brain, SimpleNamespace(id=9, term=4, termRemaining=1), 15)
+
+
+def test_aStarPlayingLikeAGoodFourStarIsNotBoughtOut():
+    """Owner, 2026-11-18: a 5-star playing like a still-good 4-star is no buyout. He must
+    also play under the 3-star line, the one a GM will not re-sign a walk-year player under."""
+    from constants import FA_BUYOUT_UNDERPERFORM_MARGIN as m, FO_RESIGN_MIN_RATING as line
+    brain = SimpleNamespace(performanceMap={
+        1: [(14, 92, 92 - m), (15, 92, 92 - m)],               # 92 playing like an 84
+        2: [(14, 90, line - 1), (15, 90, line - 2)],           # 90 playing like a 2-star
+        3: [(14, 80, line - 1), (15, 80, line - 1)],           # under the line, not a tier under
+    })
+    p = lambda i: SimpleNamespace(id=i, term=3, termRemaining=1)
+    assert not faMarket.buyoutAllowed(brain, p(1), 15)
+    assert faMarket.buyoutAllowed(brain, p(2), 15)
+    assert not faMarket.buyoutAllowed(brain, p(3), 15)
