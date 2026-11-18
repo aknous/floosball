@@ -9538,6 +9538,48 @@ class SeasonManager:
                             f"for {term} (room {room}F)")
         return affordable
 
+    def _marketResigns(self, team, expiring, wanted, offers, season, seasons=None) -> list:
+        """The re-sign head start with the market on: [(player, salary, accepted, reduced)]
+        for every player this team makes an offer to, in the GM's priority order.
+
+        The budget test is `_affordableResigns`' (contracts already owed, a minimum held back
+        for every slot still open, over the deal's first `seasons`), but asked one player at
+        a time: the full offer if it fits, else everything the budget has left for him if
+        that is at least the minimum (`reduced`), else no offer. He decides at that salary
+        (`faMarket.acceptsResign`); only a player who accepts takes budget from the next."""
+        from managers import payroll, faMarket
+        if not payroll.salariesActive() or not payroll.hasFinances(getattr(team, 'id', None)):
+            return [(p, offers[id(p)][0], faMarket.acceptsResign(p, offers[id(p)][0], offers[id(p)][1], season),
+                     False) for p in wanted]
+        income, upkeep = payroll.financesOf(getattr(team, 'id', None))
+        balance = payroll.balanceOf(getattr(team, 'id', None))
+        expiringIds = {id(p) for p in expiring}
+        contracts = payroll.schedule(team, preDecrement=True, exclude=expiringIds)
+        retiring = sum(1 for p in payroll.rosterPlayers(team) if getattr(p, 'willRetire', False))
+        minimum = payroll.minimumSalary()
+        out, signed = [], 0
+        for p in wanted:
+            full, pull = offers[id(p)]
+            openAfter = (len(expiring) - signed - 1) + retiring
+            reserve = [(minimum, 1)] * max(0, openAfter)
+            term = payroll.contractTerm(self.playerManager, p, season)
+            room = payroll.maxAffordable(contracts + reserve, term, balance, income, upkeep,
+                                         seasons=seasons)
+            if full <= room:
+                salary, reduced = full, False
+            elif room >= minimum:
+                salary, reduced = int(room), True
+            else:
+                logger.info(f"Payroll: {team.name} cannot afford to re-sign {p.name} "
+                            f"({getattr(p, 'playerRating', 0)}) at any salary (room {room}F)")
+                continue
+            accepts = faMarket.acceptsResign(p, salary, pull, season)
+            out.append((p, salary, accepts, reduced))
+            if accepts:
+                contracts.append((salary, term))
+                signed += 1
+        return out
+
     def _applyRetentionLimits(self) -> None:
         """Per team, decide which EXPIRING players (contract up this offseason) get
         RE-SIGNED vs walk to FA.
@@ -9653,21 +9695,31 @@ class SeasonManager:
                 # then the budget, at that salary, over the deal's first seasons.
                 offers = {id(p): faMarket.resignOffer(p, team, marketStanding, payroll.minimumSalary())
                           for p in wanted}
-                offered = self._affordableResigns(
-                    team, expiring, wanted, salaryFor=lambda p: offers[id(p)][0],
-                    seasons=FA_RESIGN_BUDGET_SEASONS)
+                # ⚠️ PLAYERS CHOOSE (owner, 2026-11-18: "players themselves can decide if
+                # they want to go to free agency, or if they want to stay on a lower
+                # salary"). A team that cannot afford its full offer offers what its budget
+                # allows (never under the minimum) instead of nothing; the player takes it
+                # if that plus his pull toward the team (hometown, loyalty) reaches what he
+                # thinks he is worth, or tests the market. Decided one at a time, so a
+                # player who declines leaves his budget to the next one.
+                decisions = self._marketResigns(team, expiring, wanted, offers, season,
+                                                seasons=FA_RESIGN_BUDGET_SEASONS)
+                offered = [p for p, _sal, _acc, _red in decisions]
                 accepted = []
-                for p in offered:
-                    salary, pull = offers[id(p)]
-                    accepts = faMarket.acceptsResign(p, salary, pull, season)
+                for p, salary, accepts, reduced in decisions:
                     logger.info("Re-sign offer: " + json.dumps({
                         'season': season, 'team': getattr(team, 'abbr', team.name), 'playerId': p.id,
                         'player': p.name, 'position': p.position.name,
                         'rating': round(getattr(p, 'playerRating', 0), 1), 'motive': faMarket.motiveOf(p),
-                        'ask': payroll.askingSalary(p), 'salary': salary, 'accepted': bool(accepts)}))
+                        'ask': payroll.askingSalary(p), 'salary': salary, 'accepted': bool(accepts),
+                        'reduced': bool(reduced), 'fullOffer': offers[id(p)][0]}))
                     if accepts:
                         p._resignSalary = salary
                         accepted.append(p)
+                        if reduced:
+                            logger.info(f"Re-sign: {p.name} ({getattr(p, 'playerRating', 0)}, "
+                                        f"{faMarket.motiveOf(p)}) takes {salary}F to stay with the "
+                                        f"{team.name} (they could not afford {offers[id(p)][0]}F)")
                     else:
                         logger.info(f"Re-sign: {p.name} ({getattr(p, 'playerRating', 0)}, "
                                     f"{faMarket.motiveOf(p)}) turns down the {team.name}'s "
