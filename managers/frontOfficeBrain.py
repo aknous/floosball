@@ -186,6 +186,20 @@ def cutFeeFor(player) -> int:
     if player is None:
         return 0
     seasons = max(0, int(getattr(player, 'termRemaining', 0) or 0))
+    # ⚠️ ONCE SALARIES CHARGE, A CUT IS A BUYOUT OF THE SALARY STILL OWED (owner,
+    # 2026-11-18). The surplus fee was sized for Treasuries with nothing else to pay for:
+    # on a prod-snapshot sim the Tuesdays cut a 78 WR earning 119F a season with 2 seasons
+    # left for 1,100F, two-thirds of their Treasury, then came up 448F short of payroll.
+    # Every payroll shortfall in two runs followed a cut like it. The player's salary for
+    # each season left on his deal (the minimum for a contract signed before salaries).
+    try:
+        from managers import payroll
+        if payroll.salariesActive():
+            if seasons <= 0:
+                return 0
+            return int(seasons * max(payroll.salaryOf(player), payroll.minimumSalary()))
+    except Exception:
+        pass
     surplus = float(getattr(player, 'playerRating', 0) or 0) - REPLACEMENT_RATING
     if seasons <= 0 or surplus <= 0:
         return 0

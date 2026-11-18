@@ -350,3 +350,18 @@ def test_aStarPlayingLikeAGoodFourStarIsNotBoughtOut():
     assert not faMarket.buyoutAllowed(brain, p(1), 15)
     assert faMarket.buyoutAllowed(brain, p(2), 15)
     assert not faMarket.buyoutAllowed(brain, p(3), 15)
+
+
+def test_aStandingOfferMustBeBeatenOnHisScore():
+    """Owner, 2026-11-18: a player who turned down his team keeps its offer as a floor; a
+    new team must beat it on salary plus pull, a tie going to the old team."""
+    want = [Want(0, 20, 'qb', 1, candidates=[(1, 2000)])]
+    # His old offer scores 1,200: the new team opens above it, not at his 1,000 ask.
+    got, _ = resolve({1: 1000}, {1: 'winner'}, want, {20: 0}, lambda pid, tid: 0.0, {},
+                     floors={1: 1200})
+    assert got[1] == (0, 1201)
+    # A team whose walk-away price cannot beat it makes no offer: he keeps the old one.
+    poor = [Want(0, 20, 'qb', 1, candidates=[(1, 1150)])]
+    got, _ = resolve({1: 1000}, {1: 'winner'}, poor, {20: 0}, lambda pid, tid: 0.0, {},
+                     floors={1: 1200})
+    assert got == {}

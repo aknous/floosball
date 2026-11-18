@@ -52,7 +52,16 @@ Salaries still ship switched off (`SALARIES_CHARGE_ENABLED` False). Where it sta
 - Measured from the season-15 prod snapshot, offseasons 15-17: 84+ free agents unsigned
   5-7 -> 0-1; market buyouts 0-2 an offseason; no forced cuts.
 
+**Also done (2026-11-18):** re-sign limit off everywhere once salaries charge; buyouts need a
+player under the 3-star line; players can stay for less; the GM plans only on free agents it
+can pay, with a continuity margin; cuts are buyouts of the salary owed; promotions honor
+contracts and fit the budget; declined re-sign offers stand until the market closes. FA
+market audit (`FA last call:`, `FA leftovers:`, `Re-sign offer:` log lines): no rule
+violations, payroll shortfalls 0, starters gone next season 24-31%.
+
 **Open, in order:**
+0. **Trades still cut contracted players to make room.** Should they honor contracts too?
+   Hometown players do not wait for their drafting team (the plan says they should).
 1. **Leftover stars still mostly sign with fanless teams at the minimum** on one-season
    deals (released players and walk-years nobody with money has a slot for). Decide whether
    that windfall is acceptable.

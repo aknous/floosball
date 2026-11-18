@@ -537,7 +537,7 @@ class _FakeGuy:
     def __init__(self, pid, name, pos=('QB', 1), rating=70):
         self.id, self.name = pid, name
         self.position = _FakePos(*pos)
-        self.playerRating, self.termRemaining, self.term = rating, 2, 2
+        self.playerRating, self.termRemaining, self.term = rating, 2, 3   # a contract already counting down
         self.team, self.previousTeam = None, None
         self.willRetire = False
         self.freeAgentYears = 0
@@ -808,3 +808,17 @@ def test_a_man_acquired_IN_an_offseason_cannot_be_cut_in_that_same_offseason():
     print("PASS an offseason arrival survives that offseason; an in-season one may go")
 
 
+
+
+def test_an_offseason_trade_never_cuts_a_player_signed_this_offseason():
+    """Owner, 2026-10-03: no signing then cutting in the same offseason, on any path. The
+    trade's cut to make room did not check it (prod-snapshot sim: a re-signed WR was cut in
+    the trade pass before the rookie draft)."""
+    pm = _FakePM([])
+    sm = _FakeSM(pm)
+    club = _FakeClub(2, 'Grillmeisters')
+    resigned = _FakeGuy(540, 'Re-signed At Step 3')
+    resigned.term, resigned.termRemaining = 2, 2
+    club.rosterDict = {'qb': resigned}
+    incoming = _FakeGuy(541, 'Star', rating=92)
+    assert tradeManager._cutToMakeRoom(sm, club, incoming, week=None) is None

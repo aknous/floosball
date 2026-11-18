@@ -281,6 +281,8 @@ class StubSM:
     _executeProspectCut = SeasonManager._executeProspectCut
     _promoteProspectsAutonomously = SeasonManager._promoteProspectsAutonomously
     _prospectContractYields = SeasonManager._prospectContractYields
+    _promotionMayBuyOut = SeasonManager._promotionMayBuyOut
+    _promotionFitsBudget = SeasonManager._promotionFitsBudget
 
     def _recordOffseasonEvent(self, *a, **kw):
         pass

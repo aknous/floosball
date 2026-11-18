@@ -8776,6 +8776,8 @@ class SeasonManager:
                 continue
             if isCutProtected(incumbent, getattr(self.currentSeason, 'seasonNumber', 0)):
                 continue
+            if not self._promotionMayBuyOut(brain, incumbent):
+                continue
             if requireBetterToday and not brain.ratedAtLeast(prospect, incumbent, coach,
                                                              strictly=True):
                 continue
@@ -8793,6 +8795,40 @@ class SeasonManager:
         if bestEdge < brain.moveOnBar(coach, base):
             return None
         return bestSlot, bestPlayer
+
+    def _promotionMayBuyOut(self, brain, incumbent) -> bool:
+        """Teams honor their contracts (owner, 2026-11-18): once salaries charge, a
+        promotion displaces a contracted starter only when the free agency market could buy
+        him out (`faMarket.buyoutAllowed`: a full star tier under his rating and under the
+        3-star line in most of 2+ seasons on his deal). Before salaries, the promotion
+        rules alone decide, as they always have."""
+        try:
+            from managers import payroll, faMarket
+            if not payroll.salariesActive():
+                return True
+            season = getattr(self.currentSeason, 'seasonNumber', 0) or 0
+            return faMarket.buyoutAllowed(brain, incumbent, season)
+        except Exception:
+            return True
+
+    def _promotionFitsBudget(self, team, prospect, incumbent, fee: int) -> bool:
+        """Once salaries charge: after the buyout and the promoted prospect's salary, can the
+        team still pay its payroll and upkeep over the re-sign step's first seasons? Fails
+        open without finances, like the budget."""
+        try:
+            from managers import payroll
+            from constants import FA_RESIGN_BUDGET_SEASONS
+            tid = getattr(team, 'id', None)
+            if not payroll.salariesActive() or not payroll.hasFinances(tid):
+                return True
+            income, upkeep = payroll.financesOf(tid)
+            contracts = payroll.schedule(team, exclude={id(incumbent)})
+            term = self.playerManager.promotionTerm(prospect)
+            room = payroll.maxAffordable(contracts, term, payroll.balanceOf(tid) - int(fee),
+                                         income, upkeep, seasons=FA_RESIGN_BUDGET_SEASONS)
+            return payroll.askingSalary(prospect, prospect=True) <= room
+        except Exception:
+            return True
 
     def _prospectContractYields(self, team, prospect, incumbent, brain, coach) -> bool:
         """Does a starter on his PROSPECT CONTRACT give way to this prospect?
@@ -8825,6 +8861,10 @@ class SeasonManager:
         the slot, or None (nothing changed) when the club cannot afford it."""
         from managers.frontOfficeBrain import cutFeeFor
         fee = cutFeeFor(incumbent)
+        if not self._promotionFitsBudget(team, prospect, incumbent, fee):
+            logger.info(f"{team.name} cannot afford the {fee}F buyout of {incumbent.name} "
+                        f"and {prospect.name}'s salary; no promotion")
+            return None
         if not self._chargeCutFee(team, fee):
             logger.info(f"{team.name} cannot afford the {fee}F cut fee to promote "
                         f"{prospect.name}")
@@ -9198,8 +9238,16 @@ class SeasonManager:
         teamManager = self.serviceContainer.getService('team_manager')
         teams = teamManager.teams if teamManager else []
         brain = self._foBrainForOffseason()
-        events = faMarket.runSigningPeriod(self.playerManager, teams, brain, season,
-                                           freeAgencyOrder, {}, leagueHighlights)
+        # ⚠️ THE FILL STEP RUNS EVEN IF THE MARKET RAISES. An exception here used to skip it,
+        # and a sim then played thirteen seasons with roster slots empty (every game with a
+        # missing starter crashed: 8,706 errors) after one bad line in the market.
+        try:
+            events = faMarket.runSigningPeriod(self.playerManager, teams, brain, season,
+                                               freeAgencyOrder, {}, leagueHighlights)
+        except Exception as e:
+            logger.error(f"FA market failed ({e}); filling the holes with the FA draft",
+                         exc_info=True)
+            events = []
         for e in events:
             if e.get('type') == 'market':
                 logger.info(f"FA market: {e['text']}")
@@ -9227,6 +9275,7 @@ class SeasonManager:
                 logger.debug(f"FA leftovers log failed: {e}")
             for p in self.playerManager.freeAgents:
                 p._marketAsk = None
+                p._standingOffer = None
             payroll.flushContracts()
 
     def _recordOffseasonEvent(self, eventType, *, player=None, team=None, detail=None,
@@ -9721,6 +9770,12 @@ class SeasonManager:
                                         f"{faMarket.motiveOf(p)}) takes {salary}F to stay with the "
                                         f"{team.name} (they could not afford {offers[id(p)][0]}F)")
                     else:
+                        # His team's offer stands through the market's main pass
+                        # (`faMarket.runSigningPeriod`): another team must beat it.
+                        p._standingOffer = {
+                            'teamId': getattr(team, 'id', None), 'salary': int(salary),
+                            'score': float(salary) + float(offers[id(p)][1]),
+                            'term': int(payroll.contractTerm(self.playerManager, p, season))}
                         logger.info(f"Re-sign: {p.name} ({getattr(p, 'playerRating', 0)}, "
                                     f"{faMarket.motiveOf(p)}) turns down the {team.name}'s "
                                     f"{salary}F and tests free agency")

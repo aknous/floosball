@@ -3448,10 +3448,18 @@ def _cutToMakeRoom(seasonManager, buyer, incoming, week=None, moves=None,
     # So the exemption that makes the trade rule right is exactly what leaves this hole.
     # And not one still on his promotion contract: a promoted prospect can only stay
     # rostered or be traded, so he is never cut to make room for a trade.
-    from managers.playerManager import isCutProtected
+    from managers.playerManager import isCutProtected, signedThisOffseason
     if isCutProtected(worst, seasonNum):
         logger.info(f"Trade declined: {buyer.name} would have to cut {worst.name}, "
                     f"a promoted prospect")
+        return None
+    # ⚠️ NOBODY SIGNED OR RE-SIGNED THIS OFFSEASON IS CUT, ON THIS PATH TOO (owner,
+    # 2026-10-03). Every other cut path checked it and this one did not: on a prod-snapshot
+    # sim the Grillmeisters re-signed Subray Wizzbang at step 3 and cut him in the trade pass
+    # before the rookie draft, and he signed elsewhere for the minimum.
+    if week is None and signedThisOffseason(worst):
+        logger.info(f"Trade declined: {buyer.name} would have to cut {worst.name}, "
+                    f"signed this offseason")
         return None
     # ⚠️ NO SECOND UPGRADE TEST HERE. `bidFor` already established that the incoming
     # player beats this exact man — on the buyer's own BELIEVED, position-weighted read —

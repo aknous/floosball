@@ -212,7 +212,8 @@ class Want:
 
 
 def resolve(asks: dict, motives: dict, wants: list, rank: dict, pull, room: dict,
-            minRaise: float = FA_MIN_RAISE, opportunityAsk: float = FA_OPPORTUNITY_ASK):
+            minRaise: float = FA_MIN_RAISE, opportunityAsk: float = FA_OPPORTUNITY_ASK,
+            floors: dict = None):
     """Run one market pass to its close.
 
     asks:    {playerId: asking salary}
@@ -221,6 +222,10 @@ def resolve(asks: dict, motives: dict, wants: list, rank: dict, pull, room: dict
     rank:    {teamId: tie order}, lower = the worse team, which wins an exact tie
     pull:    pull(playerId, teamId) -> Floobits
     room:    {teamId: Floobits a season the team can add in new salary (net of releases)}
+
+    floors:  {playerId: score} the player already holds outside this market (his old
+             team's standing re-sign offer, salary plus his pull toward it): an offer must
+             beat it on his score, a tie going to the old team.
 
     Returns ({playerId: (wid, salary)}, events). An event is a dict with `kind`
     ('offer'), team, player, salary, and `over` (the team it displaced, or None).
@@ -270,6 +275,8 @@ def resolve(asks: dict, motives: dict, wants: list, rank: dict, pull, room: dict
                     salary = int(math.ceil(max(opening, needed)))
                 else:
                     salary = int(math.ceil(opening))
+                    if floors and pid in floors:
+                        salary = max(salary, int(math.floor(floors[pid] - p)) + 1)
                 c = cost(w, salary)
                 if salary > maxBid or outstanding.get(w.teamId, 0) + c > room.get(w.teamId, float('inf')):
                     pos[w.wid] += 1        # out of his price range: next on the list
@@ -513,14 +520,38 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
     asks = {}
     unsignedPasses = {}                            # passes a player has gone unsigned
 
+    # ⚠️ A DECLINED RE-SIGN OFFER STAYS OPEN UNTIL THE MARKET CLOSES (owner, 2026-11-18).
+    # A player who turned his team down used to lose that offer outright, and about half of
+    # them ended on a minimum one-season deal elsewhere (one turned down 896F and signed for
+    # 65F). Now his old team holds the slot and the salary (`_standingOffer`, set by the
+    # re-sign step): another team must beat it on his score, salary plus pull, in any pass
+    # or the last call, and if nobody does he takes it. Testing the market can only leave
+    # him better off. ⚠️ Closing it after the first pass locked a player into a reduced
+    # offer the later, cheaper passes or the last call would have beaten (an 86 QB took 90F
+    # for three seasons after a quiet first pass).
+    standing = {}                                  # playerId -> (team, slot, salary, score, term)
+    for f in pm.freeAgents:
+        so = getattr(f, '_standingOffer', None)
+        team = byId.get((so or {}).get('teamId'))
+        if not so or team is None or getattr(f, 'willRetire', False):
+            continue
+        taken = {v[1] for v in standing.values() if v[0] is team}
+        slot = next((sl for sl in POS_SLOTS.get(f.position.value, ())
+                     if team.rosterDict.get(sl) is None and sl not in taken), None)
+        if slot is None:
+            logger.info(f"FA market: the {team.name}'s offer to {f.name} lapses, no open slot")
+            continue
+        standing[f.id] = (team, slot, int(so['salary']), float(so['score']), int(so['term']))
+
     # The team's own prospect takes an open slot first when he beats the best free agent
     # it could sign there (`prospectTakesSlot`, unchanged from the FA draft).
     for team in teams:
         coach = getattr(team, 'coach', None)
+        heldForOffer = {v[1] for v in standing.values() if v[0] is team}
         for posVal, slots in POS_SLOTS.items():
             for slot in slots:
-                if team.rosterDict.get(slot) is not None:
-                    continue
+                if team.rosterDict.get(slot) is not None or slot in heldForOffer:
+                    continue                    # filled, or held for a standing offer
                 pros = [p for p in (getattr(team, 'prospects', None) or [])
                         if getattr(p, 'is_prospect', False) and p.position.value == posVal]
                 if not pros:
@@ -585,11 +616,14 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
         # pulls them down. The shrink toward 1.0 in `payroll.marketRate` anchors it to the
         # curve, so it cannot run away in either direction.
         reference = payroll.baseAskingSalary(f) * (FA_OPPORTUNITY_ASK if motive == 'opportunity' else 1.0)
-        counted = lastCallComparable(f.salary, reference) if passLabel == 'last call' else f.salary
-        payroll.recordContract(f, counted, 'lastcall' if passLabel == 'last call' else 'market',
-                               season, ask=reference)
+        if passLabel != 'standing offer':      # a re-sign, which records no comparable
+            counted = lastCallComparable(f.salary, reference) if passLabel == 'last call' else f.salary
+            payroll.recordContract(f, counted, 'lastcall' if passLabel == 'last call' else 'market',
+                                   season, ask=reference)
         if passLabel == 'last call':
             reason = 'one-season deal'
+        elif passLabel == 'standing offer':
+            reason = 'nobody beat his old offer'
         else:
             reason = REASONS[motive] if pullValue > 0 or motive == 'opportunity' else 'for the money'
         freeAgencyDict[f"{team.name}_{f.name}"] = {
@@ -635,9 +669,13 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
 
         wants, wid = [], 0
         room = {}
+        holding = {}                               # teamId -> {slot: salary} it is holding
+        for pid, (t, sl, sal, _score, _term) in standing.items():
+            holding.setdefault(t.id, {})[sl] = sal
         for team in teams:
             coach = getattr(team, 'coach', None)
-            room[team.id] = _room(team, payroll)
+            heldHere = holding.get(team.id, {})
+            room[team.id] = _room(team, payroll) - sum(heldHere.values())
             values = {}
 
             def value(p):
@@ -658,6 +696,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
             def eligible(f):
                 if f.id in released[team.id]:
                     return False            # not back the same offseason he was let go
+                if f.id in standing and standing[f.id][0] is team:
+                    return False            # its offer to him already stands
                 if (getattr(f, 'previousTeam', None) == team.name and fanVerdict(f) == 'walk'):
                     return False            # his own fans wanted him gone
                 return True
@@ -671,6 +711,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                         if getattr(p, 'is_prospect', False) and p.position.value == posVal]
                 for slot in slots:
                     inc = team.rosterDict.get(slot)
+                    if slot in heldHere:
+                        continue                # held for a standing re-sign offer
                     if inc is None:
                         # An open slot: anyone, best first. Signed over the team's own
                         # prospect, the deal covers the seasons left on his window.
@@ -712,7 +754,7 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
             # every open slot has its minimum held back.
             if drafts:
                 minimum = payroll.minimumSalary()
-                openSlots = sum(1 for s in SLOTS if team.rosterDict.get(s) is None)
+                openSlots = sum(1 for s in SLOTS if team.rosterDict.get(s) is None and s not in heldHere)
                 budget = room[team.id] - minimum * openSlots
 
                 def costOf(d, f, salary):
@@ -755,7 +797,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                                       releaseFee=d['relFee'], term=d['term']))
                     wid += 1
 
-        signings, offers = resolve(asks, motives, wants, rank, pull, room)
+        floors = {pid: v[3] for pid, v in standing.items()}
+        signings, offers = resolve(asks, motives, wants, rank, pull, room, floors=floors)
         for e in offers:
             f = poolById[e['player']]
             t = byId[e['team']]
@@ -781,6 +824,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
             sign(team, f, w.slot, salary, w.term or payroll.contractTerm(pm, f, season), w.release,
                  passNo, motives[pid], pull(pid, team.id), asks[pid])
         signedIds = set(signings)
+        # Signed elsewhere: his old team's slot and money are free for the next pass.
+        standing = {pid: v for pid, v in standing.items() if pid not in signedIds}
         for f in pool:
             if f.id not in signedIds:
                 unsignedPasses[f.id] = unsignedPasses.get(f.id, 0) + 1
@@ -821,13 +866,19 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
             best = None
             why = {'released': 0, 'noSlot': 0, 'belowBar': 0, 'belowFloor': 0, 'offers': 0}
             bestShort = None
+            heldSlots = {}                      # slots held for standing offers, by team
+            for pid2, (t2, sl2, *_rest) in standing.items():
+                heldSlots.setdefault(t2.id, set()).add(sl2)
             for team in teams:
                 if f.id in released[team.id] or (
                         getattr(f, 'previousTeam', None) == team.name and fanVerdict(f) == 'walk'):
                     why['released'] += 1
                     continue
+                if f.id in standing and standing[f.id][0] is team:
+                    continue                    # its standing offer is his fallback below
                 slots = POS_SLOTS[f.position.value]
-                openHere = [sl for sl in slots if team.rosterDict.get(sl) is None]
+                openHere = [sl for sl in slots if team.rosterDict.get(sl) is None
+                            and sl not in heldSlots.get(team.id, ())]
                 coach = getattr(team, 'coach', None)
                 if openHere:
                     slot, releaseId, relSal, fee = openHere[0], None, 0, 0
@@ -865,10 +916,21 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                 'season': season, 'playerId': f.id, 'player': f.name, 'position': f.position.name,
                 'rating': round(float(f.playerRating), 1), 'ask': int(ask), 'floor': int(floor),
                 'bestShortOffer': bestShort, 'signed': best is not None, **why}))
+            if best is not None and f.id in standing and best[0][0] <= standing[f.id][3]:
+                best = None                      # his old team's offer is still the best
             if best is not None:
                 _key, team, slot, offer, releaseId, p = best
-                sign(team, f, slot, offer, 1, releaseId, 'last call', motive, p, ask)
+                if sign(team, f, slot, offer, 1, releaseId, 'last call', motive, p, ask):
+                    standing.pop(f.id, None)
 
+    # Nobody beat his old team's standing offer: he takes it.
+    for pid, (t, sl, sal, _score, term) in list(standing.items()):
+        f = next((x for x in pm.freeAgents if getattr(x, 'id', None) == pid), None)
+        if f is None:
+            continue
+        ask = payroll.askingSalary(f)
+        sign(t, f, sl, sal, term, None, 'standing offer', motiveOf(f),
+             teamPull(f, t, ask, (success, comfort)), ask)
     # Whoever the market could not place keeps the price he fell to for the hole-filling
     # step that follows (`payroll.askingSalary` honors `_marketAsk`), instead of jumping
     # back to his full price: a star nobody could afford signs cheaper rather than sitting.
