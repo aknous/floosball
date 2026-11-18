@@ -8267,11 +8267,23 @@ class SeasonManager:
             votes = tradeVotesEnabled()
             # `week=None` is what tells the valuation this is the offseason: whole
             # seasons of control, and contention at parity.
+            # Once salaries charge there is no re-sign limit, so whether a walk-year player
+            # is leaving is the GM's own projected decision (budget included), the same
+            # read the in-season passes get from `projectedResigns`.
+            resignIntent = None
+            from managers import payroll as _payroll
+            if not _payroll.resignLimitActive():
+                try:
+                    resignIntent = self.walkYearResignIntent(
+                        brain, list(getattr(teamManager, 'teams', None) or []),
+                        getattr(self.currentSeason, 'freeAgencyOrder', None) or [])
+                except Exception as e:
+                    logger.warning(f"trade pass: re-sign intent unavailable: {e}")
             entries = tradeManager.runWeeklyPass(
                 self.playerManager, teamManager, brain, season, None,
                 draftOrder=self._draftOrderIds(),
                 excludeTeamIds=tradeVotes.openTeamIds() if votes else None,
-                pickTrades=not postFa, afterFaDraft=postFa)
+                pickTrades=not postFa, afterFaDraft=postFa, resignIntent=resignIntent)
             if votes:
                 if postFa:
                     tradeVotes.propose(self, entries, season, None, tradeVotes.PHASE_POST_FA,
@@ -13055,9 +13067,8 @@ class SeasonManager:
     def _resignLimitOn() -> bool:
         """The per-offseason re-sign limit applies until salaries start; then the
         Treasury limits retention instead (docs/TREASURY_PAYROLL_PLAN.md §5)."""
-        from constants import RESIGN_LIMIT_ENABLED
         from managers import payroll
-        return RESIGN_LIMIT_ENABLED and not payroll.salariesActive()
+        return payroll.resignLimitActive()
 
     def _projectsAsStarProspect(self, brain, team, player) -> bool:
         """A player on a prospect contract whom the GM reads as reaching 4 stars or better

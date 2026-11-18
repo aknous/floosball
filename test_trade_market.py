@@ -656,6 +656,29 @@ def test_the_best_expiring_players_are_the_ones_kept():
           f"({sorted((p.playerRating for p in kept), reverse=True)}), the rest are surplus")
 
 
+def test_with_salaries_charging_the_gm_plan_decides_who_leaves_not_the_limit(monkeypatch):
+    """Owner, 2026-11-18: once salaries charge there is no re-sign limit, "the limiting
+    factor is now salaries". Who is leaving is the GM's projected re-sign decision
+    (`resignIntent`, budget included); a player with no projection is not assumed gone."""
+    from managers import payroll
+    monkeypatch.setattr(payroll, 'resignLimitActive', lambda: False)
+    seller = FakeTeam(1, 'Rebuild', wins=2, losses=12)
+    other = FakeTeam(2, 'Other')
+    _congest(seller, ratings=(92, 88, 84, 80), position=Position.WR)
+    expiring = sorted((p for p in seller.rosterDict.values()
+                       if p is not None and p.termRemaining <= 1),
+                      key=lambda p: -p.playerRating)
+    market = _market([seller, other], freeAgents=[FakePlayer(99, 74)], week=20)
+    # The GM keeps the top three (more than the old limit of 2) and lets the 80 go.
+    market.resignIntent = {p.id: p.playerRating > 80 for p in expiring}
+    assert market._cannotKeep(seller) == {id(p) for p in expiring if p.playerRating == 80}
+    # No projection: nobody is assumed to be leaving.
+    fresh = _market([seller, other], freeAgents=[FakePlayer(99, 74)], week=20)
+    assert fresh._cannotKeep(seller) == set()
+    why = fresh.sellerWhy(seller, expiring[-1], 'expiring_surplus')
+    assert 'only' not in why and 're-signing plans' in why
+
+
 def test_the_buyer_prices_a_walk_year_player_through_ITS_OWN_cap():
     """⚠️ ONE RULE, BOTH SIDES. The seller was pricing a keepable star on the contract that
     would follow while the buyer still priced him as a thirteen-week rental — ask 108

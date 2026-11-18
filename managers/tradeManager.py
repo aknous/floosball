@@ -1622,8 +1622,12 @@ class TradeMarket:
             return 1.0
 
     def _wouldMakeTheCut(self, team, player) -> bool:
-        """If this club acquired him, would he be one of the walk-years it re-signs?"""
+        """If this club acquired him, would he be one of the walk-years it re-signs?
+        With the re-sign limit off (salaries charging): could it afford to."""
         from constants import RESIGN_LIMIT_PER_OFFSEASON
+        from managers import payroll
+        if not payroll.resignLimitActive():
+            return self._couldAffordToKeep(team, player)
         coach = getattr(team, 'coach', None)
         rivals = [p for p in (getattr(team, 'rosterDict', None) or {}).values()
                   if p is not None and p is not player
@@ -1637,6 +1641,25 @@ class TradeMarket:
             mine = getattr(player, 'playerRating', 0) or 0
             better = sum(1 for p in rivals if (getattr(p, 'playerRating', 0) or 0) > mine)
         return better < int(RESIGN_LIMIT_PER_OFFSEASON)
+
+    def _couldAffordToKeep(self, team, player) -> bool:
+        """Salaries charging: could this club re-sign him at his asking salary on top of
+        what it already owes, over the deal's first FA_RESIGN_BUDGET_SEASONS (the re-sign
+        step's own budget test)? Fails open with no finances, as the budget does."""
+        try:
+            from managers import payroll
+            from constants import FA_RESIGN_BUDGET_SEASONS
+            tid = getattr(team, 'id', None)
+            if not payroll.hasFinances(tid):
+                return True
+            income, upkeep = payroll.financesOf(tid)
+            contracts = payroll.schedule(team)
+            term = payroll.contractTerm(self.playerManager, player, self.season)
+            room = payroll.maxAffordable(contracts, term, payroll.balanceOf(tid), income, upkeep,
+                                         seasons=FA_RESIGN_BUDGET_SEASONS)
+            return payroll.askingSalary(player) <= room
+        except Exception:
+            return True
 
     def _resignPriority(self, team) -> list:
         """This club's expiring players, in the order it would re-sign them.
@@ -1683,11 +1706,22 @@ class TradeMarket:
         that would have to be found and updated if that rule ever came back.
         """
         from constants import RESIGN_LIMIT_PER_OFFSEASON
+        from managers import payroll
         cached = self._cannotKeepCache.get(id(team))
         if cached is not None:
             return cached
-        coach = getattr(team, 'coach', None)
         expiring = self._resignPriority(team)
+        if not payroll.resignLimitActive():
+            # ⚠️ NO LIMIT ONCE SALARIES CHARGE (owner, 2026-11-18: "the limiting factor is
+            # now salaries"). Who is leaving is the GM's projected re-sign decision, budget
+            # included (`resignIntent`); a player it has no projection for is not assumed
+            # to be leaving.
+            result = {id(p) for p in expiring
+                      if getattr(p, 'id', None) in self.resignIntent
+                      and not self.resignIntent[getattr(p, 'id', None)]}
+            self._cannotKeepCache[id(team)] = result
+            return result
+        coach = getattr(team, 'coach', None)
         forced, keepable = set(), []
         pm = self.playerManager
         for p in expiring:
@@ -1778,30 +1812,40 @@ class TradeMarket:
             # re-sign limit" describes a mechanism and reads as jargon; what actually
             # happened is that the team ranked its expiring players, can keep only two, and
             # chose others. Naming them answers the question the sentence raises.
-            ahead = self._resignPriority(team)[:int(RESIGN_LIMIT_PER_OFFSEASON)]
-            names = [getattr(p, 'name', '?') for p in ahead
-                     if getattr(p, 'id', None) != getattr(player, 'id', None)]
-            keptBy = (' and '.join(names) if len(names) < 3
-                      else ', '.join(names[:-1]) + ' and ' + names[-1])
-            # ⚠️ THE OFFSEASON BELONGS TO THE SEASON THAT JUST ENDED (owner, 2026-11-04).
-            # By the time a pass runs there, contracts have ticked down and a walk-year
-            # player has the coming season left, so "the contract is up" and "at season
-            # end" would point at the season already played.
-            limit = int(RESIGN_LIMIT_PER_OFFSEASON)
-            if self.week is None:
-                why = (f"{name} has one season left. The team can re-sign only {limit} "
-                       f"players each offseason "
-                       + (f"and plans to keep {keptBy}, so {name} is expected to leave in "
-                          f"free agency after next season." if names else
-                          f"and {name} is not one of them, so is expected to leave in free "
-                          f"agency after next season."))
+            from managers import payroll as _payroll
+            if not _payroll.resignLimitActive():
+                # Salaries charging: no re-sign limit, only the GM's own plan.
+                if self.week is None:
+                    why = (f"{name} has one season left and is not in the team's re-signing "
+                           f"plans, so is expected to leave in free agency after next season.")
+                else:
+                    why = (f"{name}'s contract ends this season and {name} is not in the "
+                           f"team's re-signing plans, so is expected to leave in free agency.")
             else:
-                why = (f"{name}'s contract ends this season. The team can re-sign only "
-                       f"{limit} players this "
-                       + (f"offseason and plans to keep {keptBy}, so {name} is expected to "
-                          f"leave in free agency." if names else
-                          f"offseason and {name} is not one of them, so is expected to leave "
-                          f"in free agency."))
+                ahead = self._resignPriority(team)[:int(RESIGN_LIMIT_PER_OFFSEASON)]
+                names = [getattr(p, 'name', '?') for p in ahead
+                         if getattr(p, 'id', None) != getattr(player, 'id', None)]
+                keptBy = (' and '.join(names) if len(names) < 3
+                          else ', '.join(names[:-1]) + ' and ' + names[-1])
+                # ⚠️ THE OFFSEASON BELONGS TO THE SEASON THAT JUST ENDED (owner, 2026-11-04).
+                # By the time a pass runs there, contracts have ticked down and a walk-year
+                # player has the coming season left, so "the contract is up" and "at season
+                # end" would point at the season already played.
+                limit = int(RESIGN_LIMIT_PER_OFFSEASON)
+                if self.week is None:
+                    why = (f"{name} has one season left. The team can re-sign only {limit} "
+                           f"players each offseason "
+                           + (f"and plans to keep {keptBy}, so {name} is expected to leave in "
+                              f"free agency after next season." if names else
+                              f"and {name} is not one of them, so is expected to leave in free "
+                              f"agency after next season."))
+                else:
+                    why = (f"{name}'s contract ends this season. The team can re-sign only "
+                           f"{limit} players this "
+                           + (f"offseason and plans to keep {keptBy}, so {name} is expected to "
+                              f"leave in free agency." if names else
+                              f"offseason and {name} is not one of them, so is expected to leave "
+                              f"in free agency."))
         elif trigger == 'expiring_keeper':
             why = (f"The team could re-sign {name}, so it is asking for more than a player "
                    f"it would otherwise keep.")

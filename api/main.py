@@ -9115,7 +9115,10 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
         walkers = [p for p in (getattr(team, 'rosterDict', None) or {}).values()
                    if p is not None and (getattr(p, 'termRemaining', 99) or 99) <= 1
                    and not getattr(p, 'willRetire', False)]
-        overLimit = max(0, len(walkers) - int(RESIGN_LIMIT_PER_OFFSEASON))
+        # The fallback guess assumes the re-sign limit, which is lifted once salaries charge.
+        from managers import payroll as _payroll
+        overLimit = (max(0, len(walkers) - int(RESIGN_LIMIT_PER_OFFSEASON))
+                     if _payroll.resignLimitActive() else 0)
         for rank, p in enumerate(sorted(walkers,
                                         key=lambda x: getattr(x, 'playerRating', 0))):
             pid = getattr(p, 'id', None)

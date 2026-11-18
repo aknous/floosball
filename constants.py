@@ -2671,11 +2671,12 @@ RESIGN_ONCE_LIMIT = 2             # re-signs allowed with the SAME team before a
 # ⚠️ OFF WHILE PAYROLL IS ON (owner, 2026-10-22, docs/TREASURY_PAYROLL_PLAN.md §5): the
 # treasury limits retention instead, so a rich team keeps its stars and pays for them and a
 # poor team keeps who it can afford. Removed in the same release as salaries, not before.
-# ⚠️ The trade market's `_cannotKeep` still reads RESIGN_LIMIT_PER_OFFSEASON directly;
-# trading is off, and it needs to read payroll before trading returns.
 # Whether the re-sign limit exists at all; once salaries start charging
 # (`payroll.salariesActive`) the Treasury limits retention instead and it is lifted
-# (`SeasonManager._resignLimitOn`).
+# (owner, 2026-11-18: "the limiting factor is now salaries"). ONE definition,
+# `payroll.resignLimitActive`, read by the re-sign step, the Front Office desk and the
+# trade market (`_cannotKeep` / `_wouldMakeTheCut` then use the GM's projected re-sign
+# decision and the budget).
 RESIGN_LIMIT_ENABLED = not _RETENTION_OFF
 RESIGN_LIMIT_PER_OFFSEASON = 2    # max players a team may re-sign per offseason
 

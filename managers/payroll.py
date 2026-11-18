@@ -263,6 +263,15 @@ def salariesActive() -> bool:
     return value
 
 
+def resignLimitActive() -> bool:
+    """Whether the per-offseason re-sign limit (RESIGN_LIMIT_PER_OFFSEASON) applies. It
+    does until salaries start; then the budget limits retention instead (owner,
+    2026-11-18: "the limiting factor is now salaries"). The one definition: the re-sign
+    step, the Front Office desk and the trade market all read it."""
+    from constants import RESIGN_LIMIT_ENABLED
+    return bool(RESIGN_LIMIT_ENABLED) and not salariesActive()
+
+
 def resetSalariesActiveCache() -> None:
     global _activeCache
     _activeCache = (0.0, None)
