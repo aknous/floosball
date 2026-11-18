@@ -782,6 +782,27 @@ class ContractSigning(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 
 
+class SalaryRetention(Base):
+    """Salary a team keeps paying for a player it traded away (owner, 2026-11-18).
+
+    The seller retains `amount` Floobits a season of the player's salary for the rest of
+    the contract as it stood at the trade; the buyer's `players.salary` is lowered by the
+    same amount. `runs_left` counts the payment runs still owed and falls by one at every
+    run. It survives the player being cut or traded on by the buyer (the NHL rule) and
+    ends only when it is paid out or the player retires."""
+    __tablename__ = "salary_retentions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    player_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    team_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)   # who pays
+    to_team_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)   # who it went to
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    runs_left: Mapped[int] = mapped_column(Integer, nullable=False)
+    trade_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    season: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+
+
 class TreasuryIncome(Base):
     """League money paid into a team's Treasury (docs/TREASURY_PAYROLL_PLAN.md §4).
 

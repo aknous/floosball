@@ -34,7 +34,8 @@ from constants import (GM_ACTIVE_WEEK, REPLACEMENT_RATING,
                        TRADE_CANDIDATES_PER_LISTING, TRADE_MAX_PIECES,
                        TRADE_PICK_HORIZON_SEASONS, FO_CUT_UPGRADE_MARGIN,
                        TRADE_MIN_CERTAINTY, TRADE_INQUIRY_ENABLED, CUT_FEE_RATE,
-                       TRADE_CUT_FEE_WEIGHT,
+                       TRADE_CUT_FEE_WEIGHT, TRADE_MIN_RETURN, TRADE_SALARY_RETAIN_MAX,
+                       TRADE_SALARY_RETAIN_STEP, SALARY_FLOOR_RATING,
                        RESIGN_LIMIT_PER_OFFSEASON,
                        TRADE_INQUIRIES_PER_TEAM, TRADE_HUMP_BAND,
                        TRADE_INQUIRY_PREMIUM, TRADE_CORE_PREMIUM,
@@ -63,6 +64,9 @@ LOCKER_ROOM_ATTITUDE = 55       # below this he is dragging the room down
 # horizon mismatch is merely suboptimal and will still be there next week.
 TRIGGER_URGENCY = {
     'expiring_surplus': 0,
+    # A team that cannot pay next season's salaries loses a player at season end anyway
+    # (the forced cut); trading one first at least brings something back.
+    'salary_dump': 0.5,
     'locker_room': 1,
     'blocked_prospect': 2,
     # A short team going nowhere sells to get back into the draft: chosen, not forced.
@@ -149,10 +153,15 @@ class ProspectListing:
 class Bid:
     """What one club offers for one listing, and what it is worth to the SELLER."""
 
-    def __init__(self, team, pieces, value, why=None):
+    def __init__(self, team, pieces, value, why=None, retain: float = 0.0,
+                 retainCost: float = 0.0):
         self.team = team
         self.pieces = pieces        # [{kind, id, name, detail, value}]
         self.value = value
+        # The share of the player's salary the SELLER keeps paying for the rest of his
+        # contract, and what that costs the seller in trade value (owner, 2026-11-18).
+        self.retain = float(retain or 0.0)
+        self.retainCost = float(retainCost or 0.0)
         # ⚠️ THE BUYER'S SIDE WAS NEVER RECORDED. The trigger is the SELLER's reason, so a
         # ledger carrying only that reads as half a conversation: a club is moved for a
         # locker-room problem and nothing says why anyone wanted him.
@@ -481,7 +490,52 @@ class TradeMarket:
         restock = self._restockListing(team, {id(l.player) for l in out})
         if restock is not None:
             out.append(restock)
+        # ⚠️ ALSO ON TOP OF THE CAP: a team that cannot pay what it owes lists salary
+        # whatever else it has on the block (owner, 2026-11-18).
+        dump = self._salaryDumpListing(team, {id(l.player) for l in out})
+        if dump is not None:
+            out.append(dump)
         return out
+
+    def _salaryDumpListing(self, team, taken: set):
+        """A team whose contracts it cannot pay (`payroll.tradeFits` with nothing changed:
+        next season's salaries and upkeep against its money, in season including the
+        income still to come) lists the contract it gets least for its money: the most
+        salary cost over the player's value. Its fans' favorites and its core are kept.
+        The ask is what he is still worth net of his salary, at least `TRADE_MIN_RETURN`;
+        a buyer may need the seller to retain part of the salary (`_retentionFor`)."""
+        if not payroll.salariesActive():
+            return None
+        if payroll.tradeFits(team, balance=self._balanceOf(team)):
+            return None
+        from managers.playerManager import fanVerdict
+        core = self._coreOf(team)
+        best, bestGap = None, None
+        for player in (getattr(team, 'rosterDict', None) or {}).values():
+            if player is None or id(player) in taken or id(player) in core:
+                continue
+            if getattr(player, 'willRetire', False) or wasAcquiredThisSeason(player, self.season):
+                continue
+            if payroll.unpaidRuns(player) <= 0 or payroll.salaryOf(player) <= payroll.minimumSalary():
+                continue
+            try:
+                if fanVerdict(player) == 'keep':
+                    continue
+            except Exception:
+                pass
+            term = int(getattr(player, 'termRemaining', 0) or 0)
+            value = trading.playerValue(self.ratingFor(team, player), term, self.week,
+                                        self.nowWeight(team), self._positionWeight(player),
+                                        futureRating=self._futureRatingFor(team, player))
+            gap = self._salaryCost(team, player, term) - value
+            if bestGap is None or gap > bestGap:
+                best, bestGap = player, gap
+        if best is None:
+            return None
+        ask, floor = self._priceListing(team, best, 'salary_dump')
+        ask = max(float(TRADE_MIN_RETURN), ask)
+        return Listing(team, best, 'salary_dump', ask, min(floor, ask),
+                       why=self.sellerWhy(team, best, 'salary_dump'))
 
     # ------------------------------------------- the blockbuster (offseason)
 
@@ -1089,10 +1143,12 @@ class TradeMarket:
             except Exception:
                 continue
             def worth(team):
-                return trading.playerValue(getattr(p, 'playerRating', 0),
-                                           getattr(p, 'termRemaining', 0), self.week,
-                                           self.nowWeight(team), self._positionWeight(p),
-                                           futureRating=self._futureRatingFor(team, p))
+                value = trading.playerValue(getattr(p, 'playerRating', 0),
+                                            getattr(p, 'termRemaining', 0), self.week,
+                                            self.nowWeight(team), self._positionWeight(p),
+                                            futureRating=self._futureRatingFor(team, p))
+                # his contract travels with him (owner, 2026-11-18)
+                return max(0.0, value - self._salaryCost(team, p))
             candidates.append({'kind': 'player', 'id': getattr(p, 'id', None),
                                'name': getattr(p, 'name', '?'), 'detail': {'slot': slot},
                                'value': worth(seller), 'buyerValue': worth(buyer)})
@@ -1807,6 +1863,12 @@ class TradeMarket:
         name = getattr(player, 'name', 'the player')
         pos = getattr(getattr(player, 'position', None), 'name', '')
 
+        if trigger == 'salary_dump':
+            when = "next season's" if self.week is not None else "the coming season's"
+            return (f"The team cannot afford {when} salaries, and {name} is the contract it "
+                    f"gets the least for, so the team is trading {name} rather than cutting "
+                    f"someone.")
+
         if trigger == 'expiring_surplus':
             # ⚠️ SAY WHAT THE TEAM DECIDED, NOT WHICH RULE IT HIT. "Past the 2-player
             # re-sign limit" describes a mechanism and reads as jargon; what actually
@@ -1941,15 +2003,151 @@ class TradeMarket:
         # code paths that could disagree.
         term = (int(getattr(player, 'termRemaining', 0) or 0)
                 + self.retentionTerm(team, player))
+        backfillRating = self._backfillRating(team, player)
         ask, floor = trading.askAndFloor(
             self.ratingFor(team, player),
-            self._backfillRating(team, player),
+            backfillRating,
             term,
             self.week,
             self.nowWeight(team),
             self._positionWeight(player),
             futureRating=self._futureRatingFor(team, player))
+        if ask > 0 and payroll.salariesActive():
+            # ⚠️ THE CONTRACT, NOT THE PLAYER (owner, 2026-11-18). Selling him saves his
+            # salary, so the seller gives up his value LESS what that salary would buy; and
+            # whoever replaces him is paid too, which the walk-away has to count.
+            cost = self._salaryCost(team, player, term)
+            backfillCost = trading.moneyValue(
+                max(float(SALARY_FLOOR_RATING), min(100.0, backfillRating)), term,
+                self.week, 1.0, self._positionWeight(player))
+            ask = max(float(TRADE_MIN_RETURN), ask - cost)
+            floor = max(0.0, floor - cost + backfillCost)
         return ask, floor
+
+    # ---------------------------------------------------- salaries (owner, 2026-11-18)
+    #
+    # Once salaries charge, a trade moves a CONTRACT. Three rules, all here:
+    #   1. A contract is worth the player's value minus what his salary would buy on the
+    #      free agent market (`_salaryCost`, `trading.moneyValue`): a cheap good player is
+    #      prized, a player paid his market price is worth little more than the salary, an
+    #      overpaid one is a cost.
+    #   2. Both teams must be able to pay what the trade leaves them with
+    #      (`payroll.tradeFits`, checked again at settlement).
+    #   3. A seller may keep paying up to `TRADE_SALARY_RETAIN_MAX` of the salary for the
+    #      rest of the contract (`_retentionFor`): just enough to let the buyer pay him, or
+    #      to make him worth having, and the seller's bar rises by what that costs it.
+
+    def _balanceOf(self, team) -> int:
+        """This team's Treasury, read once per pass (the bids are priced off it)."""
+        tid = getattr(team, 'id', None)
+        cache = self.__dict__.setdefault('_treasuryCache', {})
+        if tid not in cache:
+            cache[tid] = payroll.balanceOf(tid)
+        return cache[tid]
+
+    def _salaryCost(self, team, player, term=None, salary=None) -> float:
+        """What paying this player costs `team` over `term` seasons of control (his
+        contract, plus a re-sign that would follow at his asking salary), in trade value.
+        0 while salaries do not charge."""
+        if player is None or not payroll.salariesActive():
+            return 0.0
+        cur = int(getattr(player, 'termRemaining', 0) or 0)
+        term = cur if term is None else int(term)
+        sal = payroll.salaryOf(player) if salary is None else int(salary)
+        posKey = payroll._positionKey(player)
+        posW = self._positionWeight(player)
+        # ⚠️ MONEY IS NOT WEIGHTED BY CONTENTION. A contender values this season's wins
+        # above next season's (`nowWeight`), but a Floobit is worth the same to it in either
+        # season. Weighted like the player, contention cancels out of every contract and a
+        # contender never pays a market price for a veteran; unweighted, a contender takes
+        # on salary for a win now and a rebuilder sheds it, which is the market.
+        weight = 1.0
+        cost = 0.0
+        if cur > 0 and sal > 0:
+            cost += (trading.moneyValue(payroll.ratingForSalary(sal, posKey),
+                                        cur, self.week, weight, posW)
+                     * self._moneyWeight(team, sal, max(1, payroll.unpaidRuns(player))))
+        if term > cur:
+            ask = payroll.askingSalary(player)
+            bought = payroll.ratingForSalary(ask, posKey)
+            cost += ((trading.moneyValue(bought, term, self.week, weight, posW)
+                      - trading.moneyValue(bought, cur, self.week, weight, posW))
+                     * self._moneyWeight(team, ask, term - cur))
+        return cost
+
+    def _moneyWeight(self, team, salary, runs) -> float:
+        """How much a salary of this size costs THIS team, as a share of what it would buy.
+
+        ⚠️ THE FREE AGENCY MARKET'S RULE, NOT A SECOND ONE (`faMarket.upgradeBar`, owner
+        2026-11-17): in full while the contract takes a real share of what the team can
+        spend, falling to `FA_RICH_BAR_FLOOR` once it could pay it `FA_RICH_ROOM_MULT`
+        times over. A team with a Treasury it has nothing to spend on gives up little by
+        spending it, so a rich team takes on salary for a win and a poor one guards it.
+        Full weight while finances are unknown."""
+        from managers import faMarket
+        tid = getattr(team, 'id', None)
+        if not payroll.hasFinances(tid) or salary <= 0:
+            return 1.0
+        cache = self.__dict__.setdefault('_roomCache', {})
+        key = (tid, int(runs))
+        if key not in cache:
+            cache[key] = payroll.tradeRoom(team, runs=int(runs), balance=self._balanceOf(team))
+        return faMarket.upgradeBar(1.0, cache[key], salary, payroll.minimumSalary())
+
+    def _openSlots(self, team) -> int:
+        return sum(1 for s in payroll.ROSTER_SLOTS
+                   if (getattr(team, 'rosterDict', None) or {}).get(s) is None)
+
+    def _retentionFor(self, listing, buyer, gross, displaced, term):
+        """(share of the salary the seller keeps, the buyer's salary, the buyer's salary
+        cost) for a buyer bidding on `listing.player`, or None when no retention up to
+        `TRADE_SALARY_RETAIN_MAX` lets it pay him and still want him.
+
+        The smallest share, in `TRADE_SALARY_RETAIN_STEP`s, at which the buyer's budget
+        fits (it cuts its weakest man at the position if the slot is filled, paying his
+        buyout now) and he is worth more to it than the man he displaces. 0 whenever no
+        retention is needed, and always while salaries do not charge."""
+        player = listing.player
+        if not payroll.salariesActive():
+            return 0.0, payroll.salaryOf(player), 0.0
+        from managers.frontOfficeBrain import cutFeeFor
+        sal = payroll.salaryOf(player)
+        runs = payroll.unpaidRuns(player)
+        share = payroll.paidShareLeft(self.week)
+        cutMan = self._weakestAt(buyer, player)
+        fee = cutFeeFor(cutMan) if cutMan is not None else 0
+        outgoing = [cutMan] if cutMan is not None else []
+        openSlots = max(0, self._openSlots(buyer) - (0 if cutMan is not None else 1))
+        balance = self._balanceOf(buyer)
+        steps = int(round(float(TRADE_SALARY_RETAIN_MAX) / float(TRADE_SALARY_RETAIN_STEP)))
+        for i in range(0, steps + 1):
+            retain = i * float(TRADE_SALARY_RETAIN_STEP)
+            buyerSal = sal - int(round(sal * retain))
+            if retain > 0 and buyerSal == sal:
+                continue
+            now = int(round(share * buyerSal)) + int(fee)
+            if now > balance:
+                continue        # it must have the Floobits that change hands today
+            if not payroll.tradeFits(buyer, [(buyerSal, runs)], outgoing, lump=now,
+                                     openSlots=openSlots, balance=balance):
+                continue
+            cost = self._salaryCost(buyer, player, term, salary=buyerSal)
+            if gross - cost - displaced > 0:
+                return retain, buyerSal, cost
+            if sal <= 0:
+                break           # nothing to retain: he is simply not worth it
+        return None
+
+    def _retainCost(self, seller, player, retain: float) -> float:
+        """What keeping `retain` of his salary costs the seller: the top slice of the
+        salary it no longer saves (the same amount the buyer saves, so a retention moves
+        value from one team to the other and creates none)."""
+        if retain <= 0 or not payroll.salariesActive():
+            return 0.0
+        sal = payroll.salaryOf(player)
+        kept = sal - int(round(sal * retain))
+        return max(0.0, self._salaryCost(seller, player, salary=sal)
+                   - self._salaryCost(seller, player, salary=kept))
 
     def _bestAvailableAt(self, team, player, week=None):
         """The best man this club could put in that slot WITHOUT trading — a ready
@@ -2111,7 +2309,23 @@ class TradeMarket:
         # is `seasons x surplus x CUT_FEE_RATE` Floobits and the trade scale is
         # `surplus x seasons x weights`, so dividing by the rate and re-applying the weights
         # lands in the same units without inventing an exchange rate.
-        if fee > 0:
+        retain, retainCost = 0.0, 0.0
+        if payroll.salariesActive():
+            # ⚠️ ONCE SALARIES CHARGE THE BUYER PRICES THE CONTRACT, NOT THE PLAYER (owner,
+            # 2026-11-18): his value less what his salary would buy, through the buyer's
+            # own budget. The cut fee drops out of the price: it is a buyout of salary the
+            # buyer owes the cut man either way, so what a cut costs is his play, already
+            # in `displaced`; the buyout is checked as money in `_retentionFor`. A seller
+            # may keep part of the salary to let the buyer pay him, and its bar rises by
+            # what that costs it.
+            plan = self._retentionFor(listing, buyer, gross, displaced, buyerTerm)
+            if plan is None:
+                self.assembleFail['cannotAfford'] = self.assembleFail.get('cannotAfford', 0) + 1
+                return None
+            retain, _buyerSal, salaryCost = plan
+            gross -= salaryCost
+            retainCost = self._retainCost(listing.team, player, retain)
+        elif fee > 0:
             # ⚠️ AT A FRACTION, BECAUSE `displaced` ALREADY CHARGES THIS LOSS. See
             # `TRADE_CUT_FEE_WEIGHT` — converting the fee 1:1 and subtracting it as well
             # charged one loss about three times, and measured, the converted fee came to
@@ -2138,7 +2352,7 @@ class TradeMarket:
         worthToBuyer = net * appetite * self._positionAppetite(player, buyer)
 
         bar = trading.requiredSurplus(
-            listing.ask,
+            listing.ask + retainCost,
             sentiment=self._sentimentOf(player),
             fanTrust01=self._fanTrust(getattr(listing.team, 'coach', None)),
             sameDivision=self._sameDivision(listing.team, buyer),
@@ -2207,7 +2421,7 @@ class TradeMarket:
             return None
 
         return Bid(buyer, pieces, sum(p['value'] for p in pieces),
-                   why=self.buyerWhy(buyer, listing))
+                   why=self.buyerWhy(buyer, listing), retain=retain, retainCost=retainCost)
 
     def rosterWouldImprove(self, buyer, incoming, displaced) -> bool:
         """Does the club actually look better with him in it? (owner, 2026-09-16: "the team
@@ -2669,16 +2883,20 @@ class TradeMarket:
                     continue
                 if wasAcquiredThisSeason(held, self.season):
                     continue
+                # ⚠️ AND THE CONTRACT COMES WITH HIM: the team receiving him pays his
+                # salary, the team sending him saves it (owner, 2026-11-18).
+                value = trading.playerValue(
+                    getattr(held, 'playerRating', 0),
+                    getattr(held, 'termRemaining', 0), self.week, nowW,
+                    self._positionWeight(held),
+                    futureRating=self._futureRatingFor(valuer, held))
+                value = max(0.0, value - self._salaryCost(valuer, held))
                 out.append({
                     'kind': 'player',
                     'id': getattr(held, 'id', None),
                     'name': getattr(held, 'name', '?'),
                     'detail': {'slot': slot},
-                    'value': trading.playerValue(
-                        getattr(held, 'playerRating', 0),
-                        getattr(held, 'termRemaining', 0), self.week, nowW,
-                        self._positionWeight(held),
-                        futureRating=self._futureRatingFor(valuer, held)),
+                    'value': value,
                 })
         return out
 
@@ -2784,10 +3002,14 @@ class TradeMarket:
         runner-up, so the seller captures the second-best valuation instead of the best.
         "Let me shop this around" feels like leverage and is a discount.
         """
-        clearing = [b for b in bids if b is not None and b.value >= listing.floor]
+        # ⚠️ NET OF RETAINED SALARY: a bid that needs the seller to keep paying part of
+        # the contract is worth that much less to it.
+        def worth(b):
+            return b.value - float(getattr(b, 'retainCost', 0.0) or 0.0)
+        clearing = [b for b in bids if b is not None and worth(b) >= listing.floor]
         if not clearing:
             return None
-        return max(clearing, key=lambda b: b.value)
+        return max(clearing, key=worth)
 
 
 def runWeeklyPass(playerManager, teamManager, brain, season: int, week=None,
@@ -2963,6 +3185,7 @@ def settlePickTrade(seasonManager, listing, winner, season: int, dryRun: bool = 
     # follows every offseason trade pass.
     starSlot = None
     star = None
+    starCut = None
     for piece in winner.pieces:
         if piece.get('kind') == 'player':
             star = _findRostered(buyer, piece.get('id'))
@@ -2971,11 +3194,28 @@ def settlePickTrade(seasonManager, listing, winner, season: int, dryRun: bool = 
             starSlot = _openSlotFor(seller, star)
             if starSlot is None:
                 starSlot = _cutToMakeRoom(seasonManager, seller, star, week=None, moves=moves,
-                                          dryRun=dryRun)
+                                          dryRun=True, checkFee=dryRun)
+                if starSlot is not None:
+                    starCut = (getattr(seller, 'rosterDict', None) or {}).get(starSlot)
             if starSlot is None:
                 return None
+    # ⚠️ THE STAR'S CONTRACT GOES WITH HIM (owner, 2026-11-18): the seller must be able to
+    # pay him, and the buyout of anyone it cuts for him.
+    if star is not None:
+        money = _moneyPlan(seasonManager, [(star, buyer, seller, 0.0)], week=None,
+                           cuts=[(seller, starCut)] if starCut is not None else [],
+                           holes={getattr(buyer, 'id', None): 1})
+        if starCut is None:
+            money[getattr(seller, 'id', None)]['openSlots'] = max(
+                0, money[getattr(seller, 'id', None)]['openSlots'] - 1)
+        if not _moneyFits(money):
+            return None
     if dryRun:
         return True
+    if starCut is not None:
+        starSlot = _cutToMakeRoom(seasonManager, seller, star, week=None, moves=moves)
+        if starSlot is None:
+            return None
 
     session = get_session()
     try:
@@ -2997,6 +3237,7 @@ def settlePickTrade(seasonManager, listing, winner, season: int, dryRun: bool = 
     given = _handOverPieces(seasonManager, winner.pieces, buyer, seller, season,
                             sellerSlot=starSlot, phase='offseason')
     if star is not None:
+        _payTransfers(money)
         _mintTradedCard(seasonManager, star, seller, season)
 
     manifest = {
@@ -3137,6 +3378,7 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None,
     # whole.
     moves = []
 
+    cutMan = None
     if swap is None:
         backfill = _findBackfill(seasonManager, seller, player, week=week,
                                  allowSigning=fillHoles)
@@ -3156,17 +3398,41 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None,
             # NEVER has an open slot, and a settlement that requires one shuts every
             # contender out of the market. Measured before this existed: 728 listings and
             # 709 clearing bids across a season, and ZERO trades.
+            # Checked only here; the cut itself waits until the money is known to work.
             buyerSlot = _cutToMakeRoom(seasonManager, buyer, player, week=week, moves=moves,
-                                       dryRun=dryRun)
+                                       dryRun=True, checkFee=dryRun)
             if buyerSlot is None:
                 return None
+            cutMan = (getattr(buyer, 'rosterDict', None) or {}).get(buyerSlot)
     else:
         backfill = None
         buyerSlot = _slotOf(buyer, swap)
         if buyerSlot is None:
             return None         # he moved since the bid was priced
+
+    # ⚠️ AND BOTH TEAMS MUST BE ABLE TO PAY IT (owner, 2026-11-18). Every contract that
+    # changes hands, the buyout, the backfill and the salary that follows a player for the
+    # rest of a paid season, for each team, before anything moves.
+    retain = float(getattr(winner, 'retain', 0.0) or 0.0)
+    pieceMoves = [(held, buyer, seller, 0.0) for held in
+                  (_findRostered(buyer, pc.get('id')) for pc in winner.pieces
+                   if pc.get('kind') == 'player') if held is not None]
+    money = _moneyPlan(
+        seasonManager, [(player, seller, buyer, retain)] + pieceMoves, week=week,
+        cuts=[(buyer, cutMan)] if cutMan is not None else [],
+        backfills=[(seller, backfill[0], backfill[1])] if backfill is not None else [],
+        holes={getattr(seller, 'id', None): 1} if (swap is None and backfill is None) else None)
+    if swap is None and cutMan is None:
+        money[getattr(buyer, 'id', None)]['openSlots'] = max(
+            0, money[getattr(buyer, 'id', None)]['openSlots'] - 1)
+    if not _moneyFits(money):
+        return None
     if dryRun:
         return True
+    if cutMan is not None:
+        buyerSlot = _cutToMakeRoom(seasonManager, buyer, player, week=week, moves=moves)
+        if buyerSlot is None:
+            return None
 
     # ---- 2. move ----------------------------------------------------------
     # ⚠️ RESOLVE EVERY OUTGOING PLAYER BEFORE ANY SLOT IS WRITTEN. The move below puts the
@@ -3202,11 +3468,15 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None,
     given = _handOverPieces(seasonManager, winner.pieces, buyer, seller, season,
                             sellerSlot=slot, resolved=resolved,
                             phase='season' if week is not None else 'offseason')
+    # The money: salary that follows a player for the rest of a paid season, then the
+    # seller's retained share (recorded once the trade has an id, below).
+    _payTransfers(money)
+    salaryBefore = payroll.salaryOf(player)
 
     # ---- 3. backfill ------------------------------------------------------
     # ⚠️ Only when nobody came back the other way. A swap already filled the slot.
     if backfill is not None:
-        _installBackfill(seasonManager, seller, slot, backfill)
+        _installBackfill(seasonManager, seller, slot, backfill, week=week)
         kind, person = backfill
         moves.append(_tradeMove(
             'promotion' if kind == 'prospect' else 'signing', seller, person,
@@ -3231,7 +3501,9 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None,
         'teamAName': seller.name,
         'teamBName': buyer.name,
         'aGave': [{'kind': 'player', 'id': getattr(player, 'id', None),
-                   'name': player.name, 'detail': player.position.name}],
+                   'name': player.name, 'detail': player.position.name,
+                   'salary': salaryBefore,
+                   'retainedSalary': int(round(salaryBefore * retain)) if retain else 0}],
         'bGave': given,
         'price': winner.value,
         'reserve': listing.floor,
@@ -3245,6 +3517,7 @@ def settleTrade(seasonManager, listing, winner, season: int, week=None,
     }
     tradeId = _persistTrade(manifest)
     manifest['tradeId'] = tradeId
+    _applyRetention(player, seller, buyer, retain, season, tradeId)
     _recordTrade(seasonManager, manifest, tradeId)
     _publishTrade(seasonManager, manifest)
     return manifest
@@ -3352,6 +3625,127 @@ def _openSlotFor(team, player):
     return None
 
 
+# ─── Salaries at settlement (owner, 2026-11-18) ─────────────────────────────────────────
+#
+# A trade's money, worked out before anything moves and checked for both teams:
+#   * every player changing teams takes his contract: the receiving team owes its share of
+#     his salary for the payment runs still to come (`payroll.unpaidRuns`), and repays the
+#     sending team for the part of a season already paid that is still to be played
+#     (`payroll.paidShareLeft`: salary follows the player);
+#   * a seller retaining part of the headline player's salary keeps that share for the
+#     same runs (`payroll.addRetention`) and the buyer's salary is lowered by it;
+#   * a cut is a buyout of the unpaid salary (`cutFeeFor`), paid now;
+#   * a backfill signed now pays his share of the season he will play, now, and is owed
+#     the runs after it;
+#   * an offseason hole holds back a minimum salary for the FA draft to fill.
+
+def _moneyPlan(seasonManager, moves, week=None, cuts=(), backfills=(), holes=None) -> dict:
+    """{teamId: {'team', 'incoming', 'outgoing', 'transfer', 'fee', 'openSlots'}}.
+
+    moves:     [(player, fromTeam, toTeam, retain)]  retain = share the sender keeps
+    cuts:      [(team, player)] cut to make room
+    backfills: [(team, kind, person)] signed or promoted to fill a hole now
+    holes:     {teamId: n} slots a team is left to fill later (beyond those already open)
+    """
+    from managers.frontOfficeBrain import cutFeeFor
+    share = payroll.paidShareLeft(week)
+    plan = {}
+
+    def entry(team):
+        tid = getattr(team, 'id', None)
+        if tid not in plan:
+            open_ = sum(1 for sl in payroll.ROSTER_SLOTS
+                        if (getattr(team, 'rosterDict', None) or {}).get(sl) is None)
+            plan[tid] = {'team': team, 'incoming': [], 'outgoing': [], 'transfer': 0,
+                         'fee': 0, 'openSlots': open_}
+        return plan[tid]
+
+    for player, fromTeam, toTeam, retain in moves:
+        sal = payroll.salaryOf(player)
+        runs = payroll.unpaidRuns(player)
+        kept = int(round(sal * float(retain or 0.0)))
+        theirs = sal - kept
+        follow = int(round(share * theirs))
+        src, dst = entry(fromTeam), entry(toTeam)
+        src['outgoing'].append(player)
+        if kept:
+            src['incoming'].append((kept, runs))
+        src['transfer'] -= follow
+        dst['incoming'].append((theirs, runs))
+        dst['transfer'] += follow
+    for team, man in cuts:
+        e = entry(team)
+        e['outgoing'].append(man)
+        e['fee'] += int(cutFeeFor(man))
+    for team, kind, person in backfills:
+        e = entry(team)
+        sal = payroll.askingSalary(person, prospect=(kind == 'prospect'))
+        if kind == 'prospect':
+            try:
+                term = int(seasonManager.playerManager.promotionTerm(person))
+            except Exception:
+                term = 1
+        else:
+            from constants import TRADE_MIDSEASON_SIGNING_TERM
+            term = int(TRADE_MIDSEASON_SIGNING_TERM)
+        later = max(0, term - (0 if payroll.payPhase() == 'unpaid' else 1))
+        e['incoming'].append((sal, later))
+        e['fee'] += int(round(share * sal))
+        e['openSlots'] = max(0, e['openSlots'] - 1)
+    for tid, n in (holes or {}).items():
+        if tid in plan:
+            plan[tid]['openSlots'] = max(0, plan[tid]['openSlots'] + int(n))
+    return plan
+
+
+def _moneyFits(plan) -> bool:
+    """Whether every team in a trade can pay what it leaves them with. Fails open while
+    salaries do not charge."""
+    if not payroll.salariesActive():
+        return True
+    for tid, e in plan.items():
+        team = e['team']
+        now = int(e['transfer']) + int(e['fee'])
+        if now > 0 and payroll.hasFinances(tid) and now > payroll.balanceOf(tid):
+            logger.info(f"Trade declined: {getattr(team, 'name', tid)} cannot pay {now}F now")
+            return False
+        if not payroll.tradeFits(team, e['incoming'], e['outgoing'], lump=now,
+                                 openSlots=e['openSlots']):
+            logger.info(f"Trade declined: {getattr(team, 'name', tid)} cannot pay the "
+                        f"salaries it would take on")
+            return False
+    return True
+
+
+def _payTransfers(plan) -> None:
+    """Move the Floobits that change hands today for salaries that follow a player: every
+    team owed money is paid by the teams that owe it, in proportion."""
+    if not payroll.salariesActive():
+        return
+    payers = [(tid, e['transfer']) for tid, e in plan.items() if e['transfer'] > 0]
+    payees = [(tid, -e['transfer']) for tid, e in plan.items() if e['transfer'] < 0]
+    for payer, owes in payers:
+        total = sum(a for _t, a in payees) or 1
+        for payee, owed in payees:
+            payroll.moveTreasury(payer, payee, int(round(owes * owed / total)))
+
+
+def _applyRetention(player, seller, buyer, retain: float, season: int, tradeId=None) -> int:
+    """Lower the buyer's salary by the share the seller keeps and record what the seller
+    still owes. Returns the retained amount a season."""
+    if retain <= 0 or not payroll.salariesActive():
+        return 0
+    sal = payroll.salaryOf(player)
+    kept = int(round(sal * float(retain)))
+    runs = payroll.unpaidRuns(player)
+    if kept <= 0 or runs <= 0:
+        return 0
+    player.salary = sal - kept
+    payroll.addRetention(getattr(player, 'id', None), getattr(seller, 'id', None),
+                         getattr(buyer, 'id', None), kept, runs, season, tradeId)
+    return kept
+
+
 def _canPayCutFee(team, fee) -> bool:
     """Whether `seasonManager._chargeCutFee` would succeed, charging nothing. Same rule:
     the balance must cover the fee, and an unavailable economy does not block."""
@@ -3375,7 +3769,7 @@ def _canPayCutFee(team, fee) -> bool:
 
 
 def _cutToMakeRoom(seasonManager, buyer, incoming, week=None, moves=None,
-                   dryRun: bool = False):
+                   dryRun: bool = False, checkFee: bool = True):
     """Cut the weakest incumbent at the incoming player's position. Returns the freed
     slot, or None.
 
@@ -3469,7 +3863,9 @@ def _cutToMakeRoom(seasonManager, buyer, incoming, week=None, moves=None,
     # thing left to check here is whether the club can pay.
     fee = cutFeeFor(worst)
     if dryRun:
-        return worstSlot if _canPayCutFee(buyer, fee) else None
+        # `checkFee=False`: the caller is about to make the real cut, which checks the fee
+        # itself as it charges it.
+        return worstSlot if (not checkFee or _canPayCutFee(buyer, fee)) else None
     if not seasonManager._chargeCutFee(buyer, fee):
         return None
     try:
@@ -3564,7 +3960,7 @@ def _findBackfill(seasonManager, team, player, week=None, allowSigning: bool = N
     return best
 
 
-def _installBackfill(seasonManager, team, slot, backfill) -> None:
+def _installBackfill(seasonManager, team, slot, backfill, week=None) -> None:
     """Put the replacement in the vacated slot.
 
     ⚠️ THE PROMOTION BAR DROPS TO NEAR ZERO IN-SEASON, and this is the second of the three
@@ -3608,6 +4004,13 @@ def _installBackfill(seasonManager, team, slot, backfill) -> None:
         person.termRemaining = person.term
         payroll.stampSalary(person)
     team.rosterDict[slot] = person
+    # ⚠️ HE IS PAID FOR THE SEASON HE PLAYS (owner, 2026-11-18). The payment run paid this
+    # season before he signed, so without this a backfill signed in season, or after the
+    # run, played it for nothing. His share of it, now (checked in `_moneyFits`).
+    if payroll.salariesActive():
+        owed = int(round(payroll.paidShareLeft(week) * payroll.salaryOf(person)))
+        if owed > 0:
+            payroll.moveTreasury(getattr(team, 'id', None), None, owed)
     # ⚠️ DELIBERATELY NOT STAMPED `wasAcquiredThisSeason`. Signing a free agent and trading
     # him on is legitimate if somebody wants him (owner, 2026-09-15: "I dont think its an
     # issue for teams to sign a free agent and then trade them again if here's a willing

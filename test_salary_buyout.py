@@ -14,10 +14,26 @@ def _salaries(monkeypatch, on=True):
 
 def test_a_cut_costs_the_salary_still_owed(monkeypatch):
     _salaries(monkeypatch)
+    # Between the contract countdown and the payment run every counted season is unpaid.
+    monkeypatch.setattr(payroll, '_payPhase', 'unpaid')
     assert cutFeeFor(SimpleNamespace(termRemaining=2, salary=119, playerRating=78)) == 238
     # A contract signed before salaries owes the minimum for each season left.
     assert cutFeeFor(SimpleNamespace(termRemaining=3, salary=0, playerRating=90)) == 180
     assert cutFeeFor(SimpleNamespace(termRemaining=0, salary=500, playerRating=90)) == 0
+
+
+def test_a_cut_never_buys_out_a_season_already_paid(monkeypatch):
+    _salaries(monkeypatch)
+    p = SimpleNamespace(termRemaining=2, salary=119, playerRating=78)
+    # In season the payment run already paid this season: one season is owed.
+    monkeypatch.setattr(payroll, '_payPhase', 'season')
+    assert cutFeeFor(p) == 119
+    # After the payment run the coming season is paid: the same.
+    monkeypatch.setattr(payroll, '_payPhase', 'ahead')
+    assert cutFeeFor(p) == 119
+    # A walk-year player in season is owed nothing more.
+    monkeypatch.setattr(payroll, '_payPhase', 'season')
+    assert cutFeeFor(SimpleNamespace(termRemaining=1, salary=300, playerRating=85)) == 0
 
 
 def test_before_salaries_the_surplus_fee_is_unchanged(monkeypatch):

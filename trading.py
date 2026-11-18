@@ -197,6 +197,28 @@ def playerValue(rating: float, termRemaining: int, week: int = None,
                           weight, positionWeight)
 
 
+def moneyValue(boughtRating: float, termRemaining: int, week: int = None,
+               weight: float = 1.0, positionWeight: float = 1.0) -> float:
+    """What a salary costs, on the same scale `playerValue` prices a player (owner,
+    2026-11-18: a contract is worth the player minus what his salary would buy).
+
+    `boughtRating` is what a free agent asking that salary would be rated
+    (`payroll.ratingForSalary`). The salary costs the surplus it would buy over a
+    minimum-salary player (`SALARY_FLOOR_RATING`), season by season over the same control
+    `playerValue` counts, weighted the same way. So a player paid exactly what the free
+    agent market would charge for him is worth about nothing more than his salary, a cheap
+    good player (a rookie deal, a contract from before salaries) keeps his whole value, and
+    an overpaid one is worth less than nothing.
+
+    ⚠️ THE SEASON BEING PLAYED IS COUNTED, though the payment run has already paid it:
+    salary follows the player, so a team taking him on in season repays the seller for the
+    part still to be played (`payroll.paidShareLeft`), which is exactly the present share
+    `playerValue` gives that season."""
+    from constants import SALARY_FLOOR_RATING
+    return _valueOverBase(boughtRating, boughtRating, float(SALARY_FLOOR_RATING),
+                          termRemaining, week, weight, positionWeight)
+
+
 def _controlSplit(termRemaining: int, week: int = None) -> tuple:
     """(present, future) seasons of control. In the offseason the first whole season of the
     contract IS the season about to be played, so it counts as present; everything after

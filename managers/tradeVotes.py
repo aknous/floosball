@@ -185,6 +185,12 @@ def _assetsOf(entry) -> dict:
         p = listing.player
         aGave = [{'kind': 'player', 'id': getattr(p, 'id', None), 'name': p.name,
                   'detail': getattr(getattr(p, 'position', None), 'name', '')}]
+        retain = float(getattr(winner, 'retain', 0.0) or 0.0)
+        if retain > 0:
+            # The seller keeps paying this much of his salary a season (owner, 2026-11-18).
+            sal = int(getattr(p, 'salary', 0) or 0)
+            aGave[0]['salary'] = sal
+            aGave[0]['retainedSalary'] = int(round(sal * retain))
     bGave = []
     for piece in (winner.pieces or []):
         d = piece.get('detail')
@@ -211,7 +217,9 @@ def _serialize(entry) -> tuple:
     else:
         listingJson['playerId'] = getattr(listing.player, 'id', None)
     bidJson = {'pieces': [dict(p) for p in (winner.pieces or [])],
-               'value': float(winner.value or 0), 'why': getattr(winner, 'why', None)}
+               'value': float(winner.value or 0), 'why': getattr(winner, 'why', None),
+               'retain': float(getattr(winner, 'retain', 0.0) or 0.0),
+               'retainCost': float(getattr(winner, 'retainCost', 0.0) or 0.0)}
     return kind, listingJson, bidJson
 
 
@@ -371,7 +379,8 @@ def _rebuild(row, teamManager):
         listing = Listing(seller, player, lj.get('trigger'), lj.get('ask', 0),
                           lj.get('floor', 0), why=lj.get('why'))
     winner = Bid(buyer, [dict(p) for p in (bj.get('pieces') or [])], bj.get('value', 0),
-                 why=bj.get('why'))
+                 why=bj.get('why'), retain=bj.get('retain', 0.0),
+                 retainCost=bj.get('retainCost', 0.0))
     return {'listing': listing, 'winner': winner, 'kind': row.kind}
 
 

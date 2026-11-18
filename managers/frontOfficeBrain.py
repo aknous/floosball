@@ -192,12 +192,17 @@ def cutFeeFor(player) -> int:
     # left for 1,100F, two-thirds of their Treasury, then came up 448F short of payroll.
     # Every payroll shortfall in two runs followed a cut like it. The player's salary for
     # each season left on his deal (the minimum for a contract signed before salaries).
+    # ⚠️ ONLY THE SEASONS NOT YET PAID (`payroll.unpaidRuns`). The payment run pays each
+    # season in the offseason before it, so in season, and after the run, the season
+    # `termRemaining` counts first is already paid; charging it again overcharged every
+    # in-season trade cut and every cut after the run by a season.
     try:
         from managers import payroll
         if payroll.salariesActive():
-            if seasons <= 0:
+            unpaid = payroll.unpaidRuns(player)
+            if unpaid <= 0:
                 return 0
-            return int(seasons * max(payroll.salaryOf(player), payroll.minimumSalary()))
+            return int(unpaid * max(payroll.salaryOf(player), payroll.minimumSalary()))
     except Exception:
         pass
     surplus = float(getattr(player, 'playerRating', 0) or 0) - REPLACEMENT_RATING

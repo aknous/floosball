@@ -59,9 +59,22 @@ contracts and fit the budget; declined re-sign offers stand until the market clo
 market audit (`FA last call:`, `FA leftovers:`, `Re-sign offer:` log lines): no rule
 violations, payroll shortfalls 0, starters gone next season 24-31%.
 
+**Also done (2026-11-18): trades move contracts** (CLAUDE.md, Trading, "a trade moves a
+contract"). Cuts charge only unpaid seasons (in season and after the payment run a cut used to
+pay a season twice); a contract is worth the player less what his salary buys, with money
+weighted by how tight the team's budget is, not by contention; both teams must be able to pay;
+salary follows the player for the rest of a paid season; sellers may retain up to 50%
+(`salary_retentions`, survives the buyer cutting him); teams that cannot pay list salary
+(`salary_dump`). Also fixed: a declined re-sign offer now holds its budget (it left the Jetskis
+186F short). Measured, 2 runs a side from the season-15 snapshot, seasons 16-18: in-season
+trades 19/21 vs baseline 15/19 (an earlier baseline pair 24/27), offseason trades unchanged,
+4-5 salary dumps a run, retention used 0-1 times a run, payroll shortfalls 0 (baseline 0-2,
+from the offer bug). ⚠️ `managers/tradeManager.py`'s logger is not wired into the sim log, so
+"Trade declined" lines never appear there; read trades from the `trades` table.
+
 **Open, in order:**
-0. **Trades still cut contracted players to make room.** Should they honor contracts too?
-   Hometown players do not wait for their drafting team (the plan says they should).
+0. **Hometown players do not wait for their drafting team** (the plan says they should).
+   Frontend: the trade vote card does not show `retainedSalary` yet (the API carries it).
 1. **Leftover stars still mostly sign with fanless teams at the minimum** on one-season
    deals (released players and walk-years nobody with money has a slot for). Decide whether
    that windfall is acceptable.

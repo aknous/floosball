@@ -324,8 +324,9 @@ def rosterPlayers(team) -> list:
 
 
 def seasonPayroll(team) -> int:
-    """This season's payroll: the salaries of everyone on the roster."""
-    return sum(salaryOf(p) for p in rosterPlayers(team))
+    """What the coming payment run owes this team: the salaries of everyone on the
+    roster, plus any salary it retained on players it traded away (`retainedOwed`)."""
+    return sum(salaryOf(p) for p in rosterPlayers(team)) + retainedOwed(getattr(team, 'id', None))
 
 
 def committedPayroll(team, seasonsAhead: int = 1, exclude=None) -> int:
@@ -399,8 +400,15 @@ def contractRuns(player, preDecrement: bool = False) -> int:
     return max(0, t - 1) if preDecrement else max(0, t)
 
 
-def schedule(team, preDecrement: bool = False, exclude=None, skipRetiring: bool = True) -> list:
-    """[(salary, runs)] for the roster's standing contracts."""
+def schedule(team, preDecrement: bool = False, exclude=None, skipRetiring: bool = True,
+             unpaid: bool = False, retained: bool = True) -> list:
+    """[(salary, runs)] for the roster's standing contracts, plus the salary this team
+    retained on players it traded away (`retained`).
+
+    `unpaid`: count each contract's runs as the payment runs it is still owed
+    (`unpaidRuns`), whatever point of the season this is. The trade market uses it: it
+    runs in season and after the payment run, where `termRemaining` counts a season
+    already paid."""
     exclude = exclude or set()
     out = []
     for p in rosterPlayers(team):
@@ -409,10 +417,207 @@ def schedule(team, preDecrement: bool = False, exclude=None, skipRetiring: bool 
         if skipRetiring and getattr(p, 'willRetire', False):
             continue
         sal = salaryOf(p)
-        runs = contractRuns(p, preDecrement)
+        runs = unpaidRuns(p) if unpaid else contractRuns(p, preDecrement)
         if sal > 0 and runs > 0:
             out.append((sal, runs))
+    if retained:
+        out.extend(retainedSchedule(getattr(team, 'id', None)))
     return out
+
+
+# ─── Which seasons of a contract are still unpaid ─────────────────────────────────────
+#
+# The payment run pays the COMING season's salaries in the offseason before it, after the
+# contract countdown. So `termRemaining` counts one season that is already paid except in
+# the window between the countdown (offseason step 3) and the payment run. The pay phase:
+#     'season'  in season: the season being played is paid; the part still to play is
+#               `seasonRemainingFraction(week)` of it
+#     'played'  season end -> step 3: the season just played is still counted, paid, over
+#     'unpaid'  step 3 -> payment run: every season counted is unpaid
+#     'ahead'   after the payment run: the coming season is paid, all of it still to play
+# The season manager moves it at season start, season end, the countdown and the run; a
+# restart rebuilds it (`SeasonManager.restoreForOffseasonResume`).
+
+PAY_PHASES = ('season', 'played', 'unpaid', 'ahead')
+_payPhase = 'season'
+
+
+def setPayPhase(phase: str) -> None:
+    global _payPhase
+    if phase in PAY_PHASES:
+        _payPhase = phase
+
+
+def payPhase() -> str:
+    return _payPhase
+
+
+def unpaidRuns(player) -> int:
+    """How many more payment runs this contract is owed: what a buyout of it costs, and
+    what a team taking him on in a trade will pay from its Treasury."""
+    t = int(getattr(player, 'termRemaining', 0) or 0)
+    return max(0, t - (0 if _payPhase == 'unpaid' else 1))
+
+
+_settlementWeek = None
+
+
+def setSettlementWeek(week) -> None:
+    """The week trades are actually settling in, when it is later than the week they were
+    agreed (a fan vote closes at the deadline): the player changes teams now, so the share
+    of the season that follows him is counted from now."""
+    global _settlementWeek
+    _settlementWeek = int(week) if week else None
+
+
+def paidShareLeft(week=None) -> float:
+    """The part of a season already paid for that is still to be played: what a player's
+    salary owes a team that takes him on now (salary follows the player)."""
+    if _payPhase == 'season':
+        from trading import seasonRemainingFraction
+        if week is None:
+            return 1.0
+        if _settlementWeek:
+            week = max(int(week), _settlementWeek)
+        return float(seasonRemainingFraction(week))
+    return 1.0 if _payPhase == 'ahead' else 0.0
+
+
+# ─── Retained salary (owner, 2026-11-18) ──────────────────────────────────────────────
+#
+# A team trading a player away may keep paying part of his salary for the rest of his
+# contract (`SalaryRetention`). The buyer's `player.salary` is lowered by the retained
+# amount, so everything that reads a roster's payroll sees only the buyer's share; the
+# seller's share is added here, to its schedule and its payment run. A retention runs for
+# the contract's unpaid seasons at the trade and survives the buyer cutting or trading him
+# (the NHL rule); it ends when paid out or when the player retires.
+#
+# Kept in memory as {teamId: [{'id', 'playerId', 'amount', 'runsLeft', 'toTeamId'}]},
+# loaded at boot and after every write. ⚠️ Like the comparables, never a database read
+# inside a trade.
+
+_retentions = {}
+
+
+def loadRetentions(session=None) -> None:
+    """Read every live retention into memory."""
+    global _retentions
+    own = session is None
+    try:
+        if own:
+            from database.connection import get_session
+            session = get_session()
+        from database.models import SalaryRetention
+        out = {}
+        for r in session.query(SalaryRetention).filter(SalaryRetention.runs_left > 0).all():
+            out.setdefault(int(r.team_id), []).append({
+                'id': r.id, 'playerId': int(r.player_id), 'amount': int(r.amount or 0),
+                'runsLeft': int(r.runs_left or 0), 'toTeamId': r.to_team_id})
+        _retentions = out
+    except Exception as e:
+        logger.warning(f"Could not load salary retentions: {e}")
+    finally:
+        if own and session is not None:
+            session.close()
+
+
+def retentionsOf(teamId) -> list:
+    return [dict(r) for r in _retentions.get(teamId, []) if r['runsLeft'] > 0]
+
+
+def retainedSchedule(teamId) -> list:
+    """[(amount, runsLeft)] for the salary this team retained."""
+    return [(r['amount'], r['runsLeft']) for r in _retentions.get(teamId, [])
+            if r['amount'] > 0 and r['runsLeft'] > 0]
+
+
+def retainedOwed(teamId) -> int:
+    """What this team's retained salary costs at the coming payment run."""
+    return sum(a for a, _runs in retainedSchedule(teamId))
+
+
+def retainedOn(playerId) -> list:
+    """Every live retention on this player (a player traded twice can carry two)."""
+    return [dict(r, teamId=tid) for tid, rows in _retentions.items() for r in rows
+            if r['playerId'] == playerId and r['runsLeft'] > 0]
+
+
+def addRetention(playerId: int, teamId: int, toTeamId: int, amount: int, runs: int,
+                 season: int, tradeId: int = None) -> None:
+    """Record that `teamId` keeps paying `amount` a season of this player's salary for
+    `runs` more payment runs."""
+    amount, runs = int(amount or 0), int(runs or 0)
+    if amount <= 0 or runs <= 0:
+        return
+    from database.connection import get_session
+    from database.models import SalaryRetention
+    session = get_session()
+    try:
+        session.add(SalaryRetention(player_id=int(playerId), team_id=int(teamId),
+                                    to_team_id=toTeamId, amount=amount, runs_left=runs,
+                                    trade_id=tradeId, season=int(season or 0)))
+        session.commit()
+        loadRetentions(session)
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Could not record a salary retention: {e}")
+    finally:
+        session.close()
+
+
+def payRetentionRun(session) -> None:
+    """The payment run has paid every retention once: one run fewer on each. Inside the
+    payment run's own session; `loadRetentions` after its commit."""
+    from database.models import SalaryRetention
+    for r in session.query(SalaryRetention).filter(SalaryRetention.runs_left > 0).all():
+        r.runs_left = int(r.runs_left) - 1
+
+
+def endRetentionsFor(playerId: int) -> None:
+    """The player retired: his contract is over, and so is any salary retained on it."""
+    if not any(r['playerId'] == playerId for rows in _retentions.values() for r in rows):
+        return
+    from database.connection import get_session
+    from database.models import SalaryRetention
+    session = get_session()
+    try:
+        session.query(SalaryRetention).filter(SalaryRetention.player_id == int(playerId),
+                                              SalaryRetention.runs_left > 0
+                                              ).update({'runs_left': 0})
+        session.commit()
+        loadRetentions(session)
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Could not end retentions on player {playerId}: {e}")
+    finally:
+        session.close()
+
+
+# ─── What salary buys (the trade market's exchange rate, owner 2026-11-18) ────────────
+
+def ratingForSalary(salary: float, positionKey: str, unit: float = None) -> float:
+    """The rating a free agent asking `salary` a season would have at this position: the
+    asking-salary curve (with the comparables' market rate) run backwards. The minimum
+    salary buys `SALARY_FLOOR_RATING`; nothing is worth more than 100."""
+    unit = float(unit or shareUnit())
+    salary = float(salary or 0)
+    floor = float(SALARY_FLOOR_RATING)
+    if salary <= minimumSalary(unit):
+        return floor
+
+    def ask(r):
+        return max(minimumSalary(unit), salaryShares(r, positionKey) * unit * marketRate(positionKey, r))
+
+    if salary >= ask(100.0):
+        return 100.0
+    lo, hi = floor, 100.0
+    for _ in range(30):
+        mid = (lo + hi) / 2.0
+        if ask(mid) < salary:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2.0
 
 
 def maxAffordable(contracts: list, term: int, balance: int, income: float, upkeep: float,
@@ -446,6 +651,109 @@ def fits(contracts: list, balance: int, income: float, upkeep: float,
         if need > balance + income * (s - 1):
             return False
     return True
+
+
+# ─── Trades (owner, 2026-11-18): both teams must be able to pay what they take on ─────
+#
+# A trade changes two payrolls at once and was the one roster move nothing checked: a team
+# could take on a salary it could not pay and only find out at the season-end payroll
+# check, as a forced cut. `tradeFits` asks the budget question signings ask, over the
+# contracts' UNPAID runs (the trade market runs in season and after the payment run, where
+# `termRemaining` counts a season already paid), with Floobits that change hands now
+# (`lump`: a buyout, the salary that follows a player for the rest of a paid season) taken
+# off the balance first.
+#
+# In season the first payment run is paid from the season-end balance, not today's, so the
+# season manager sets each team's income still to come before that run for the pass
+# (`setIncomeAhead`: the rest of the gate and the season-end deposit, the projection the
+# in-season payroll warning shows). Elsewhere nothing is still to come.
+
+_incomeAhead = {}
+
+
+def setIncomeAhead(amounts: dict) -> None:
+    global _incomeAhead
+    _incomeAhead = dict(amounts or {})
+
+
+def budgetBalance(teamId, balance: int = None) -> int:
+    """What this team's next payment run will have: its Treasury now (or `balance`) plus
+    the income still to come before it."""
+    now = balanceOf(teamId) if balance is None else int(balance)
+    return now + int(_incomeAhead.get(teamId, 0) or 0)
+
+
+def moveTreasury(fromTeamId, toTeamId, amount: int) -> int:
+    """Pay `amount` from one Treasury to another, never into debt. Returns what moved."""
+    amount = int(amount or 0)
+    if amount < 0:
+        return -moveTreasury(toTeamId, fromTeamId, -amount)
+    if amount == 0 or fromTeamId is None:
+        return 0
+    from database.connection import get_session
+    from managers.facilitiesManager import getTreasury, setTreasury, addTreasury
+    session = get_session()
+    try:
+        bal = getTreasury(session, fromTeamId)
+        paid = min(amount, bal)
+        setTreasury(session, fromTeamId, bal - paid)
+        if toTeamId is not None and paid:
+            addTreasury(session, toTeamId, paid)
+        session.commit()
+        return paid
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Could not move {amount}F from team {fromTeamId} to {toTeamId}: {e}")
+        return 0
+    finally:
+        session.close()
+
+
+def _owedTotal(contracts: list) -> int:
+    return sum(int(sal) * int(runs) for sal, runs in contracts)
+
+
+def tradeFits(team, incoming=(), outgoing=(), lump: int = 0, openSlots: int = 0,
+              balance: int = None) -> bool:
+    """Whether this team can still pay every contract it holds after a trade.
+
+    incoming:  [(salary, runs)] the contracts it takes on (its share of them)
+    outgoing:  players leaving its roster (traded or cut)
+    lump:      Floobits it pays out now (negative when it receives them)
+    openSlots: roster slots it will have to fill, each held back at the minimum salary
+
+    ⚠️ A TEAM ALREADY OVER ITS BUDGET MAY STILL TRADE TO SHED SALARY. Refusing it every
+    trade would leave the season-end forced cut as its only way out, so a trade that does
+    not fit is allowed when it lowers what the team owes in total.
+
+    ⚠️ FAILS OPEN, like every payroll check: salaries off or finances unknown, it fits."""
+    tid = getattr(team, 'id', None)
+    if not salariesActive() or not hasFinances(tid):
+        return True
+    income, upkeep = financesOf(tid)
+    leaving = {id(p) for p in outgoing or ()}
+    before = schedule(team, unpaid=True)
+    after = schedule(team, unpaid=True, exclude=leaving) + [
+        (int(sal), int(runs)) for sal, runs in (incoming or ()) if sal > 0 and runs > 0]
+    reserve = [(minimumSalary(), 1)] * max(0, int(openSlots))
+    if fits(after + reserve, budgetBalance(tid, balance) - int(lump), income, upkeep):
+        return True
+    return _owedTotal(after) + int(lump) < _owedTotal(before)
+
+
+def tradeRoom(team, outgoing=(), lump: int = 0, openSlots: int = 0, runs: int = 1,
+              balance: int = None) -> int:
+    """The largest salary a season this team can take on in a trade, for a contract owed
+    `runs` more payment runs. Large when salaries do not charge or finances are unknown."""
+    tid = getattr(team, 'id', None)
+    if not salariesActive() or not hasFinances(tid):
+        return 10 ** 9
+    income, upkeep = financesOf(tid)
+    leaving = {id(p) for p in outgoing or ()}
+    contracts = schedule(team, unpaid=True, exclude=leaving)
+    contracts += [(minimumSalary(), 1)] * max(0, int(openSlots))
+    return maxAffordable(contracts, max(1, int(runs)), budgetBalance(tid, balance) - int(lump),
+                         income, upkeep)
 
 
 def contractTerm(playerManager, player, season: int) -> int:

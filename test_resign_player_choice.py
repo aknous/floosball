@@ -49,12 +49,13 @@ def test_underTheMinimumThereIsNoOffer(monkeypatch):
     assert sm._marketResigns(SimpleNamespace(id=1, name='T'), [a], [a], {id(a): (800, 100)}, 15) == []
 
 
-def test_aPlayerWhoDeclinesLeavesHisBudgetToTheNext(monkeypatch):
-    # 1,000F. The first is offered his full 800 and declines; the second still gets his
-    # full 900, which would not have fit had the first's 800 been set aside for him.
+def test_aDeclinedOfferStillHoldsItsBudget(monkeypatch):
+    # 1,000F. The first is offered his full 800 and declines, but his offer stands until the
+    # market closes and he may still sign it, so the second gets only the 200 left: a
+    # reduced offer (fixed 2026-11-18; spending the 800 twice left a payroll shortfall).
     sm = _setup(monkeypatch, balance=1000, accept=lambda p, s: p.id == 2)
     a, b = _p(1), _p(2)
     out = sm._marketResigns(SimpleNamespace(id=1, name='T'), [a, b], [a, b],
                             {id(a): (800, 0), id(b): (900, 0)}, 15)
     assert out[0] == (a, 800, False, False)
-    assert out[1] == (b, 900, True, False)
+    assert out[1] == (b, 200, True, True)

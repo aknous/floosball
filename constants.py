@@ -3637,6 +3637,20 @@ CUT_FEE_RATE = 50.0
 # every roster is full, so a cut — and the fee — is unavoidable. At full weight in-season
 # trades fell to **1.9 a season across 32 clubs**, 14 of 27 of them bunched in week 15.
 TRADE_CUT_FEE_WEIGHT = 0.25
+# ⚠️ ONLY BEFORE SALARIES CHARGE. Once they do the fee is a buyout of the salary still owed,
+# which the team would have paid by keeping him, so a cut costs a trade bid nothing beyond
+# the displaced man's play; the buyout is checked as money (`payroll.tradeFits`) instead.
+
+# Salaries in trades (owner, 2026-11-18). A seller may keep paying up to this share of a
+# traded player's salary for the rest of his contract, chosen in steps of
+# TRADE_SALARY_RETAIN_STEP: the least that lets the buyer pay him (or want him). 50% is the
+# NHL's cap.
+TRADE_SALARY_RETAIN_MAX = 0.5
+TRADE_SALARY_RETAIN_STEP = 0.05
+# The least a seller takes for a player once salaries net out of his value. A player paid
+# his market price is worth about his salary, and a team does not give a player away for
+# nothing; one trade piece of any worth clears it.
+TRADE_MIN_RETURN = 1.0
 
 # Replacement level: what a club can always have for free. NOT zero — a roster hole can
 # be filled from the free-agent pool, so an 80 is worth 13 of surplus and not 80. This is

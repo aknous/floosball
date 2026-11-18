@@ -285,7 +285,15 @@ class SeasonManager:
 
         # The trades fans voted on after the FA draft settle now, before anything this
         # season reads a roster (card templates, the class, the schedule).
+        # ⚠️ Still in the 'ahead' pay phase (last offseason's payment run paid the season
+        # about to start), so a salary that follows a player in one of them is the whole
+        # season's. A mid-season resume has nothing to settle here.
+        from managers import payroll as _payroll
+        _payroll.loadRetentions()
+        if not resumeFromWeek:
+            _payroll.setPayPhase('ahead')
         self._resolveSeasonStartTradeVotes(seasonNumber)
+        _payroll.setPayPhase('season')
 
         # Last season's champion stops holding the top of the news feed. The pin exists
         # to carry the result through the OFFSEASON, which is the window the publisher's
@@ -585,6 +593,10 @@ class SeasonManager:
         # due; the run only fires for a season that ended under this code, so a deploy
         # landing mid-offseason after the OLD season-end waterfall cannot charge twice.
         self._markFacilityPaymentDue(self.currentSeason.seasonNumber)
+        # The season just played is paid and over; nothing counted in a contract is
+        # unpaid until the countdown (`payroll.unpaidRuns`).
+        from managers import payroll as _payroll
+        _payroll.setPayPhase('played')
 
         # Close game stats file
         self._closeGameStatsFile()
@@ -6438,6 +6450,16 @@ class SeasonManager:
         self.loadOffseasonFlowFromDb()
         # Restore startDate so any timing-anchored UI/logging stays consistent.
         self._restoreSeasonStartDate(seasonNumber)
+        # Where the season's money stands (`payroll.unpaidRuns`): the countdown runs inside
+        # the front-office step and the payment run is its own step.
+        from managers import payroll as _payroll
+        _payroll.loadRetentions()
+        if self._isOffseasonStepComplete('facility_payment'):
+            _payroll.setPayPhase('ahead')
+        elif self._isOffseasonStepComplete('frontoffice_decisions'):
+            _payroll.setPayPhase('unpaid')
+        else:
+            _payroll.setPayPhase('played')
         if DB_IMPORTS_AVAILABLE and USE_DATABASE and self.game_repo:
             try:
                 self._fillMissingScheduleWeeks(seasonNumber)
@@ -6845,6 +6867,7 @@ class SeasonManager:
             await self._processRosteredPlayerContracts()
             from managers import payroll
             payroll.flushContracts()        # the re-signs, as comparable contracts
+            payroll.setPayPhase('unpaid')   # every season a contract counts is now unpaid
 
             # STEP 3.5: (was: resolve cut votes). Cuts are now the GM brain's
             # cut-for-upgrade call, made during the STEP 2.7 assessment sweep.
@@ -7184,6 +7207,8 @@ class SeasonManager:
             logger.info("Step 6.75: Facility payment run")
             self._runFacilityPayment(self.currentSeason.seasonNumber)
             self._markOffseasonStepComplete('facility_payment')
+        from managers import payroll as _payroll
+        _payroll.setPayPhase('ahead')       # the coming season is paid
 
         # ── PHASE: training ──────────────────────────────────
         # Players just signed by FA are now under their new team's coach +
@@ -8145,6 +8170,8 @@ class SeasonManager:
             brain.season, brain.week = season, int(week or 1)
             from managers import tradeVotes
             votes = tradeVotesEnabled()
+            if tradeManager.tradeWindowOpen(week):
+                self._prepareTradeMoney(inSeason=True)
             # Only when the window is open: the projection is the slowest read here and only
             # the prospect listings use it (weeks 1-14 paid for it for nothing).
             resignIntent = {}
@@ -8265,6 +8292,7 @@ class SeasonManager:
             self._ensureDraftPicks(season)
             brain = self._foBrainForOffseason()
             votes = tradeVotesEnabled()
+            self._prepareTradeMoney(inSeason=False)
             # `week=None` is what tells the valuation this is the offseason: whole
             # seasons of control, and contention at parity.
             # Once salaries charge there is no re-sign limit, so whether a walk-year player
@@ -8319,6 +8347,46 @@ class SeasonManager:
         except Exception:
             return None
 
+    def _prepareTradeMoney(self, inSeason: bool) -> None:
+        """Set what the trade market's budget checks read (owner, 2026-11-18): each team's
+        finances, and in season the income still to come before the next payment run (the
+        rest of this season's gate and the season-end deposit, as the in-season payroll
+        warning projects it). Best-effort: with nothing set, payroll checks fail open."""
+        from managers import payroll
+        payroll.setIncomeAhead({})
+        if not payroll.salariesActive() or not self.currentSeason:
+            return
+        try:
+            season = self.currentSeason.seasonNumber
+            teamManager = self.serviceContainer.getService('team_manager')
+            teams = list(getattr(teamManager, 'teams', None) or [])
+            if teams and not payroll.hasFinances(getattr(teams[0], 'id', None)):
+                self._refreshPayrollFinances(season - 1 if inSeason else season)
+            if not inSeason or not (DB_IMPORTS_AVAILABLE and USE_DATABASE):
+                return
+            from database.connection import get_session
+            from database.models import TreasuryIncome
+            from managers import facilitiesManager, gateRevenue
+            from seeding import REGULAR_SEASON_WEEKS
+            session = get_session()
+            try:
+                unit = facilitiesManager.computeShareUnit(session, season - 1,
+                                                          numTeams=max(1, len(teams)))
+                ahead = {}
+                for t in teams:
+                    gateSoFar = gateRevenue.gateThisSeason(session, t.id, season)
+                    gateWeeks = session.query(TreasuryIncome).filter_by(
+                        team_id=t.id, season=season, kind='gate').count()
+                    weeksLeft = max(0, int(REGULAR_SEASON_WEEKS) - gateWeeks)
+                    rate = (float(gateSoFar) / gateWeeks) if gateWeeks else 0.0
+                    ahead[t.id] = int(round(rate * weeksLeft)) + payroll.seasonEndDeposit(
+                        session, t.id, season, unit)
+            finally:
+                session.close()
+            payroll.setIncomeAhead(ahead)
+        except Exception as e:
+            logger.warning(f"Trade money not prepared: {e}")
+
     def _resolveDeadlineTradeVotes(self) -> list:
         """Close in-season trade votes once the deadline day's games start. Runs every week
         from the deadline on, so a restart that missed the kickoff still closes them."""
@@ -8329,7 +8397,13 @@ class SeasonManager:
             if not tradingEnabled():
                 return []
             from managers import tradeVotes
-            out = tradeVotes.resolve(self, tradeVotes.CLOSE_DEADLINE)
+            self._prepareTradeMoney(inSeason=True)
+            from managers import payroll as _payroll
+            _payroll.setSettlementWeek(self.currentSeason.currentWeek)
+            try:
+                out = tradeVotes.resolve(self, tradeVotes.CLOSE_DEADLINE)
+            finally:
+                _payroll.setSettlementWeek(None)
             if any(o['status'] == tradeVotes.APPROVED for o in out):
                 self.playerManager.savePlayerData()
             return out
@@ -8348,6 +8422,7 @@ class SeasonManager:
             from constants import tradingEnabled
             if tradingEnabled():
                 from managers import tradeVotes
+                self._prepareTradeMoney(inSeason=False)
                 out = tradeVotes.resolve(self, tradeVotes.CLOSE_ROOKIE_DRAFT)
                 for o in out:
                     if o.get('manifest'):
@@ -8367,6 +8442,7 @@ class SeasonManager:
             from constants import tradingEnabled
             from managers import tradeVotes
             if tradingEnabled():
+                self._prepareTradeMoney(inSeason=False)
                 out = tradeVotes.resolve(self, tradeVotes.CLOSE_SEASON_START)
                 if any(o['status'] == tradeVotes.APPROVED for o in out):
                     self.playerManager.savePlayerData()
@@ -9595,7 +9671,8 @@ class SeasonManager:
         for every slot still open, over the deal's first `seasons`), but asked one player at
         a time: the full offer if it fits, else everything the budget has left for him if
         that is at least the minimum (`reduced`), else no offer. He decides at that salary
-        (`faMarket.acceptsResign`); only a player who accepts takes budget from the next."""
+        (`faMarket.acceptsResign`). Every offer made takes budget from the next, accepted or
+        not: a declined offer stands until the market closes."""
         from managers import payroll, faMarket
         if not payroll.salariesActive() or not payroll.hasFinances(getattr(team, 'id', None)):
             return [(p, offers[id(p)][0], faMarket.acceptsResign(p, offers[id(p)][0], offers[id(p)][1], season),
@@ -9624,9 +9701,13 @@ class SeasonManager:
                 continue
             accepts = faMarket.acceptsResign(p, salary, pull, season)
             out.append((p, salary, accepts, reduced))
-            if accepts:
-                contracts.append((salary, term))
-                signed += 1
+            # ⚠️ A DECLINED OFFER STILL HOLDS ITS MONEY (fixed 2026-11-18). It stands through
+            # the market and he signs it if nobody beats it, so the next player's room must
+            # not include it. Before, the Jetskis offered Alanis Ratking 862F, spent the same
+            # room re-signing Stove Perkinshire when he declined, then Ratking took the
+            # standing offer and the payment run came up 186F short.
+            contracts.append((salary, term))
+            signed += 1
         return out
 
     def _applyRetentionLimits(self) -> None:
@@ -10225,6 +10306,12 @@ class SeasonManager:
             team.playerNumbersList.remove(player.currentNumber)
         player.team = 'Retired'
         player.serviceTime = FloosPlayer.PlayerServiceTime.Retired
+        # His contract is over, and so is any salary a former team retained on it.
+        try:
+            from managers import payroll
+            payroll.endRetentionsFor(getattr(player, 'id', None))
+        except Exception:
+            pass
         # The retirement decision has now been carried out — clear the flag so a
         # retired player never carries a stale willRetire (it's set at wk22 and
         # otherwise never reset).
@@ -13083,8 +13170,11 @@ class SeasonManager:
                     logger.info(f"Facility payment run: FLOOS_TREASURY_INJECT added "
                                 f"{sum(injected.values())}F across {len(injected)} team(s)")
                 logs = facilitiesManager.applyPaymentRun(session, teams, season, shareUnit)
+                from managers import payroll as _payroll
+                _payroll.payRetentionRun(session)   # every retained salary paid once
                 row.value = f"done:{season}"
                 session.commit()
+                _payroll.loadRetentions(session)
                 logger.info(f"Facility payment run: shareUnit={shareUnit:.0f}, "
                             f"{len(logs)} team(s) had decay/builds")
                 for name, lines in logs:

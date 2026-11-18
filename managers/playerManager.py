@@ -1518,6 +1518,12 @@ class PlayerManager:
         # Update player status
         player.serviceTime = FloosPlayer.PlayerServiceTime.Retired
         player.team = 'Retired'
+        # His contract is over, and so is any salary a former team retained on it.
+        try:
+            from managers import payroll
+            payroll.endRetentionsFor(getattr(player, 'id', None))
+        except Exception:
+            pass
         
         # Add to retirement lists
         self.retiredPlayers.append(player)
