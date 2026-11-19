@@ -3559,6 +3559,18 @@ def _lookOff(state, qb, read, readCheckpoint):
     return best
 
 
+def _screenSetsInTime(fld, a, job) -> bool:
+    """Will the receiver screen man be set on his spot by the time a ball thrown now gets to him (`SCREEN_QUICK`)."""
+    qb = fld.get('qb')
+    if qb is None:
+        return False
+    _pos, setAt = job._ghost(a, fld, 2.0, untilBreak=True)
+    if setAt is None:
+        return False
+    _catch, arrive, _flight = _timedCatch(fld, a, qb, a.slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))
+    return setAt - fld.clock <= arrive
+
+
 def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
     """Has the man he is about to read shown his route -- reached his break, or is he a route that
     is read in flight (a go, a post) and so is showing it from the snap."""
@@ -3583,7 +3595,12 @@ def _hasShownRoute(state, concept, readCheckpoint, record=True) -> bool:
         # in flight like a go, it was shown from the snap and the ball went at 1.18 s wherever he was: from a spot a yard
         # back he walked two past the line meeting it, from three back he was still backing up. The NFL's is thrown at
         # 1.4 s as he sets and caught 1.2 behind the line coming forward (`tools/nfl_reference/bdb_screen.py`).
-        return job.brokeOn is not None
+        if job.brokeOn is not None:
+            return True
+        # ⚠️ ...AND A QUICK SCREEN IS THROWN AS HE GETS THERE (owner, 2026-11-19, `field_state.SCREEN_QUICK`): waiting to see
+        # him set and then winding up put the ball out at 1.55-1.68 s. He knows the spot, so the ball goes once he will be
+        # on it by the time it gets there: his set no later than the throw's motion and flight.
+        return _fs.SCREEN_QUICK and job.route == 'nowScreen' and _screenSetsInTime(state.field, a, job)
     _qa = state.field.get('qb') if getattr(state, 'field', None) is not None else None
     if ownsAnticipation(_qa):
         # ⚠️ ANTICIPATION (owner, 2026-10-16: the QB arsenal): he throws before the break, any route -- shown once the break

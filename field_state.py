@@ -835,6 +835,12 @@ class Passer(Objective):
     feltValue: Optional[float] = None        # ...and what he felt then
     steppedFrom: Optional[Tuple[str, ...]] = None   # the rushers he has already given a step to (`DROPBACK_V2`)
     dropFrom: Optional[float] = None         # his depth when the drop began (`_dropHips`)
+    setsShort: float = 0.0                   # yards short of `depth` he is set and reading: a back screen's drift (`SCREEN_QUICK`)
+
+    def _screenDrift(self, a, field) -> bool:
+        """Set short of his depth (`setsShort`) and still giving ground to it, with nobody making him plant."""
+        return (self.setsShort > 0.0 and self.pocketSpot is None and not self.scrambling and not self.rolling
+                and a.x > field.los - self.depth + 0.15)
 
     def _set(self, a, field) -> bool:
         # rolling, he is set on the move: his reads run (a designed rollout holds the throw for his launch point:
@@ -842,7 +848,7 @@ class Passer(Objective):
         if self.rolling and not self.scrambling:
             done = True
         else:
-            done = self.pocketSpot is not None or a.x <= field.los - self.depth + 0.5
+            done = self.pocketSpot is not None or a.x <= field.los - (self.depth - self.setsShort) + 0.5
         if (done and self.setAt is None and hasattr(field, 'clock') and not isinstance(field, Picture)
                 and not asked(field)):
             self.setAt = field.clock      # when he got there: the defence's cue (`seesPasserSet`)
@@ -1240,7 +1246,8 @@ class Passer(Objective):
         to throw: 5.8 yd/s, as much of it up as out. A man who may have to set and throw in one step
         keeps his feet under him, so until somebody is on him he moves at a share of his speed
         (`SCRAMBLE_DRIFT_SHARE`); chased, he runs (`chased`, and `arrive` lets him run through)."""
-        if ((QB_DROP_TIMED or DROPBACK_V2) and self.dropPace and not self.scrambling and not self._set(a, field)
+        if ((QB_DROP_TIMED or DROPBACK_V2) and self.dropPace and not self.scrambling
+                and (not self._set(a, field) or self._screenDrift(a, field))
                 and a.heldTarget is not None and self.pocketSpot is None):
             # ⚠️ HIS DROP AT ITS PACE (`QB_DROP_TIMED`)
             d = _m.hypot(a.heldTarget[0] - a.x, a.heldTarget[1] - a.y)
@@ -1432,6 +1439,8 @@ class Passer(Objective):
                       else min(a.x, field.los - 1.0))
                 ty = max(lo + 2.0, min(hi - 2.0, a.y + side * SCRAMBLE_STEP))
                 return (tx, ty)
+        if want in ('hold', 'stand') and self._screenDrift(a, field):
+            return (field.los - self.depth, a.y)  # a back screen's drift: set and reading, still giving ground (`setsShort`)
         if POCKET_MOVES and want in ('hold', 'stand') and self._set(a, field):
             spot = self._pocketMove(a, field)
             if spot is None and self.pocketSpot is not None:
@@ -1865,9 +1874,16 @@ class RunRoute(Objective):
     def pace(self, a, field):
         """How long he has to get there -- the ball's own flight, once he has seen it."""
         b = field.ball
+        if self._screenStillGoing():
+            return None                       # thrown before he has set: he walks on to his spot (`SCREEN_QUICK`)
         if b is not None and b.to == a.slot and b.seconds > 0.0 and self.eyesOnBall(a, field):
             return b.seconds
         return None
+
+    def _screenStillGoing(self) -> bool:
+        """A quick screen thrown before he is on his spot (`SCREEN_QUICK`): he gets there at his own pace and sets, then
+        comes to meet it as from any set (`cruise`). Run at the ball's flight he sprinted past the spot and away from it."""
+        return SCREEN_QUICK and self.brokeOn is None and self.route == 'nowScreen' and not self.drilling
 
     def cruise(self, a, field):
         """The speed he runs the route at (`ROUTE_PACE`); once he is playing a ball thrown to him, the speed he had when
@@ -1884,6 +1900,8 @@ class RunRoute(Objective):
         if (SCREEN_SETS and self.route in SCREEN_COME_PACE and self.brokeOn is not None
                 and getattr(field, 'ball', None) is None):
             return SCREEN_SET_PACE            # set at his spot until it is thrown, then he comes to meet it (`SCREEN_COME_PACE`)
+        if self._screenStillGoing():
+            return self.routeCap(a, field.los)
         if self.eyesOnBall(a, field):
             if not ROUTE_TRACKING_HOLDS_SPEED:
                 return None
@@ -18247,6 +18265,24 @@ SCREEN_RELEASE_SECONDS = 1.0      # the one-count the line and the back hold the
 SCREEN_RB_DEPTH = -3.5            # where a back screen is caught, yards from the line: behind the scrum
 SCREEN_ARRIVE_YARDS = 1.0         # a screen man has reached his spot within this, depth and width
 SCREEN_QB_DRIFT = 3.0             # yards a passer retreats past his drop on a back screen
+# ⚠️ A SCREEN IS A QUICK DROP AND A QUICK THROW (owner, 2026-11-19: *"the QB takes a long time before throwing to the
+# receiver on the screen ... in my mind it should be a quick dropback and quick throw"*). On a receiver screen he took his
+# gun drop step (set 0.88 s), waited for the receiver to set on his spot (1.2 s) before his read, and threw at 1.55-1.68
+# s; on a Bubble whose first look read covered he went to the quick out and came back to the screen at 2.4 s (37% of
+# Bubbles). On a back screen he was not set until the bottom of his ten-yard drift (1.9 s), so the back waited at his spot
+# and the ball left at 2.36 s. Now, on a receiver screen he catches it and throws: no drop step (`SCREEN_QUICK_STEP_YARDS`),
+# and the receiver is read once he will be on his spot when the ball gets there, not after he has set
+# (`initiative._hasShownRoute`); thrown before he is there, he walks on to it and sets (`RunRoute._screenStillGoing`).
+# Static harness, 2 seeds x 800 receiver screens: release 1.68 -> 1.11-1.18 s (p90 2.42 -> 1.36), caught 2.42 -> 1.86 s,
+# completion 78.5 -> 79.5-81.0%, second-read Bubbles 37% -> 2%, YAC 6.2-6.7 -> 7.5-8.3, sacks 1.2-1.6% -> 0.
+# ⚠️ THE BACK SCREEN'S HALF IS OFF (`SCREEN_QUICK_BACK`; back screens are not called anyway, `floosball_game.
+# BACK_SCREENS_CALLED`): set a step behind the catch and drifting on while he holds it for the back's turn, the ball left
+# at 2.17-2.24 s for 2.36 and arrived 2.95-2.99 for 3.26-3.30, sacks 9-12% -> 4%, but the rush is not drawn past the back:
+# yards a play 2.9-3.7 -> 1.2-1.4, a catch 6.7-7.9 -> 3.3, throwaways 13-15% -> 17-19%.
+SCREEN_QUICK = _os.environ.get('FLOOS_SCREEN_QUICK', '1') not in ('0', 'False')
+SCREEN_QUICK_BACK = _os.environ.get('FLOOS_SCREEN_QUICK_BACK', '0') not in ('0', 'False')   # ...the back screen's half
+SCREEN_QUICK_STEP_YARDS = 0.5     # the one step he takes behind the catch on a receiver screen
+SCREEN_QUICK_RB_SET_UC = 3.0      # yards deep an under-centre passer is set on a back screen (a quick drop); gun: a step
 SCREEN_WING = True                # the tight end lines up beside the receiver on a receiver screen
 # ⚠️ A SCREEN INTO A PRESSED CORNER IS CAUGHT OFF HIS LINE (owner, 2026-11-02: *"what happened to the idea of just not putting
 # the receiver who is going to get the screen right behind the block so when they start running upfield they dont run right
@@ -20171,7 +20207,16 @@ def offenseJob(a, call, field):
             a.balanceOn = True
         if getattr(call, 'playAction', False):
             depth += PLAY_ACTION_EXTRA_DROP           # a play-action drop is deeper: he turns back to the field after the fake
-        return Passer(depth=depth + drift, dropPace=pace, rolling=roll, rollDesigned=bool(roll))
+        kind = call.screen.get('kind') if isinstance(call.screen, dict) else None
+        if SCREEN_QUICK and kind == 'wr' and field is not None:
+            # a receiver screen: he catches it, takes one step and throws (`SCREEN_QUICK`)
+            depth = max(field.los - a.x, UNDER_CENTRE_SNAP_DEPTH) + SCREEN_QUICK_STEP_YARDS
+        setsShort = 0.0
+        if SCREEN_QUICK_BACK and kind == 'rb' and field is not None:
+            # a back screen: set and reading a step behind the catch, and drifting on to his depth while he holds it
+            caught = field.los - a.x
+            setsShort = max(0.0, depth + drift - (caught + GUN_DROP_STEP_YARDS if caught > 2.0 else SCREEN_QUICK_RB_SET_UC))
+        return Passer(depth=depth + drift, dropPace=pace, rolling=roll, rollDesigned=bool(roll), setsShort=setsShort)
     scr = call.screen
     if isinstance(scr, dict):
         target, side = scr['target'], float(scr.get('side', 1.0))
@@ -21984,7 +22029,9 @@ class FieldState:
             gun = self.los - float(getattr(a, 'snapX', a.x)) > PASSER_GUN_DEPTH
             key = ('qbGun' if gun else 'qbUnder') + ('Roll' if getattr(job, 'rollDesigned', False) else '')
             return max(0.05, startProfileSpeed(key, t + ahead, PASSER_START_PROFILES))
-        if self.ball is not None or self.ballCarrier == a.slot or _isRunPlay(self):
+        # (a quick screen thrown before he is on his spot keeps his steps to it: `RunRoute._screenStillGoing`)
+        if ((self.ball is not None and not (isinstance(job, RunRoute) and job._screenStillGoing()))
+                or self.ballCarrier == a.slot or _isRunPlay(self)):
             return None                      # passing plays only, for now: runs are measured separately
         if ENGAGED_PACE and a.engagedWith and a.side == OFFENSE and isinstance(job, (PassBlock, ProtectPocket)):
             # his feet while his hands are on a man (`ENGAGED_PROFILES`)

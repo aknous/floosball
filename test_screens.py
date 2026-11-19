@@ -163,6 +163,56 @@ class TheBackScreen(unittest.TestCase):
         self.assertGreater(ty * self.call['side'], 0.0)
 
 
+class TheQuickScreen(unittest.TestCase):
+    """(owner, 2026-11-19: *"in my mind it should be a quick dropback and quick throw"*, `FS.SCREEN_QUICK`): on a receiver
+    screen the passer takes one step behind the catch, and the ball is out once the receiver will be on his spot when it
+    gets there -- not after he has set. Off, a Bubble whose first look read covered came back to the screen at 2.4 s."""
+
+    def _releases(self, name, n=12):
+        import random
+        import initiative as I
+        import realroster_check as RC
+        out = []
+        real, call = FS.FieldState.step, RC.callPass
+        rec = {}
+
+        def step(fld, *a, **kw):
+            res = real(fld, *a, **kw)
+            if fld.ball is not None and 'thrown' not in rec:
+                rec['thrown'] = fld.clock
+            return res
+        FS.FieldState.step = step
+        RC.callPass = lambda sit, _r: (name, 'short')
+        try:
+            for i in range(n):
+                rec.clear()
+                rng = random.Random(7700001 + i)
+                of, d, con, dep, _r, _q = RC.buildPass(rng)
+                I.resolve(of, d, con, dep, rng)
+                if 'thrown' in rec:
+                    out.append(rec['thrown'])
+        finally:
+            FS.FieldState.step, RC.callPass = real, call
+        return sorted(out)
+
+    def testHeTakesOneStepBehindTheCatch(self):
+        if not FS.SCREEN_QUICK:
+            self.skipTest('SCREEN_QUICK is off')
+        f, _call = _pass({'wr1': 'nowScreen', 'wr2': 'go'}, 'wr')
+        qb = f.get('qb')
+        self.assertLessEqual(qb.objective.depth, max(f.los - qb.x, FS.UNDER_CENTRE_SNAP_DEPTH)
+                             + FS.SCREEN_QUICK_STEP_YARDS + 1e-6)
+
+    def testTheBallIsOutQuickly(self):
+        if not FS.SCREEN_QUICK:
+            self.skipTest('SCREEN_QUICK is off')
+        for name in ('Screen', 'Bubble'):
+            t = self._releases(name)
+            self.assertGreaterEqual(len(t), 10, name)
+            self.assertLess(t[len(t) // 2], 1.4, f'{name}: median release {t[len(t) // 2]:.2f} s')
+            self.assertLess(t[-1], 2.0, f'{name}: slowest release {t[-1]:.2f} s')
+
+
 class TheBookCarriesThem(unittest.TestCase):
     def testScreensAreShortThrowsOnTheirOwnDrop(self):
         for name in ('Screen', 'Bubble'):
