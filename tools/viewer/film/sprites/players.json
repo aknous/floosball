@@ -40,7 +40,7 @@
     {
       "name": "reach",
       "row": 5,
-      "frames": 1
+      "frames": 4
     },
     {
       "name": "celebrate",
@@ -183,11 +183,313 @@
       "name": "takeKnee",
       "row": 32,
       "frames": 2
+    },
+    {
+      "name": "lunge",
+      "row": 33,
+      "frames": 1
+    },
+    {
+      "name": "jogToward",
+      "row": 34,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAway",
+      "row": 35,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogTowardCarry",
+      "row": 36,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAwayCarry",
+      "row": 37,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "walkToward",
+      "row": 38,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "walkAway",
+      "row": 39,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "standToward",
+      "row": 40,
+      "frames": 2
+    },
+    {
+      "name": "standAway",
+      "row": 41,
+      "frames": 2
+    },
+    {
+      "name": "backpedal",
+      "row": 42,
+      "frames": 8
+    },
+    {
+      "name": "standLookBack",
+      "row": 43,
+      "frames": 2
+    },
+    {
+      "name": "standLookToward",
+      "row": 44,
+      "frames": 2
+    },
+    {
+      "name": "standLookAway",
+      "row": 45,
+      "frames": 2
+    },
+    {
+      "name": "runLookBack",
+      "row": 46,
+      "frames": 8
+    },
+    {
+      "name": "runLookToward",
+      "row": 47,
+      "frames": 8
+    },
+    {
+      "name": "runLookAway",
+      "row": 48,
+      "frames": 8
+    },
+    {
+      "name": "jogLookBack",
+      "row": 49,
+      "frames": 8
+    },
+    {
+      "name": "jogLookToward",
+      "row": 50,
+      "frames": 8
+    },
+    {
+      "name": "jogLookAway",
+      "row": 51,
+      "frames": 8
+    },
+    {
+      "name": "walkLookBack",
+      "row": 52,
+      "frames": 8
+    },
+    {
+      "name": "walkLookToward",
+      "row": 53,
+      "frames": 8
+    },
+    {
+      "name": "walkLookAway",
+      "row": 54,
+      "frames": 8
+    },
+    {
+      "name": "runCarryLookBack",
+      "row": 55,
+      "frames": 8
+    },
+    {
+      "name": "runCarryLookToward",
+      "row": 56,
+      "frames": 8
+    },
+    {
+      "name": "runCarryLookAway",
+      "row": 57,
+      "frames": 8
+    },
+    {
+      "name": "jogCarryLookBack",
+      "row": 58,
+      "frames": 8
+    },
+    {
+      "name": "jogCarryLookToward",
+      "row": 59,
+      "frames": 8
+    },
+    {
+      "name": "jogCarryLookAway",
+      "row": 60,
+      "frames": 8
+    },
+    {
+      "name": "backpedalLookBack",
+      "row": 61,
+      "frames": 8
+    },
+    {
+      "name": "backpedalLookToward",
+      "row": 62,
+      "frames": 8
+    },
+    {
+      "name": "backpedalLookAway",
+      "row": 63,
+      "frames": 8
+    },
+    {
+      "name": "runTowardLookRight",
+      "row": 64,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runTowardLookLeft",
+      "row": 65,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runAwayLookRight",
+      "row": 66,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runAwayLookLeft",
+      "row": 67,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runTowardCarryLookRight",
+      "row": 68,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runTowardCarryLookLeft",
+      "row": 69,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runAwayCarryLookRight",
+      "row": 70,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "runAwayCarryLookLeft",
+      "row": 71,
+      "fps": 18,
+      "frames": 8
+    },
+    {
+      "name": "jogTowardLookRight",
+      "row": 72,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogTowardLookLeft",
+      "row": 73,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAwayLookRight",
+      "row": 74,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAwayLookLeft",
+      "row": 75,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogTowardCarryLookRight",
+      "row": 76,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogTowardCarryLookLeft",
+      "row": 77,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAwayCarryLookRight",
+      "row": 78,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "jogAwayCarryLookLeft",
+      "row": 79,
+      "fps": 12,
+      "frames": 8
+    },
+    {
+      "name": "walkTowardLookRight",
+      "row": 80,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "walkTowardLookLeft",
+      "row": 81,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "walkAwayLookRight",
+      "row": 82,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "walkAwayLookLeft",
+      "row": 83,
+      "fps": 8.4,
+      "frames": 8
+    },
+    {
+      "name": "standTowardLookRight",
+      "row": 84,
+      "frames": 2
+    },
+    {
+      "name": "standTowardLookLeft",
+      "row": 85,
+      "frames": 2
+    },
+    {
+      "name": "standAwayLookRight",
+      "row": 86,
+      "frames": 2
+    },
+    {
+      "name": "standAwayLookLeft",
+      "row": 87,
+      "frames": 2
     }
   ],
   "keys": {
     "helmet": "#ff0000",
     "helmetLit": "#ff8080",
+    "helmetDark": "#800000",
     "stripe": "#ffff00",
     "jersey": "#00ff00",
     "jerseyDark": "#008000",

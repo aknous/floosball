@@ -36,6 +36,8 @@ def main(names):
     manifest = json.load(open(MANIFEST))
     anims = manifest['animations']
     for name in names:
+        if name == 'spin':                                 # half profile, half front and back views: views.py writes it
+            sys.exit('the spin row is written by views.py (it mixes the rig\'s profiles with the front and back views)')
         frames, key = rigFrames(name)
         entry = next((a for a in anims if a['name'] == name), None)
         if entry is None:

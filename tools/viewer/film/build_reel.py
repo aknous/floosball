@@ -24,6 +24,7 @@ KIND = {'resolve': 'pass', 'resolveRun': 'run', 'resolveKickoff': 'kickoff', 're
 POS = {'qb': 'QB', 'rb': 'RB', 'hb': 'FB', 'wr1': 'WR', 'wr2': 'WR', 'te': 'TE', 'ol1': 'OL', 'ol2': 'OL', 'ol3': 'OL', 'ol4': 'OL', 'ol5': 'OL',
        'dl1': 'DL', 'dl2': 'DL', 'dl3': 'DL', 'dl4': 'DL', 'dl5': 'DL', 'de': 'DE', 'lb': 'LB', 'cb1': 'CB', 'cb2': 'CB', 's': 'S', 's2': 'S',
        'k': 'K', 'p': 'P', 'h': 'H', 'ls': 'LS', 'pr': 'R'}
+HEAD_TURN_MIN = 30        # degrees: a head turned less than this off his hips is recorded as straight (`slim`)
 SPOT_JUMP_YPS = 12.0     # yd/s: faster than any man runs, a carrier's step forward at the whistle is the spot (`slim`)
 
 
@@ -51,18 +52,27 @@ def slim(t, f, every=2):
         for i in range(max(1, wh['t'] - 3), len(tf)):        # (he is moved to it a frame before the whistle is marked)
             dt = max(1e-3, t['clock'][i] - t['clock'][i - 1])
             x0, y0, x1, y1 = tf[i - 1][ci*per], tf[i - 1][ci*per+1], tf[i][ci*per], tf[i][ci*per+1]
-            if (x1 - x0) / 10.0 > max(1.0, SPOT_JUMP_YPS * dt):
+            # ⚠️ EITHER WAY ALONG THE FIELD (owner, 2026-11-19, the CHI/PIT film, Q3 4:44: a punt returner driven back five
+            # yards jumped back up to his forward progress as he went down). A returner's forward is -x on the tape, and
+            # only a jump toward +x was caught.
+            if abs(x1 - x0) / 10.0 > max(1.0, SPOT_JUMP_YPS * dt):
                 tf[i][ci*per], tf[i][ci*per+1] = x0, y0
+    # ⚠️ HIS HEAD, OFF HIS HIPS (owner, 2026-11-19: *"players heads need to be able to swivel based on where they are
+    # looking"*). The tape's ninth number is where his eyes point (`export`, `field_state.lookOf`). Each frame carries a
+    # fourth element, one per man: the head's turn off his facing in whole degrees, positive to his left, and 0 for a turn
+    # under `HEAD_TURN_MIN` (most of the time), so the list stays small. The page turns the sprite's head with it (`headRow`).
     frames = []
     for i in range(0, len(t['frames']), every):
-        fr, row = tf[i], []
+        fr, row, look = tf[i], [], []
         for s in range(n):
             x, y, face, spd, ax, ay, flags, other = fr[s*per:s*per+8]
             row.extend((x, y + hy, face, flags & (1 | 2 | 4 | 16 | 64), other))
+            turn = ((fr[s*per+8] - face + 180) % 360) - 180 if per > 8 else 0
+            look.append(turn if abs(turn) >= HEAD_TURN_MIN else 0)
         b = t['ball'][i]
         if b:
             b = [b[0], b[1] + hy, b[2], b[3], b[4] + hy]
-        frames.append([row, b if b else None, round(t['clock'][i], 3)])
+        frames.append([row, b if b else None, round(t['clock'][i], 3)] + ([look] if any(look) else []))
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
             'dive for the line', 'reaches', 'kneel',

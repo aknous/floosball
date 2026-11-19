@@ -67,6 +67,40 @@ Everything the scripts write is ignored by git. The owner's rulings on this art 
 - The overhead is the direction. It always shows sideline to sideline, with one scale for the players' and the ball's height.
 - Animation is simple pixel frames, not 3D bodies.
 
+## Decisions on the players and kits (owner, 2026-11-18)
+
+- In profile the jersey is the team's colour with no rib number: a jersey sleeve that ends in one trim stripe. The front and back views keep their numbers.
+- The helmet in profile is a plain shell. A centre stripe there read as a circle on top; the stripe is drawn on the front and back views.
+- The facemask stays a single bar. Cages do not suit the pixel style.
+- The face and the bar carry no outline in profile; the shell, the uniform and the limbs keep theirs. The shaded outline made the bar look like an apparatus over the face.
+- No black line where a near part crosses the far leg or far arm in profile; the far limb's shadow tone separates it. The cleats and the arms keep their outline.
+- On the players the shaded edge beside white stays white. White darkened to grey gave white jerseys and pants a blurry look; colours still get their darker edge.
+- `dive` and `down` are their own poses, not the standing figure turned flat: a head-first dive, and down on his front (chosen over on his back with a knee up).
+- `reach` is four frames, picked by where the ball is and whether he is moving: hands in front or overhead, set or in stride. A ball below the knee is still `stretch`.
+- `stretch` is the ball below the knee, arms straight down and forward. The carrier stretching for the line is a new row, `lunge`, with the ball held out in his hands.
+- The carrier's moves hold the ball: `stiffarm`, `juke` and `hurdle` draw it in under an arm, and the page pastes none over them. The stiff arm is a normal arm's length; the hurdle's legs are full length in the air.
+- `spin` is a turn: side, back, other side, front, with the ball tucked. `sprites/src/views.py` writes the row.
+- From the audit's small fixes: the sprint leans (its arms swing straight: a bent-elbow pump was tried and taken back as a lump on the jersey); the front and back runs have eight different frames; the block has both hands up; the pump fake holds the ball ahead of the mask; the stance's down arm angles forward; no foot sits below the ground line.
+- The midsection is kept clean: in the walk, jog and run the far arm is drawn only when a real piece of it shows, the sleeve's stripe is the width of the sleeve, and the shoulder pads overhang the chest in front only (they looked bulbous standing out behind the back). Flush in front as well was tried, to cure a block under the chin in the sprint, and taken back: it looked blocky and lost the roundedness that worked. The round front is kept one row shorter instead: proud of the chest for two rows, then stepping in.
+- Shoulder, sleeve and arm are told apart by shading, not by lines: the back of the body is in the jersey's shadow, the pads are lit across the top, and the sleeve stays lit in front of it. Edging the arm in a darker tone was tried and made the torso busier.
+- The sleeve has one stripe, where it ends. It runs across the arm at the arm's own angle, with only sleeve above it and only skin below, so no skin shows on the jersey and no stripe runs into the arm.
+- The neckline keeps the trim colour but is a collar that hooks down at the throat. A straight trim line across the top of the shoulders is gone. On the front view the collar is a V at the throat with the neck in shadow inside it (2026-11-19); from behind it was already broken by the neck.
+- No black pixel inside the jersey in profile: an outline pixel shut in between two parts (arm and chest, ball and body) is the jersey's shadow tone. They showed as random black dots on the road whites.
+- The jog and the walk have their own front and back views (2026-11-19), like the run's: before, a jog across the field borrowed the run's and a walk across it was drawn side-on. Between plays the page now carries which way a moving man is headed, so the walk to the huddle and out to the line uses them too. Standing has the two views as well: a man standing in a play with his facing across the field, and between plays one looking at the scorer or at the middle of the huddle. Set before the snap, he is a profile.
+- No black line between the arm and the body on the front and back views (2026-11-19): it is the arm's shadow tone. The jersey's shadow tone there made a white jersey look wider in the midsection; a deeper grey on pale jerseys was offered and the arm's shadow chosen, because the arms are a better size with it.
+- The profiles follow the same rule (2026-11-19): beside an arm or a hand, a crease or a shut-in outline pixel is the arm's shadow tone, not the jersey's and not black.
+- An arm in profile is two pixels thick at any angle (2026-11-19). It was a 2 x 2 block stamped along its length, which made a diagonal arm three wide and club-like next to a hanging one. The arms are the same length as before.
+- The walk's arms are the length of the standing arm (2026-11-19): swung back, the rear hand reached the knee. The swipe's arm is two columns shorter. The run's and the jog's arms keep their length: the same cut was mocked up for them and looked stubby.
+- An arm does not run into the face (2026-11-19). The face has no outline, so an arm across it was skin on skin. A near arm raised overhead (the overhead reaches, the leap, the celebration) is drawn behind the helmet, so the face and the bar stay whole; where an arm's skin still lies against the face, that edge of the arm is the skin's shadow tone; and the front-on reaches' far hand is under the chin, not at eye level.
+- A defender giving ground backpedals (2026-11-19): the ready stance's crouch on short backward steps, shown for a man moving against the way he faces. Kept for now, to be judged in action; an upright first version was turned down for the crouch.
+- Heads turn on the body (2026-11-19): a man running downfield looking back at the ball, or across the field looking up it, has his head turned that way. The engine already turns every man's head (`field_state.lookOf`, up to 110 degrees off his hips); the reel now carries it and the sheet has a turned-head row for every moving and standing row (`sprites/README.md`, rows 43-87).
+- A backpedal tops out at 3.8 yd/s (2026-11-19): faster, the man has turned and runs where he is going, his head on what he was facing. On punts the engine has the jammers face the gunners the whole way downfield at 6-7 yd/s, and the page drew that as a six-second backpedal.
+- A man in a play runs from 3.2 yd/s, not 4.5, and his stride lengthens with speed, so cadence rises more slowly than speed: about 3.2 steps a second at 4 yd/s (it was 2.5), 4.8 at 9 (it was 5.6). The runners looked tentative; the engine's backs are as fast as the NFL's or faster, so this is the film's (`JOG_SPEED`, `STRIDE_AT`).
+- A home jersey is never white, off-white or silver. The Extras wear brown, the Trains teal and the Beans blue with silver pants; the pale colour stays on the helmet, trim and pants.
+- A light colour drawn on the road white is deepened until it reads.
+
+The rules are in `kitOf` (`film_views.html`) and written out in `sprites/README.md` under **Kits**.
+
 Between plays the page draws its own choreography, because the film stops at the whistle:
 - a tackled man and his tacklers fall: the engine says how each carry ended (`field.whistle`, set by
   `initiative.carryUntilDown` and the sack: tackled, sacked, slide, out of bounds, touchdown, with the tackler and the

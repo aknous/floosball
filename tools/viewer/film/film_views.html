@@ -430,6 +430,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
   const SECURE_HANDS_YDS = 0.35, SECURE_HANDS_Z = 1.2;                    // a catch not yet secured: out in his hands, chest high
   const SECURE_BOBBLE_YDS = 0.18, SECURE_BOBBLE_SECONDS = 0.16;           // ...and juggled: how high, how often
+  const REACH_ROOM = 0.7;               // yards: two bodies (`field_state.BODY_RADIUS` 0.35); a reach draws him no nearer anybody
   const CATCH_HANDS_DRAWN = 0.35, CATCH_LUNGE_IN = 0.25, CATCH_LUNGE_OUT = 0.35;   // yards his drawn hands reach; seconds (`findDives`)
   const DIVE_HANDS_DRAWN = 0.8;          // yards the laid-out dive frames' arms reach from his body
   function catchOff(k, fi) {
@@ -470,9 +471,28 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const dv = DIVES[k], rc = REACHES[k];
       if (dv && t >= dv.t - 0.35 && (t <= dv.t + 0.4 || (s.flags & 4))) dx = dir * dv.sx;
       else if (rc && t > rc.t - 0.35 && t < rc.t + 0.1) dx = dir * rc.sx;
-      P.push({ X, Z, dx, lat: -Math.sin(s.face), flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k],
-               speed: Math.hypot(s.x - s0.x, s.y - s0.y) / 0.12 });
+      // rev: he is moving against the way he faces (more than 120 degrees off it): a defender giving ground. `frameName`
+      // draws that as the backpedal
+      const mvx = s.x - s0.x, mvy = s.y - s0.y, mvd = Math.hypot(mvx, mvy);
+      let rev = mvd > 0.02 && mvx * Math.cos(s.face) + mvy * Math.sin(s.face) < -0.5 * mvd, lat = -Math.sin(s.face);
+      // too fast to backpedal (`findBackpedals`): he has turned and runs the way he is going
+      if (rev && !(s.flags & (1 | 2 | 4 | 16)) && dx === dir * Math.cos(s.face) && turnedAt(k, t)) { rev = false; dx = dir * mvx / mvd; lat = -mvy / mvd; }
+      P.push({ X, Z, dx, lat, flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k], speed: mvd / 0.12, rev });
       if (s.flags & 16) carrier = k;
+    }
+    // ⚠️ REACHING FOR THE BALL DOES NOT TAKE HIM THROUGH ANYBODY (owner, 2026-11-19, the BUF/DET film, Q2 0:05: *"the receiver
+    // jumps for the ball and seems to kind of phase through their teammate as they catch the ball"*). The engine had the tight
+    // end cross right in front of him at the catch, 0.70 yd centre to centre (two bodies touching), and the reach drew him up to
+    // a yard toward the ball, which was toward the tight end. The reach is cut short where it would draw him nearer anybody
+    // than `REACH_ROOM` (two bodies), or nearer than the engine has them if that is already closer.
+    for (const k in lunged) {
+      const q = P[k], [ox, oy] = lunged[k], X0 = q.X - dir * ox, Z0 = q.Z + dir * oy;
+      let keep = 1;
+      for (; keep > 0; keep = Math.round((keep - 0.1) * 10) / 10) {
+        const X = X0 + dir * ox * keep, Z = Z0 - dir * oy * keep;
+        if (P.every((o, m) => m == k || Math.hypot(X - o.X, Z - o.Z) >= Math.min(REACH_ROOM, Math.hypot(X0 - o.X, Z0 - o.Z)) - 1e-6)) break;
+      }
+      if (keep < 1) { q.X = X0 + dir * ox * keep; q.Z = Z0 - dir * oy * keep; lunged[k] = [ox * keep, oy * keep]; }
     }
     const b = ballAt(t);
     let ball = b ? { X: toX(b.x, dir), Z: toZ(b.y, dir), Y: Math.max(0, b.z),
@@ -760,10 +780,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const hexMul = (hex, k) => { const n = parseInt(hex.slice(1), 16), c = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => Math.max(0, Math.min(255, Math.round(v * k))));
     return '#' + c.map(v => v.toString(16).padStart(2, '0')).join(''); };
   const SKINS = ['#5c3a21', '#8d5524', '#a8693f', '#c68642', '#e0ac69', '#f1c27d'];
-  // kits: the primary carries the jersey and helmet; the secondary trims them (sleeves, pads stripe, belt, number, helmet
-  // stripe, facemask, sock band), pipes the pants and takes the pants themselves where it can. Every secondary is checked
-  // against what it sits on and falls back to the tertiary, then white or the primary. A pale tan or peach would read as
-  // bare legs, so it never becomes pants.
+  // kits: the primary carries the jersey and helmet; the secondary trims them (the pad crown, the sleeve cuff, the belt, the
+  // numbers on the front and back views, the helmet stripe there, the facemask, the sock band), pipes the pants and takes
+  // the pants themselves where it can. Every secondary is checked against what it sits on and falls back to the tertiary,
+  // then white or the primary. A pale tan or peach would read as bare legs, so it never becomes pants.
   // ⚠️ WHETHER A COLOUR SHOWS IS ITS COLOUR DIFFERENCE, NOT ITS BRIGHTNESS (owner, 2026-10-30: *"the sand dollars dont have
   // any of their secondary in the home kit"*). A luminance contrast ratio (1.6) read the Sand Dollars' coral on their light
   // blue as 1.00 -- the same brightness, plainly different colours -- and dressed them in white; the Oysters and the Rhyme
@@ -781,25 +801,89 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const kitDiff = (a, b) => { const x = kitLab(a), y = kitLab(b); return Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]); };
   const kitShows = (c, on) => !!c && kitDiff(c, on) >= KIT_SHOWS;
   const kitBest = (cands, on) => cands.find(c => kitShows(c, on)) || cands.filter(Boolean).sort((a, b) => kitDiff(b, on) - kitDiff(a, on))[0];
-  const kitSkinLike = c => SKINS.some(k => { const a = kitRgb(c), b = kitRgb(k); return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) < 80; });
+  // ⚠️ SKIN-LIKE IS A HUE AND A CHROMA, NOT A DISTANCE (owner, 2026-11-18, on a review of all 32 kits). The old test was
+  // "within 80 of a skin tone in RGB", and that also caught gold, red, coral and maroon: 12 clubs lost their secondary
+  // pants to white at home, the green-and-gold Strangers among them. A skin tone is a tan, a peach or a brown: an orange
+  // hue (20-100 degrees in OKLCH) at low chroma. A saturated colour of the same hue is not one. The Pops' pale gold and
+  // the Grillmeisters' and Extras' browns still are.
+  const kitLch = h => { const [L, a, b] = kitLab(h); return [L, Math.hypot(a, b), (Math.atan2(b, a) * 180 / Math.PI + 360) % 360]; };
+  const kitSkinLike = c => { const [L, C, H] = kitLch(c); return H >= 20 && H <= 100 && C <= 0.135 && (C >= 0.045 || (L < 0.6 && C >= 0.02)); };
+  // OKLab back to a colour, giving up chroma until it fits the screen: what the shades, lights and inks below are made with
+  const kitUnlab = ([L, a, b]) => {
+    const l = (L + 0.3963377774 * a + 0.2158037573 * b) ** 3, m = (L - 0.1055613458 * a - 0.0638541728 * b) ** 3, s = (L - 0.0894841775 * a - 1.2914855480 * b) ** 3;
+    return [4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+            -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s];
+  };
+  const kitFromLch = (L, C, H) => {
+    L = Math.max(0, Math.min(1, L));
+    for (let c = C; ; c -= 0.004) {
+      const lin = kitUnlab([L, Math.max(0, c) * Math.cos(H * Math.PI / 180), Math.max(0, c) * Math.sin(H * Math.PI / 180)]);
+      if (c <= 0 || lin.every(v => v >= -0.0005 && v <= 1.0005))
+        return '#' + lin.map(v => { v = Math.max(0, Math.min(1, v)); v = v <= 0.0031308 ? v * 12.92 : 1.055 * Math.pow(v, 1 / 2.4) - 0.055;
+          return Math.round(v * 255).toString(16).padStart(2, '0'); }).join('');
+    }
+  };
+  // ⚠️ A SHADE IS A DARKER TONE OF THE COLOUR, NOT THE COLOUR TIMES A NUMBER. `hexMul(c, 1.18)` as the helmet's highlight
+  // clipped on every bright primary (gold, lime, cyan showed none) and barely lifted a dark one. Shade and light move the
+  // lightness in OKLCH; the hue leans a few degrees cool in shadow and toward yellow in light, the short way and never
+  // through green; a pure white or grey shades to a cool grey.
+  const kitShade = (c, k = 0.2) => {
+    const [L, C, H] = kitLch(c);
+    if (C < 0.01) return kitFromLch(L * (1 - k * 0.9), 0.012, 265);
+    const dh = H >= 20 && H < 100 ? -5 : H >= 100 && H < 120 ? (H - 110) / 2 : H >= 120 && H < 290 ? 5 : -4;
+    return kitFromLch(L * (1 - k), C * 1.05, (H + dh + 360) % 360);
+  };
+  const kitLight = (c, k = 0.4) => {
+    const [L, C, H] = kitLch(c);
+    const d = ((100 - H + 540) % 360) - 180, dh = C < 0.01 ? 0 : Math.max(-8, Math.min(8, d));
+    return kitFromLch(L + (1 - L) * k, C * 0.85, (H + dh + 360) % 360);
+  };
+  // ⚠️ A HOME JERSEY IS NEVER WHITE, OFF-WHITE OR SILVER (owner, 2026-11-18: *"there are teams with a white/off white
+  // primary color, but we shouldnt use that as the home jersey primary"*, and of the Beans' light silver: *"Id like to see
+  // the beans have blue shirts and silver pants for their home"*). The visitors wear white, so a pale home jersey put both
+  // teams in white, and the Extras' home and road kits were the same kit. A pale primary -- near white, or light with next
+  // to no chroma -- gives the jersey to the club's strongest other colour and stays on the helmet, the trim and the pants.
+  const kitNearWhite = c => !c || kitDiff(c, '#f8fafc') < KIT_SHOWS;
+  const kitPale = c => { if (kitNearWhite(c)) return true; const [L, C] = kitLch(c); return L >= 0.75 && C < 0.05; };
+  // ⚠️ A COLOUR DRAWN ON THE ROAD WHITE IS DEEPENED UNTIL IT READS (owner, 2026-11-18: *"there are also some teams with a
+  // light color on the away white that makes it hard to see"*). Gold, lime and cyan pass `KIT_SHOWS` on white as colours
+  // and still vanish as numbers and cuffs. The earlier ruling stands -- the secondary belongs on the road kit, not the
+  // primary in its place -- so it keeps its hue and drops to a lightness that shows: gold becomes an old gold.
+  const KIT_INK_L = 0.70;
+  const kitInk = c => { const [L, C, H] = kitLch(c); return L > KIT_INK_L ? kitFromLch(KIT_INK_L, Math.max(C, 0.12), H) : c; };
   function kitOf(team) {
     if (typeof team === 'string') {                                    // 'P:#rrggbb': the power-up's one-colour kit
       const c = team.slice(2), hi = hexMul(c, 1.25);
-      return { helmet: c, helmetLit: hi, stripe: hi, cleat: '#111827', mask: hexMul(c, 0.8), maskShadow: hexMul(c, 0.6),
-               jersey: c, jerseyDark: hexMul(c, 0.72), trim: hi, pants: c, pantsDark: hexMul(c, 0.8), piping: hi, socks: c };
+      return { helmet: c, helmetLit: hi, helmetDark: hexMul(c, 0.8), stripe: hi, cleat: '#111827', mask: hexMul(c, 0.8), maskShadow: hexMul(c, 0.6),
+               jersey: c, jerseyDark: hexMul(c, 0.72), trim: hi, pants: c, pantsDark: hexMul(c, 0.8), piping: hi, socks: c, socksDark: hexMul(c, 0.8) };
     }
     const T = teams[team], t = T.color, s = T.secondaryColor, u = T.tertiaryColor, W = '#f8fafc';
+    // the jersey colour (`main`) and the colour beside it (`alt`): the primary and the secondary, swapped for a pale primary
+    const main = !kitPale(t) ? t : !kitPale(s) ? s : (u && !kitPale(u)) ? u : '#334155', alt = main === t ? s : t;
+    // the helmet is always the primary, pale or not: it is the club, and it never meets the other team's white
     const accent = kitBest([s, u, W], t), mask = kitBest([s, u, '#94a3b8'], t);
-    const base = { helmet: t, helmetLit: hexMul(t, 1.18), stripe: accent, cleat: '#111827', mask, maskShadow: hexMul(mask, 0.62) };
+    const base = { helmet: t, helmetLit: kitLight(t), helmetDark: kitShade(t, 0.22 * (1.2 - 0.6 * kitLch(t)[0])), stripe: accent, cleat: '#111827',
+                   mask, maskShadow: kitShade(mask, 0.34) };
     // ⚠️ THE PANTS CARRY THE SECONDARY, HOME AND AWAY, AND ITS PIPING RUNS UP THE LEG (owner, 2026-10-30: *"the pants need
     // to have more of the secondary. the vertical piping up the leg should be the secondary and not just white"*): the
     // pants are the secondary where it shows on the jersey above them and is not skin-like, else white at home and the
     // primary away; the piping is the secondary where it shows on the pants, else the primary.
-    const pantsOn = (jersey, fallback) => kitShows(s, jersey) && !kitSkinLike(s) ? s : fallback;
-    const pants = team === 0 ? pantsOn(t, W) : pantsOn(W, t), piping = kitBest([s, t, W], pants);
-    const legs = { pants, pantsDark: hexMul(pants, 0.8), piping, socks: t };
-    if (team === 0) return Object.assign(base, legs, { jersey: t, jerseyDark: hexMul(t, 0.72), trim: accent });
-    return Object.assign(base, legs, { jersey: W, jerseyDark: '#c7ccd6', trim: kitBest([s, t, u], W) });
+    // (2026-11-18) On the road the secondary takes the pants only where it is dark enough to stand under the white jersey
+    // (lightness 0.8 or less): gold, lime or cyan pants under white left the whole man pale, so those clubs wear the
+    // jersey colour there. The piping on white or off-white pants is inked like any colour on white.
+    let jersey, trim, pants, socks;
+    if (team === 0) {
+      jersey = main; trim = kitBest([alt, u, W], main); socks = main;
+      pants = kitShows(alt, main) && !kitSkinLike(alt) ? alt : W;
+    } else {
+      jersey = W; socks = kitNearWhite(t) ? main : t;
+      trim = kitInk([s, t, u].find(c => c && !kitNearWhite(c)) || '#334155');
+      pants = kitShows(s, W) && !kitSkinLike(s) && kitLch(s)[0] <= 0.8 ? s : kitSkinLike(main) ? (kitNearWhite(t) ? t : W) : main;
+    }
+    let piping = kitBest([alt, main, W], pants);
+    if (kitNearWhite(pants)) piping = kitInk(kitBest([s, t, u].filter(c => c && !kitNearWhite(c)), pants) || piping);
+    return Object.assign(base, { jersey, jerseyDark: jersey === W ? '#c7ccd6' : kitShade(jersey, 0.24), trim, pants, pantsDark: kitShade(pants, 0.18),
+                                 piping, socks, socksDark: kitShade(socks, 0.2) });
   }
   // a pose, facing right: lean and crouch move the upper body; legs [hip dx, foot dx, lift]; arms [hand dx, hand dy] from the shoulder
   const P_ = (lean, crouch, back, front, armB, armF, extra) => Object.assign({ lean, crouch, back, front, armB, armF }, extra || {});
@@ -908,8 +992,20 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // Run after a sheet is recoloured, so one sheet suits every club and skin tone. The outline colour INSIDE a figure (an
   // eye, a line between an arm and the body) is not an edge and stays. `cellOf(x, y)` says which frame a pixel is in, so
   // frames packed side by side in a sheet do not bleed into each other.
+  // ⚠️ ON THE PLAYERS, AN EDGE BESIDE WHITE STAYS WHITE (owner, 2026-11-18: *"the outline makes the sprites look fuzzy in
+  // certain positions, especially in the mid section and lower body"*, then *"it works really well for the areas that have
+  // color, but the white areas when it turns more gray on the outline give it a blurry look"*). A colour at 0.75 is a
+  // darker tone of itself and reads as shading. White at 0.75 is a light grey, and white's own shadow tone is a grey
+  // too, so a white jersey or white pants were three or four close greys with no edge to them. With `keepPale` an edge
+  // that borders a pale colour -- light and nearly colourless (`edgePale`): white, the off-whites and creams, a light
+  // silver, and white's shadow tones -- takes that colour unshaded. The part keeps its full size, so a road jersey is
+  // as broad as a home one, and the only grey left on it is its real shadow (*"edges staying white looks much better, its
+  // easier to see the players body parts"*). Dropping the outline there was the other choice; it left white pants as
+  // three-pixel legs. Only the players pass `keepPale`: the ball, the effects and the sideline crew shade as before.
   const EDGE_SHADE = 0.75;
-  function shadeEdges(c, cellOf) {
+  const edgePaleMemo = {};
+  const edgePale = (r, g, b) => { const k = (r << 16) | (g << 8) | b; if (!(k in edgePaleMemo)) { const [L, C] = kitLch('#' + k.toString(16).padStart(6, '0')); edgePaleMemo[k] = L >= 0.75 && C < 0.05; } return edgePaleMemo[k]; };
+  function shadeEdges(c, cellOf, keepPale) {
     const W = c.width, H = c.height, g = c.getContext('2d'), im = g.getImageData(0, 0, W, H), d = im.data;
     const cell = cellOf || (() => 0);
     const open = (x, y, id) => x < 0 || y < 0 || x >= W || y >= H || cell(x, y) !== id || !d[(y * W + x) * 4 + 3];
@@ -937,8 +1033,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     edges.forEach((p, j) => {
       const i = p * 4;
       if (to[j] === null) { d[i + 3] = 0; return; }
-      const [r, gg, b] = to[j].split(',').map(Number);
-      d[i] = Math.round(r * EDGE_SHADE); d[i + 1] = Math.round(gg * EDGE_SHADE); d[i + 2] = Math.round(b * EDGE_SHADE);
+      const [r, gg, b] = to[j].split(',').map(Number), k = keepPale && edgePale(r, gg, b) ? 1 : EDGE_SHADE;
+      d[i] = Math.round(r * k); d[i + 1] = Math.round(gg * k); d[i + 2] = Math.round(b * k);
     });
     g.putImageData(im, 0, 0);
     return c;
@@ -956,7 +1052,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const add = [];
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (!a(x, y) && (a(x + 1, y) || a(x - 1, y) || a(x, y + 1) || a(x, y - 1))) add.push([x, y]);
     g.fillStyle = '#0b1220'; add.forEach(([x, y]) => g.fillRect(x, y, 1, 1));
-    return shadeEdges(c);
+    return shadeEdges(c, null, true);
   }
   // ── frames: the built-in drawing, or a sprite sheet drawn by hand (sprites/README.md) ─────────────────────────────
   // ⚠️ THE ANIMATIONS AND THEIR ORDER ARE THE SHEET'S ROWS. A sheet is drawn in KEY colours and recoloured here per team
@@ -966,13 +1062,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
                  ['stiffarm', 2], ['juke', 2], ['spin', 4], ['hurdle', 3], ['leap', 2], ['stretch', 1], ['pumpfake', 1], ['swipe', 1],
                  ['slide', 2], ['takeKnee', 2]];
   const CELL = 32, ANCHOR = [16, 30];
-  const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
+  const KEYS = { helmet: '#ff0000', helmetLit: '#ff8080', helmetDark: '#800000', stripe: '#ffff00', jersey: '#00ff00', jerseyDark: '#008000',
                  trim: '#ff8000', pants: '#0000ff', pantsDark: '#000080', piping: '#ff0080', socks: '#00ffff', socksDark: '#008080',
                  skin: '#ff00ff', skinDark: '#800080', mask: '#94a3b8', maskShadow: '#5b6577', cleat: '#111827' };
-  const RECOLOURED = ['helmet', 'helmetLit', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'piping', 'socks', 'socksDark', 'skin', 'skinDark', 'mask', 'maskShadow'];
+  const RECOLOURED = ['helmet', 'helmetLit', 'helmetDark', 'stripe', 'jersey', 'jerseyDark', 'trim', 'pants', 'pantsDark', 'piping', 'socks', 'socksDark', 'skin', 'skinDark', 'mask', 'maskShadow'];
   function paletteFor(team, skin) {
     const k = kitOf(team), sk = SKINS[skin];
-    return Object.assign({}, k, { socksDark: hexMul(k.socks, 0.8), skin: sk, skinDark: hexMul(sk, 0.8) });
+    return Object.assign({}, k, { socksDark: k.socksDark || kitShade(k.socks, 0.2), skin: sk, skinDark: kitShade(sk, 0.2) });
   }
   // one frame of the built-in drawing in a palette, placed in a CELL x CELL cell with its ground point on ANCHOR
   function builtInCell(pal, name) {
@@ -1036,7 +1132,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     RECOLOURED.forEach(n => { if (keys[n] && pal[n]) swap[hexRgb(keys[n]).join(',')] = hexRgb(pal[n]); });
     for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; const to = swap[d[i] + ',' + d[i + 1] + ',' + d[i + 2]]; if (to) { d[i] = to[0]; d[i + 1] = to[1]; d[i + 2] = to[2]; } }
     g.putImageData(im, 0, 0);
-    shadeEdges(c, gridCells(SHEET.cell[0], SHEET.cell[1]));
+    shadeEdges(c, gridCells(SHEET.cell[0], SHEET.cell[1]), true);
     return (recolourCache[key] = c);
   }
   const spriteCache = {};
@@ -1083,24 +1179,41 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function activeMove(k, t) {
     if (state.phase !== 'live') return null;
     for (const mv of moves) if (mv.k === k && t >= mv.start && t < mv.end) {
-      const u = (t - mv.start) / (mv.end - mv.start), n = animCount(mv.anim);
-      return { name: mv.anim + Math.min(n - 1, Math.floor(u * n)), hop: mv.hop ? Math.round(Math.sin(u * Math.PI) * mv.hop) : 0 };
+      // ⚠️ THE CARRIER'S 'stretch' IS THE `lunge` ROW WHERE THE SHEET HAS ONE (owner, 2026-11-18: *"B for the low ball, and a
+      // new one for stretching with the ball"*). `stretch` is now the low catch, hands down at the knee; a man lunging for
+      // the line holds the ball out level, drawn into `lunge`. A sheet without the row keeps `stretch` and the page's ball.
+      const anim = mv.anim === 'stretch' && has('lunge') ? 'lunge' : mv.anim;
+      const u = (t - mv.start) / (mv.end - mv.start), n = animCount(anim);
+      return { name: anim + Math.min(n - 1, Math.floor(u * n)), hop: mv.hop ? Math.round(Math.sin(u * Math.PI) * mv.hop) : 0 };
     }
     return null;
   }
-  const JOG_SPEED = 4.5;
+  // ⚠️ A MAN AT 3-4.5 YD/S IS RUNNING, NOT JOGGING (owner, 2026-11-19: *"runners often seem to tentative when running. its
+  // possible their speed and movement match the NFL numbers, but it feels too slow at times here"*). The split was 4.5, a
+  // first guess, and a third of a carrier's free running in a game (the CHI/PIT film) was drawn as the jog or the walk
+  // though the engine's backs are, if anything, faster than the NFL's off the handoff. 3.2 yd/s is about 6.5 mph.
+  const JOG_SPEED = 3.2;
   const REACH_LEAD_YDS = 1.0, REACH_FOLLOW_YDS = 0.5;   // ground a moving catcher covers in the still reach frame, before and after the ball
   // ⚠️ THE LEGS ARE DRIVEN BY GROUND COVERED, NOT BY THE CLOCK (owner: a returner weaving at 5 yd/s churned his feet like a
   // sprinter and went nowhere). A clock-driven cycle ran within 20% of sprint cadence at every speed, so the stride shrank
   // to 2 yd at a slow run. Now a full cycle is a fixed distance, so cadence follows speed and the feet stay planted.
   const YD_PER_CYCLE = { run: 3.2, jog: 2.4 };
-  let DIST = [];                                                        // yards each man has covered by each film frame
+  // ⚠️ THE STRIDE LENGTHENS WITH SPEED, SO CADENCE RISES SLOWER THAN SPEED (owner, 2026-11-19, the runners looking
+  // tentative). A cycle was a fixed distance, so cadence was proportional to speed: a back pressing the line at 4 yd/s
+  // took 2.5 steps a second, a lope, where a man running at that pace takes about 3, and at 9 yd/s he churned 5.6. Now a
+  // step covers ground in proportion to the square root of his speed (`STRIDE_AT`: the gait's cycle is `YD_PER_CYCLE` at
+  // that speed): about 3.2 steps a second at 4 yd/s, 4 at 6.5, 4.8 at 9. The feet still follow the ground covered, so
+  // they stay planted (the returner weaving at 5 yd/s keeps the cadence of a man at 5).
+  const STRIDE_AT = { run: 6.5, jog: 3.5 };
+  const cycleUnits = base => YD_PER_CYCLE[base] / Math.sqrt(STRIDE_AT[base]);
+  let DIST = [];                                                        // each man's strides so far, in yards over root speed, by film frame
   function findDistances(f) {
     DIST = f.team.map((_, k) => {
       const out = [0];
       for (let j = 1; j < f.frames.length; j++) {
-        const a = f.frames[j - 1][0], b = f.frames[j][0];
-        out.push(out[j - 1] + Math.hypot(b[5 * k] - a[5 * k], b[5 * k + 1] - a[5 * k + 1]) / 10);
+        const a = f.frames[j - 1][0], b = f.frames[j][0], dt = Math.max(1e-3, f.frames[j][2] - f.frames[j - 1][2]);
+        const d = Math.hypot(b[5 * k] - a[5 * k], b[5 * k + 1] - a[5 * k + 1]) / 10, v = Math.max(1, Math.min(10, d / dt));
+        out.push(out[j - 1] + d / Math.sqrt(v));
       }
       return out;
     });
@@ -1132,16 +1245,33 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   let KICK = null;
   const has = n => sheetImg && sheetAnims[n];
   const LOW_CATCH_Z = 0.55;      // yards: knee height (`field_state.REACH_LOW`); a catch below it is a scoop
+  // ⚠️ THE REACH FRAME IS CHOSEN BY THE BALL'S HEIGHT AND HIS SPEED (owner, 2026-11-18: *"yes lets do all three"*). One
+  // frame, arms overhead, stood for every ball a man put his hands to. The event's `off[2]` is the ball's height where it
+  // met him, in tenths of a yard, and only the scoop below the knee used it. Now: below `LOW_CATCH_Z` he stretches;
+  // up to `HIGH_CATCH_Z` (1.9 yd, the top of the facemask on a 27-px man at 13 px a yard) his hands are out in front;
+  // above it they are overhead. Faster than a walk (`REACH_STRIDE_SPEED`) he takes it on running legs, else set. The
+  // sheet's `reach` row is [in front set, in front in stride, overhead set, overhead in stride] (sprites/README.md); a
+  // sheet with fewer than four frames, and the built-in players, keep frame 0.
+  const HIGH_CATCH_Z = 1.9, REACH_STRIDE_SPEED = 1.4;
+  const reachFrame = (z, speed) => 'reach' + (animCount('reach') >= 4 ? (z != null && z >= HIGH_CATCH_Z ? 2 : 0) + (speed > REACH_STRIDE_SPEED ? 1 : 0) : 0);
   const VIEW_ACROSS = Math.tan(50 * Math.PI / 180);                    // across the field over along it: past 50 degrees
-  // 'Toward' (coming at the camera, the near sideline), 'Away', or '' for the profile: from his facing on the tape, only
-  // while he runs or jogs in a play (between plays the model carries no facing across the field)
+  // 'Toward' (coming at the camera, the near sideline), 'Away', or '' for the profile: from his facing on the tape while
+  // he runs, jogs or walks in a play, and from the way he is headed between plays (`postModel` and `preModel` set `lat`
+  // on a man who is moving, and on one standing where he is looking at something: the scorer, the huddle's middle).
+  // ⚠️ STANDING HAS FRONT AND BACK VIEWS TOO (owner, 2026-11-19; `standToward` / `standAway`): a man who stopped facing the
+  // camera or away from it snapped to a profile, which the walk's views made plain in the huddle. Set before the snap he
+  // is still a profile (`preModel` gives a standing man no `lat`), as are the stance, set and ready rows.
+  // ⚠️ THE JOG AND THE WALK HAVE THEIR OWN FRONT AND BACK ROWS (owner, 2026-11-19; `sprites/src/views.py`). Before, a jog
+  // across the field borrowed the run's rows, knees pumping at a sprint, and a walk across it was drawn side-on. A sheet
+  // without `jogToward` / `jogAway` still borrows the run's; one without `walkToward` / `walkAway` keeps the profile walk.
+  const ACROSS_ROWS = base => has(base + 'Toward') && has(base + 'Away') ? base : base === 'jog' && has('runToward') && has('runAway') ? 'run' : '';
   function acrossView(q, base) {
-    if ((base !== 'run' && base !== 'jog') || q.lat == null || !has('runToward') || !has('runAway')) return '';
+    if ((base !== 'run' && base !== 'jog' && base !== 'walk' && base !== 'stand') || q.lat == null || !ACROSS_ROWS(base)) return '';
     const fz = film().dir * q.lat, fx = q.dx;                           // his facing in the world: across (+ near side), along
     if (Math.abs(fz) <= Math.abs(fx) * VIEW_ACROSS) return '';
     return fz > 0 ? 'Toward' : 'Away';
   }
-  const isAcross = name => /^run(Toward|Away)/.test(name);
+  const isAcross = name => /^(run|jog|walk|stand)(Toward|Away)/.test(name);
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
@@ -1195,7 +1325,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
           // reach is one still frame, and held 0.45 s a back at 7 yd/s glided three yards in it. Moving, it is held for about
           // a yard before the ball and half a yard after; a man set for the ball keeps the whole window.
           const sp = Math.max(0.1, q.speed), before = Math.max(0.12, Math.min(0.35, REACH_LEAD_YDS / sp)), after = Math.max(0.05, Math.min(0.1, REACH_FOLLOW_YDS / sp));
-          if (t > when - before && t < when + after) return (e.off && e.off[2] / 10 < LOW_CATCH_Z && has('stretch')) ? 'stretch0' : 'reach0';
+          if (t > when - before && t < when + after) return (e.off && e.off[2] / 10 < LOW_CATCH_Z && has('stretch')) ? 'stretch0' : reachFrame(e.off ? e.off[2] / 10 : null, q.speed);
         }
         // ⚠️ JOG_SPEED is a first guess at the split between a jog and a run; tune it against the engine's speeds
         pose = (q.flags & 1) ? 'block' : q.speed > JOG_SPEED ? 'run' : q.speed > 1.4 ? (sheetImg && sheetAnims.jog ? 'jog' : 'run') : (q.speed > 0.5 ? 'walk' : 'stand');
@@ -1212,16 +1342,21 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // sprite for when players are running toward and away from the camera, because it just looks like the RB is looking back
     // at the QB"*). Every frame was a profile, so a back running straight across the field showed his facemask pointing up or
     // down it. Facing more across the field than along it (`VIEW_ACROSS`), a man running or jogging takes the front view
-    // coming at the camera and the back view going away (`sprites/src/views.py`)
+    // coming at the camera and the back view going away (`sprites/src/views.py`); so does a man walking, since 2026-11-19
     const view = acrossView(q, base);
-    if (view) pose = 'run' + view;
+    if (view) pose = ACROSS_ROWS(base) + view;
+    // ⚠️ MOVING AGAINST HIS FACING, HE BACKPEDALS (owner, 2026-11-19; `sprites/src/rig.js`, `backpedal`). A defender dropping
+    // with his eyes on the play was drawn jogging the way he looked, his feet stepping forward as he slid back. The row is a
+    // profile, so a man facing the camera or away keeps the front or back view; and never the carrier. The frames step with
+    // the distance he covers, as the jog's do. NOT YET SEEN IN A FILM.
+    else if (q.rev && (base === 'run' || base === 'jog' || base === 'walk') && k !== m.carrier && has('backpedal')) pose = 'backpedal';
     if (k === m.carrier && !m.ball && sheetImg && sheetAnims[pose + 'Carry']) pose = pose + 'Carry';   // arm tucked, ball drawn in
     const stride = 7 + Math.min(4, q.speed / 2), scaled = base === 'run' || base === 'jog';
     const fps = { run: stride, jog: stride, walk: 4.2, block: 3, stand: 1.1, celebrate: 4 }[base];                        // stance, set and ready hold still
     const clock = scaled ? t : now + k * 0.37;
     if (scaled && state.phase === 'live' && DIST[k]) {
       const n = animCount(pose);
-      return pose + (Math.floor(distAt(k, t) / (YD_PER_CYCLE[base] / n)) % n);
+      return pose + (Math.floor(distAt(k, t) / (cycleUnits(base) / n)) % n);
     }
     if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (scaled ? fps / 9 : 1) : fps)) % animCount(pose)); }
     return pose + '0';
@@ -1453,15 +1588,18 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     const effT = effectTime();
     for (const k of order) {
-      const q = m.P[k], name = frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, !isAcross(name) && q.dx < 0);
+      const q = m.P[k], name = headRow(frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), q, k, state.t), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, !isAcross(name) && q.dx < 0);
       const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
       const sc = spr.scale || 1, x = px(q.X) - Math.round(spr.ax * sc), y = py(q.Z) - Math.round(spr.ay * sc) - hop;
       if (x < -30 || x > PW + 30) continue;
       if (sc !== 1) g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       else if (!glitchDraw(g, spr, x, y, k, effT, q)) g.drawImage(spr, x, y);
-      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01])$/.test(name)) {   // these frames draw their own ball
-        const turned = name.startsWith('down') || name.startsWith('dive');
-        const bx = turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3), by = turned ? py(q.Z) - 6 : py(q.Z) - 16;
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01]|lunge0|stiffarm[01]|juke[01]|hurdle[012]|spin[0-3])$/.test(name)) {   // these frames draw their own ball
+        // the dive is head-first since 2026-11-18 (rig.js), its chest up and ahead of the anchor: the ball goes there, in
+        // his arms, not where the old level body's middle was (now empty air under his belly)
+        const diving = name.startsWith('dive'), turned = diving || name.startsWith('down');
+        const bx = diving ? (q.dx < 0 ? px(q.X) - 5 : px(q.X) + 1) : turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3),
+              by = diving ? py(q.Z) - 10 : turned ? py(q.Z) - 6 : py(q.Z) - 16;
         if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
         else { g.fillStyle = '#5c2e0f'; g.fillRect(bx - 1, by - 1, 6, 5);
           g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1); }
@@ -1998,7 +2136,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (pr.y < -40 || pr.y > PH + 40) return;
       // named before drawing: the holder's frame says whether the ball is his. This camera looks down the field, so a man
       // running across it is in profile here: the front and back views are the overhead's
-      const name = frameName(m, k, clk).replace(/^run(Toward|Away)/, 'run');
+      const name = frameName(m, k, clk).replace(/^(run|jog|walk|stand)(Toward|Away)/, '$1');
       // the holder faces his snapper, which from behind is straight away; in profile he turns to the kicker's side,
       // where the ball is, so the ball his frame holds out is the one the kicker meets
       const kicker = KICK && k === KICK.holder && name.startsWith('hold') ? m.P[KICK.kicker] : null;
@@ -2265,6 +2403,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const hash = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233 + state.idx * 3.7) * 43758.5453; return x - Math.floor(x); };
   const isScrimmage = f => f.kind === 'run' || f.kind === 'pass';
   let END = null, CARRY = null, PRE_LEN = 1.6;
+  const SPOT_DRIVEN_BACK = 10;           // yards: how far ahead of a man driven back his forward-progress spot is trusted (`endOf`)
   const FALL_ON = 0.45;                  // yards a tackled man goes on past where he was brought down (`endOf`)
   const SLIDE_ON = 1.5;                  // ...and a man sliding feet first, on the seat of his pants
   function endOf() {
@@ -2345,7 +2484,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (f.next) cands.push(toX(f.next.los / 10, f.next.dir));
       if (isScrimmage(f) && f.team[carrier] === offTeam && p.yardsGained != null) cands.push(toX(f.los / 10 + p.yardsGained, f.dir));
       let X = c.X;
-      for (const x of cands) if (Math.abs(x - c.X) <= 4) { X = x; break; }
+      // ⚠️ A MAN DRIVEN BACK IS SPOTTED WHERE HE GOT TO (owner, 2026-11-19, the CHI/PIT film, Q3 4:44): his body now stays
+      // where the pile left him (`build_reel.slim`), so the spot can be well ahead of him, the way his team is going
+      const ahead = x => (x - c.X) * (f.team[carrier] === offTeam ? f.dir : -f.dir);
+      for (const x of cands) if (Math.abs(x - c.X) <= 4 || (ahead(x) > 0 && ahead(x) <= SPOT_DRIVEN_BACK)) { X = x; break; }
       mark = { X, Z: Math.max(-HALF + 0.5, Math.min(HALF - 0.5, c.Z)), t: w ? evTime(f, w) : duration() };
     }
     if (KNEEL && KNEEL.who === carrier) {
@@ -2420,6 +2562,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = E.men[k], tc = Math.min(tau, 0.7), c = tc - tc * tc / 1.4, team = f.team[k];
       let X = e.X + e.vx * c, Z = e.Z + e.vz * c, dx = e.dx, pose, speed = Math.hypot(e.vx, e.vz) * Math.max(0, 1 - tau / 0.7);
       const cX = e.X + e.vx * 0.35, cZ = e.Z + e.vz * 0.35;                 // where his momentum leaves him
+      // his heading across the field while he walks or runs somewhere, in `acrossView`'s terms (`film().dir * lat` is the
+      // world's Z, `dx` its X, on one scale); null while he stands, falls or gets up, which keeps the profile
+      let lat = null;
       const up = e.kneeling ? e.kneeling : e.sliding ? 0.75 + hash(k, 1) * 0.35 : e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
       // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
       const travel = (G, start, fast) => {
@@ -2427,7 +2572,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const sp = fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
         if (tau <= start || d < 0.25) return null;
         const go = Math.min(d, (tau - start) * sp);
-        return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, moving: go < d - 0.05, sp };
+        return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, dz: wz, moving: go < d - 0.05, sp };
       };
       let setFrame = null;                                                 // (not `frame`: that is the page's draw loop)
       if (e.sliding && tau < up) { pose = 'slide'; setFrame = tau < 0.12 ? 0 : 1; }   // onto the hip, then on along the turf
@@ -2439,25 +2584,30 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const u = Math.min(1, tau / ri.T), ease = 1 - (1 - u) * (1 - u);
         X = ri.x0 + (ri.x1 - ri.x0) * ease; Z = ri.z0 + (ri.z1 - ri.z0) * ease; dx = ri.x1 - ri.x0;
         pose = u < 1 ? 'run' : 'celebrate'; speed = u < 1 ? 6 : 0;
+        if (u < 1) lat = f.dir * (ri.z1 - ri.z0);
       } else if (scoringTeam >= 0 && team === scoringTeam) {              // his teammates come running to him
         const a = hash(k, 5) * Math.PI * 2, r = 1.2 + hash(k, 6) * 1.5;
         const G = { X: ri.x1 + Math.cos(a) * r, Z: ri.z1 + Math.sin(a) * r * 0.8 };
         const m = travel(G, Math.max(0.3, up + 0.45) + hash(k, 2) * 0.6, true);
-        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'run' : 'celebrate'; speed = m.moving ? m.sp : 0; }
+        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'run' : 'celebrate'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
       } else if (scoringTeam >= 0) {                                      // the other side: slows up and drifts off
         const back = ri.x1 > 60 ? -1 : 1;
         const m = travel({ X: cX + back * (2 + hash(k, 7) * 4), Z: cZ * 0.85 }, 1.0 + hash(k, 2) * 1.2, false);
-        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'walk' : 'stand'; speed = m.moving ? 1 : 0; }
+        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'walk' : 'stand'; speed = m.moving ? 1 : 0; lat = f.dir * (m.moving ? m.dz : ri.z1 - m.Z); }
         else pose = speed > 1.5 ? 'run' : 'stand';
       } else {                                                            // back to the huddle, or to his side of the ball
         const start = Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9;
         const m = travel(E.goals[k], start, false);
-        if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; }
+        if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
-        if (pose === 'stand') dx = (E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1)) ? -dx : (E.gather.X - X) || dx;
+        if (pose === 'stand') {
+          const away = E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
+          lat = away ? null : f.dir * (E.gather.Z - Z);                   // looking at the middle of the huddle, across the field or along it
+          dx = away ? -dx : (E.gather.X - X) || dx;
+        }
       }
-      P.push({ X, Z, dx, flags: 0, other: -1, team, pos: f.pos[k], speed, pose, frame: setFrame });
+      P.push({ X, Z, dx, lat, flags: 0, other: -1, team, pos: f.pos[k], speed, pose, frame: setFrame });
     }
     const carryT = E.scorer >= 0 ? ri.T : E.carrier >= 0 && E.men[E.carrier].kneeling ? E.men[E.carrier].kneeling : 0.7;
     const carrying = E.carrier >= 0 && tau < carryT;
@@ -2468,7 +2618,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const f = film(), dir = f.dir, P = [], fr = f.frames[0][0];
     for (let k = 0; k < f.team.length; k++) {
       const FX = toX(fr[5 * k] / 10, dir), FZ = toZ(fr[5 * k + 1] / 10, dir), face = fr[5 * k + 2] * Math.PI / 180;
-      let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand';
+      let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand', lat = null;   // lat: his heading across the field while he comes out (see `postModel`)
       const from = CARRY && CARRY[(f.slots || [])[k] + ':' + f.team[k]];
       let arrived = true;
       if (from) {
@@ -2476,13 +2626,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         const sp = Math.max(3.2, d / Math.max(0.4, PRE_LEN - 0.6 - delay));
         const go = Math.max(0, Math.min(d, (tau - delay) * sp));
         arrived = go >= d - 0.05;
-        if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) dx = wx || dx; }
+        if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) { dx = wx || dx; lat = dir * wz; } }
       }
       if (pose === 'stand' && arrived) {                                 // once he's set: linemen down in a stance, the holder on a knee
         if (KICK && k === KICK.holder && has('hold')) pose = 'hold';
         else pose = setPose(f.pos[k], X) || pose;
       }
-      P.push({ X, Z, dx, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
+      P.push({ X, Z, dx, lat, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
     }
     const carrier = P.findIndex(q => q.flags & 16);
     if (SNAP) {
@@ -2513,6 +2663,84 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const el = $('fade'); el.style.transition = 'none'; el.style.opacity = '1';
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
   }
+  // ⚠️ THE HEAD TURNS ON THE BODY (owner, 2026-11-19: *"players heads need to be able to swivel based on where they are
+  // looking. for example receivers and corners running downfield but looking back at the ball. or players running
+  // laterally along the field but looking 90 degrees from their direction of movement"*). Each frame of a reel built since
+  // carries every man's head turn off his hips (`build_reel.slim`, the engine's `lookOf`). Here, per man and frame, the way
+  // his eyes point on screen: 'R' or 'L' along the field, 'Toward' or 'Away' across it (`acrossView`'s split). A flip that
+  // lasts under `HEAD_HOLD_FRAMES` frames is taken back, so a head near a boundary does not flicker. `headRow` turns the
+  // drawn head when it points well off the way the body is drawn.
+  const HEAD_HOLD_FRAMES = 3, HEAD_SWIVEL = 40 * Math.PI / 180;       // frames (0.375 s); radians off the drawn body
+  let HEADS = null;
+  function findHeads(f) {
+    HEADS = null;
+    if (!f.frames.some(fr => fr[3])) return;
+    const n = f.team.length, dir = f.dir;
+    HEADS = [];
+    for (let k = 0; k < n; k++) {
+      const view = [], ang = [];
+      for (const fr of f.frames) {
+        const a = (fr[0][5 * k + 2] + (fr[3] ? fr[3][k] : 0)) * Math.PI / 180;
+        const fx = dir * Math.cos(a), fz = -dir * Math.sin(a);
+        view.push(Math.abs(fz) > Math.abs(fx) * VIEW_ACROSS ? (fz > 0 ? 'Toward' : 'Away') : (fx >= 0 ? 'R' : 'L'));
+        ang.push([fx, fz]);
+      }
+      for (let i = 1; i < view.length;) {                              // short runs take back the run before them
+        let j = i; while (j < view.length && view[j] === view[i]) j++;
+        if (view[i] !== view[i - 1] && j - i < HEAD_HOLD_FRAMES && j < view.length) for (let m = i; m < j; m++) { view[m] = view[i - 1]; ang[m] = ang[i - 1]; }
+        i = j;
+      }
+      HEADS.push({ view, ang });
+    }
+  }
+  const HEAD_BODIES = /^(stand|run|jog|walk|backpedal|runCarry|jogCarry)(\d+)$/, HEAD_VIEW_BODIES = /^((?:run|jog|walk|stand)(?:Toward|Away)(?:Carry)?)(\d+)$/;
+  function headRow(name, q, k, t) {
+    if (!HEADS || state.phase !== 'live' || !HEADS[k]) return name;
+    const pm = HEAD_BODIES.exec(name), vm = pm ? null : HEAD_VIEW_BODIES.exec(name);
+    if (!pm && !vm) return name;
+    const { i, u } = at(t), j = Math.min(HEADS[k].view.length - 1, u > 0.5 ? i + 1 : i);
+    const hv = HEADS[k].view[j], [hx, hz] = HEADS[k].ang[j];
+    // the body as drawn: profile facing right or left (mirrored), or the front or back view
+    const bodyView = vm ? (/Toward/.test(vm[1]) ? 'Toward' : 'Away') : (q.dx < 0 ? 'L' : 'R');
+    const bx = q.dx, bz = film().dir * (q.lat ?? 0), bm = Math.hypot(bx, bz), hm = Math.hypot(hx, hz);
+    if (bm > 1e-6 && hm > 1e-6 && Math.acos(Math.max(-1, Math.min(1, (bx * hx + bz * hz) / (bm * hm)))) < HEAD_SWIVEL) return name;
+    let look = '';
+    if (vm) look = hv === 'R' ? 'Right' : hv === 'L' ? 'Left' : '';
+    else if (hv === 'Toward' || hv === 'Away') look = hv;
+    else if (hv !== bodyView) look = 'Back';
+    if (!look) return name;
+    const base = (pm || vm)[1] + 'Look' + look;
+    return has(base) ? base + (pm || vm)[2] : name;
+  }
+
+  // ⚠️ A BACKPEDAL TOPS OUT; PAST IT HE TURNS AND RUNS (owner, 2026-11-19: *"the backpedal animation seems like its used when
+  // the player is moving too fast. on punts, the defenders on the sidelines seem to backpedal almost the entire length of
+  // the punt, when there should be a point where they turn their body and start running downfield"*). The engine has the
+  // punt team's jammers facing the gunner they shadow while they run downfield at 6-7 yd/s, for up to six seconds, and
+  // corners give ground facing the passer at up to 5. A man moving against his facing backpedals only while he is slower
+  // than `BACKPEDAL_TOP` (3.8 yd/s, about the fastest a defensive back gives ground backward); faster, he has turned: he
+  // is drawn running the way he is going, his head still on what he was facing (`headRow`). Once turned he stays turned
+  // until he is under `BACKPEDAL_BACK` again, so he does not flip at the line.
+  const BACKPEDAL_TOP = 3.8, BACKPEDAL_BACK = 3.0;
+  let PEDALS = null;
+  function findBackpedals(f) {
+    const n = f.team.length, fr = f.frames;
+    PEDALS = [];
+    for (let k = 0; k < n; k++) {
+      const turned = new Uint8Array(fr.length);
+      let on = false;
+      for (let j = 1; j < fr.length; j++) {
+        const a = fr[j - 1][0], b = fr[j][0], dt = Math.max(1e-3, fr[j][2] - fr[j - 1][2]);
+        const mx = (b[5 * k] - a[5 * k]) / 10, my = (b[5 * k + 1] - a[5 * k + 1]) / 10, d = Math.hypot(mx, my), face = b[5 * k + 2] * Math.PI / 180;
+        const rev = d > 0.02 && mx * Math.cos(face) + my * Math.sin(face) < -0.5 * d, sp = d / dt;
+        on = rev && (on ? sp > BACKPEDAL_BACK : sp > BACKPEDAL_TOP);
+        turned[j] = on ? 1 : 0;
+      }
+      PEDALS.push(turned);
+    }
+  }
+  const turnedAt = (k, t) => { if (!PEDALS || !PEDALS[k]) return false; const { i, u } = at(t); return !!PEDALS[k][Math.min(PEDALS[k].length - 1, u > 0.5 ? i + 1 : i)]; };
+
   // the dives for the ball on this play: who, when, and which way along the field the ball was from him (`model`)
   let DIVES = {}, REACHES = {}, LUNGES = {}, LAYOUTS = {};
   function findDives(f) {
@@ -2573,6 +2801,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     findDistances(f);
     findKickCall(f, p);
     findDives(f);
+    findHeads(f);
+    findBackpedals(f);
     SNAP = null;
     if (f.kind === 'run' || f.kind === 'pass') {
       const qb = f.pos.indexOf('QB'), center = (f.slots || []).indexOf('ol3'), fr0 = f.frames[0][0];

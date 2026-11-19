@@ -1,4 +1,4 @@
-"""The run seen from the front and from behind: rows for a man running toward the camera or away from it.
+"""The run, the jog and the walk seen from the front and from behind: rows for a man coming at the camera or going away.
 
     python3 tools/viewer/film/sprites/src/views.py          (from the repo root; rewrites only these rows)
 
@@ -8,9 +8,23 @@ mirrors it, so a back running straight across the field was drawn side-on, his f
 rows are drawn in the rig's KEY colours (`rig.js`) and outline, 32 x 32 on the anchor (16, 30), symmetric about x 15.5 so a
 mirror keeps him in place, and redrawn in place in players.png / players.json (appended if missing) -- other rows are not touched. Draw over
 them like any other row. The page uses them while his facing is mostly across the field (`film_views.html`, `VIEW_ACROSS`).
+
+⚠️ THE SPIN ROW IS WRITTEN HERE TOO (owner, 2026-11-18). A spin was four profile frames with the arms opening and closing:
+nothing turned. It is now side, back, other side, front -- the rig's two profile halves (`rig.js` `spin`: the plant, and the
+step through, mirrored here about the anchor to face the other way) with a back view and a front view from this file between
+them, all four at one height and with the ball tucked. Needs node, for the rig's frames. `rig_rows.py` refuses the row.
+
+⚠️ THE JOG AND THE WALK HAVE THEIR OWN FRONT AND BACK ROWS (owner, 2026-11-19: *"weren't there some sprites that you thought
+could be added? like walking and jogging towards and away from camera?"*, and of the mock-up, *"I think it looks right"*).
+Only the run had these views, so a man jogging across the field pumped his knees at a sprint and a man walking across it
+was drawn side-on. `GAITS` below: the jog's knee comes up half as far as the run's, so the shin still shows, with the
+elbows bent and no sway; the walk's feet leave the ground by a pixel, the body rises a pixel as one leg passes the other,
+and the arms hang and swing. The run's own rows are drawn as before (`cycle`).
 """
 import json
+import re
 import pathlib
+import subprocess
 
 from PIL import Image
 
@@ -19,14 +33,18 @@ SHEET = HERE.parent / 'players.png'
 MANIFEST = HERE.parent / 'players.json'
 KEY = {'H': '#ff0000', 'h': '#ff8080', 'Y': '#ffff00', 'J': '#00ff00', 'j': '#008000', 'T': '#ff8000', 'P': '#0000ff',
        'p': '#000080', 'S': '#00ffff', 's': '#008080', 'K': '#ff00ff', 'k': '#800080', '#': '#0b1220', 'm': '#94a3b8',
-       'n': '#5b6577', 'c': '#111827', 'b': '#7a3d14', 'l': '#f8fafc', 'Q': '#ff0080'}
+       'n': '#5b6577', 'c': '#111827', 'b': '#7a3d14', 'l': '#f8fafc', 'Q': '#ff0080', 'e': '#800000',
+       'B': '#9a5427', 'D': '#4a240e'}        # B, D: the carried ball's light and dark, in the rig's frames
 N = 32
 # ⚠️ A SEAM INSIDE THE FIGURE IS THE DARK OF WHAT IT CROSSES, NOT BLACK (owner, 2026-10-30: *"the face on and facing away
 # sprites have weird black splotches"*). Outlining every part in black where it overlaps the one under it put a 6-px black
 # bar across the collar under the chin and black blocks where an arm crosses the jersey; the profiles' own seams are one
 # dark pixel. Over empty space the outline stays black (the page shades it, `shadeEdges`).
-SEAM = {'J': 'j', 'j': 'j', 'P': 'p', 'p': 'p', 'S': 's', 's': 's', 'K': 'k', 'k': 'k', 'H': 'H', 'T': 'T', 'Q': 'Q'}
-ROWS = ['runToward', 'runAway', 'runTowardCarry', 'runAwayCarry']
+SEAM = {'J': 'j', 'j': 'j', 'P': 'p', 'p': 'p', 'S': 's', 's': 's', 'K': 'k', 'k': 'k', 'H': 'H', 'e': 'e', 'T': 'T', 'Q': 'Q'}
+VIEW_ROWS = ['runToward', 'runAway', 'runTowardCarry', 'runAwayCarry',
+             'jogToward', 'jogAway', 'jogTowardCarry', 'jogAwayCarry', 'walkToward', 'walkAway', 'standToward', 'standAway']
+HEAD_ROWS = [b + 'Look' + l for b in VIEW_ROWS for l in ('Right', 'Left')]   # the same bodies with a turned head (`head`)
+ROWS = VIEW_ROWS[:4] + ['spin'] + VIEW_ROWS[4:] + HEAD_ROWS
 
 
 class Cell:
@@ -36,9 +54,11 @@ class Cell:
     def __init__(self):
         self.g = [[None] * N for _ in range(N)]          # (char, group) or None
 
-    def part(self, pixels, group, over=()):
+    def part(self, pixels, group, over=(), bare=''):
         pix = {(x, y): ch for x, y, ch in pixels if 0 <= x < N and 0 <= y < N}
         for (x, y) in pix:
+            if pix[(x, y)] in bare:                      # the face and the bar in profile throw no outline (`rig.js` FACE_BARE)
+                continue
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 X, Y = x + dx, y + dy
                 if not (0 <= X < N and 0 <= Y < N) or (X, Y) in pix:
@@ -57,8 +77,83 @@ class Cell:
         return out
 
 
+def creases(cell):
+    """⚠️ NO BLACK LINE BETWEEN THE ARM AND THE BODY (owner, 2026-11-19: *"theres still the black border between the arms and
+    body. it doesnt look terrible"*, and of the softened mock-up, *"yes that looks good"*). The forearm hangs a pixel off
+    the waist and both throw an outline into the gap, which the page does not shade (it shades only what touches the grass),
+    so a near-black bar ran down each side of the jersey: starkest on a road white. As in the profiles (`rig.js`,
+    `creases`): an outline pixel that touches no empty cell and does touch the jersey -- or the jersey's own trim, the belt
+    -- is no longer outline. One beside the helmet or the mask is left; from the second pass on, so is one beside the ball
+    or the pants. The eyes touch no jersey.
+
+    ⚠️ BESIDE AN ARM THE LINE IS THE ARM'S SHADOW TONE, NOT THE JERSEY'S (owner, 2026-11-19). The jersey's shadow was tried
+    first and on a road white, where it is a light grey, the line read as more jersey: *"it just makes the player look
+    wider in the midsection because the outline just looks like an extension of the jersey"*. Offered a deeper grey on pale
+    jerseys or the skin's shadow, he chose the skin's: *"I actually think B looks best, the arms are a better size"*. So a
+    changed pixel that touches skin, or is joined to one that does, is `k`: the inside of the arm in shade, which leaves
+    the body its own width and gives the 1-px forearm some weight. One that touches no skin (under a sleeve, above the
+    carried ball) stays the jersey's shadow tone, as in the profiles."""
+    g = [row[:] for row in cell.g]
+    jersey = lambda v: v is not None and v[0] in 'Jj'
+    for n in range(4):
+        at = lambda x, y: g[y][x] if 0 <= x < N and 0 <= y < N else None
+        out, changed = [row[:] for row in g], 0
+        for y in range(N):
+            for x in range(N):
+                v = g[y][x]
+                if v is None or v[0] != '#':
+                    continue
+                around = [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)]
+                nb = [at(X, Y) for X, Y in around]
+                if any(c is None for c in nb) or any(c[0] in 'HhemnY' for c in nb):
+                    continue
+                if n and any(c[0] in 'BDblPpQ' for c in nb):
+                    continue
+                trim = not n and any(at(X, Y)[0] == 'T' and any(jersey(at(X + i, Y + j)) for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)))
+                                     for X, Y in around)
+                if any(jersey(c) for c in nb) or trim:
+                    out[y][x] = ('j', v[1]); changed += 1
+        g = out
+        if not changed:
+            break
+    turned = {(x, y) for y in range(N) for x in range(N) if g[y][x] != cell.g[y][x]}
+    skin = lambda x, y: 0 <= x < N and 0 <= y < N and g[y][x] is not None and g[y][x][0] in 'Kk' and (x, y) not in turned
+    arm = {p for p in turned if any(skin(p[0] + i, p[1] + j) for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)))}
+    todo = list(arm)
+    while todo:                                                           # the rest of the same line
+        x, y = todo.pop()
+        for q in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+            if q in turned and q not in arm:
+                arm.add(q); todo.append(q)
+    for x, y in arm:
+        g[y][x] = ('k', g[y][x][1])
+    done = Cell(); done.g = g
+    return done
+
+
 def rect(x, y, w, h, ch):
     return [(x + i, y + j, ch) for j in range(h) for i in range(w)]
+
+
+# ⚠️ THE HEAD TURNS ON THE BODY (owner, 2026-11-19; `rig.js` `helmet`). A row named with a `Look` suffix
+# (`runTowardLookRight`, `standAwayLookLeft`, ...) is the same front or back body with the profile helmet on it, turned to
+# the screen's right or left: a man running across the field with his eyes up or down it. `LOOK` is set by `rowFrames`.
+# The profile shell is the rig's (`rig.js` SHELL), its face and bar with no outline, over the same neck.
+SHELL = ['..HHHH...', '.HhlhHHH.', 'HHhHHHHH.', 'HHhHHK#K.', 'eHHnHKKK.', 'eeHHnmmmm', '.eeHHkK..']
+LOOK = ''
+
+
+def profileHead(b, sx, left):
+    rows = [r[::-1] for r in SHELL] if left else SHELL
+    x0 = 11 if left else 12
+    return [(x0 + i + sx, 4 + b + j, ch) for j, r in enumerate(rows) for i, ch in enumerate(r) if ch != '.']
+
+
+def head(front, b, sx=0):
+    """The helmet as `LOOK` turns it: the front or back view's, or the profile's to one side."""
+    if LOOK in ('Right', 'Left'):
+        return profileHead(b, sx, LOOK == 'Left')
+    return helmet(front, b, sx)
 
 
 def helmet(front, b, sx=0):
@@ -66,6 +161,7 @@ def helmet(front, b, sx=0):
     px = rect(13, 4 + b, 6, 1, 'H') + rect(12, 5 + b, 8, 5, 'H') + rect(13, 10 + b, 6, 1, 'H')
     px += [(15, 4 + b, 'Y'), (16, 4 + b, 'Y'), (15, 5 + b, 'Y'), (16, 5 + b, 'Y'), (15, 6 + b, 'Y'), (16, 6 + b, 'Y'),
            (13, 5 + b, 'h'), (13, 6 + b, 'h'), (14, 5 + b, 'h')]
+    px += [(19, 8 + b, 'e'), (19, 9 + b, 'e'), (18, 10 + b, 'e')]                       # the shell in shadow, away from the light (`helmetDark`)
     if front:
         # ⚠️ ONE BAR, LIKE THE PROFILES (owner, 2026-10-24: *"they all are supposed to have just a single bar facemask like a
         # kicker"*): the face, the bar across it at the mouth, the chin below
@@ -81,6 +177,12 @@ def helmet(front, b, sx=0):
 def torso(front, b, sx=0):
     px = rect(11, 11 + b, 10, 1, 'J') + [(14, 11 + b, 'T'), (15, 11 + b, 'T'), (16, 11 + b, 'T'), (17, 11 + b, 'T')]
     px += rect(10, 12 + b, 12, 2, 'J') + [(10, 12 + b, 'j'), (21, 12 + b, 'j'), (21, 13 + b, 'j')]
+    if front:
+        # ⚠️ THE FRONT COLLAR IS A V, NOT A LINE (owner, 2026-11-19, to match the profile's hook: there he liked the neckline's
+        # colour but *"my issue with it is that its just a straight line"*). The trim comes down each side of the throat and
+        # meets a row lower, with the neck in shadow between. From behind the collar is already broken by the neck, and a
+        # row lower it would run into the number.
+        px += [(15, 11 + b, 'k'), (16, 11 + b, 'k'), (15, 12 + b, 'T'), (16, 12 + b, 'T')]
     px += rect(11, 14 + b, 10, 1, 'J') + rect(12, 15 + b, 8, 4, 'J')
     px += [(19, y + b, 'j') for y in range(14, 19)] + [(18, y + b, 'j') for y in range(16, 19)]
     px += rect(12, 19 + b, 8, 1, 'T')                                                   # the belt
@@ -120,7 +222,8 @@ def arm(side, forward, b, sx=0, carry=False):
     and behind him); carrying, bent with the ball under it."""
     x = (9 if side < 0 else 22) + sx
     inner = 1 if side < 0 else -1
-    px = rect(x, 12 + b, 1, 3, 'T') + [(x + inner, 12 + b, 'T')]                         # the sleeve off the pad, in the trim
+    # the sleeve off the pad: the jersey, ending in a trim cuff, as the profiles' are (rig.js v3; owner, 2026-11-18)
+    px = rect(x, 12 + b, 1, 2, 'J') + [(x + inner, 12 + b, 'J'), (x, 14 + b, 'T')]
     if carry:
         px += rect(x, 15 + b, 1, 2, 'K') + [(x + inner, 17 + b, 'K'), (x + 2 * inner, 17 + b, 'K')]
     elif forward:
@@ -155,7 +258,7 @@ def frame(front, rLift, lLift, bob, carry):
     c.part(leg(-1, sl, bob), 'legL')
     c.part(leg(1, sr, bob), 'legR', over=('legL',))
     c.part(torso(front, bob, sx), 'body', over=('armB',))
-    c.part(helmet(front, bob, sx), 'head', over=('body',))
+    c.part(head(front, bob, sx), 'head', over=('body',), bare='Kkm' if LOOK else '')
     for side in (-1, 1):
         if carry and side == carrySide:
             c.part(arm(side, False, bob, sx, carry=True), 'armC', over=('body',))
@@ -163,13 +266,120 @@ def frame(front, rLift, lLift, bob, carry):
             c.part(arm(side, True, bob, sx), 'armF', over=('body',))
     if carry:
         c.part(ball(front, carrySide, bob, sx), 'ball', over=('body', 'armC'))
-    return c
+    return creases(c)
 
 
 def cycle(front, carry):
     # (his right leg's lift, his left's, bob): plant, knee up, both off the ground, then the other side
-    poses = [(1, 0, 0), (2, 0, -1), (2, 0, -1), (1, 1, 0), (0, 1, 0), (0, 2, -1), (0, 2, -1), (1, 1, 0)]
+    # ⚠️ NO TWO FRAMES ALIKE (the audit, 2026-11-18): frames 1-2 and 5-6 were the same picture, so the cycle had six real
+    # frames and hung for one each stride. The knee now comes up before the body rises on it.
+    poses = [(1, 0, 0), (2, 0, 0), (2, 0, -1), (1, 1, 0), (0, 1, 0), (0, 2, 0), (0, 2, -1), (1, 1, 0)]
     return [frame(front, r, l, b, carry) for r, l, b in poses]
+
+
+def gaitLeg(side, lift, b):
+    """`leg`, with one more height: 'j', the jog's knee -- up, but the shin still shows (the run's knee hides it)."""
+    if lift != 'j':
+        return leg(side, lift, b)
+    x0 = 12 if side < 0 else 16
+    out = 0 if side < 0 else 3
+    px = rect(x0, 20 + b, 4, 2, 'P') + [(x0 + out, 20 + b, 'Q'), (x0 + out, 21 + b, 'Q')]
+    lx = x0 + (1 if side < 0 else 0)
+    knee, foot = 23, 28
+    px += rect(lx, 22 + b, 3, knee - 21 - b, 'P')
+    px += [(lx + (0 if side < 0 else 2), y, 'Q') for y in range(22 + b, knee + 1)]
+    px += rect(lx, knee + 1, 3, foot - 2 - knee, 'S') + rect(lx, knee + 2, 3, 1, 'T')
+    px += [(lx + (0 if side < 0 else 2), knee + 1, 's')]
+    px += rect(lx - 1 if side < 0 else lx, foot - 1, 4, 2, 'c')
+    return px
+
+
+def gaitArm(side, pose, b):
+    """An arm by pose: 'hang' (straight down), 'swingF' / 'swingB' (the walk: a little short coming at us, a little long
+    going back), 'pumpF' / 'pumpB' (the jog: the elbow bent, the hand at the belly or the elbow drawn back), 'carry'. The
+    forearm hangs a pixel in, as the run's back arm does, so one seam lies between it and the waist."""
+    x = 9 if side < 0 else 22
+    inner = 1 if side < 0 else -1
+    px = rect(x, 12 + b, 1, 2, 'J') + [(x + inner, 12 + b, 'J'), (x, 14 + b, 'T')]
+    if pose == 'hang':
+        px += rect(x + inner, 15 + b, 1, 3, 'K') + [(x + inner, 18 + b, 'k')]
+    elif pose == 'swingF':
+        px += rect(x + inner, 15 + b, 1, 2, 'K') + [(x + inner, 17 + b, 'k')]
+    elif pose == 'swingB':
+        px += rect(x + inner, 15 + b, 1, 3, 'K') + [(x, 18 + b, 'K'), (x, 19 + b, 'k')]
+    elif pose == 'pumpF':
+        px += [(x, 15 + b, 'K'), (x, 16 + b, 'K'), (x + inner, 16 + b, 'K'), (x + 2 * inner, 16 + b, 'K'), (x + 2 * inner, 15 + b, 'k')]
+    elif pose == 'pumpB':
+        px += [(x, 15 + b, 'K'), (x + inner, 16 + b, 'K'), (x + inner, 17 + b, 'k')]
+    elif pose == 'carry':
+        px += rect(x, 15 + b, 1, 2, 'K') + [(x + inner, 17 + b, 'K'), (x + 2 * inner, 17 + b, 'K')]
+    return px
+
+
+def gaitFrame(front, rLift, lLift, bob, rArm, lArm, carry=False):
+    """A jog or walk frame from his right and left legs' lift and his right and left arms' pose. From the front his right
+    side is on the screen's left. An arm in front of the body ('pumpF', 'carry') is drawn over it; the others behind.
+    Carrying, the ball is under the arm on the screen's right, as in the run's carry rows."""
+    sl, sr = (rLift, lLift) if front else (lLift, rLift)
+    al, ar = (rArm, lArm) if front else (lArm, rArm)
+    if carry:
+        ar = 'carry'
+    over = ('pumpF', 'carry')
+    c = Cell()
+    for side, a in ((-1, al), (1, ar)):
+        if a not in over:
+            c.part(gaitArm(side, a, bob), 'armB')
+    c.part(gaitLeg(-1, sl, bob), 'legL')
+    c.part(gaitLeg(1, sr, bob), 'legR', over=('legL',))
+    c.part(torso(front, bob), 'body', over=('armB',))
+    c.part(head(front, bob), 'head', over=('body',), bare='Kkm' if LOOK else '')
+    for side, a in ((-1, al), (1, ar)):
+        if a in over:
+            c.part(gaitArm(side, a, bob), 'armF', over=('body',))
+    if carry:
+        c.part(ball(front, 1, bob), 'ball', over=('body', 'armF'))
+    return creases(c)
+
+
+# (his right leg's lift, his left's, bob, his right arm, his left arm): an arm swings with the opposite leg. No two
+# frames in a row alike; frames 3 and 7 of the jog (both feet off the ground) are the same picture, half a stride apart.
+GAITS = {
+    'jog': [(1, 0, 0, 'pumpB', 'pumpF'), ('j', 0, 0, 'pumpB', 'pumpF'), ('j', 0, -1, 'pumpB', 'pumpF'), (1, 1, -1, 'pumpB', 'pumpB'),
+            (0, 1, 0, 'pumpF', 'pumpB'), (0, 'j', 0, 'pumpF', 'pumpB'), (0, 'j', -1, 'pumpF', 'pumpB'), (1, 1, -1, 'pumpB', 'pumpB')],
+    'walk': [(0, 0, 0, 'swingB', 'swingF'), (0, 1, 0, 'swingB', 'swingF'), (0, 1, -1, 'hang', 'hang'), (0, 1, 0, 'swingF', 'swingB'),
+             (0, 0, 0, 'swingF', 'swingB'), (1, 0, 0, 'swingF', 'swingB'), (1, 0, -1, 'hang', 'hang'), (1, 0, 0, 'swingB', 'swingF')],
+    # standing: the profile's two frames, the second settled a pixel (owner, 2026-11-19: a man who stopped facing the camera
+    # or away from it snapped to a profile; with the walk's views in, the huddle showed it)
+    'stand': [(0, 0, 0, 'hang', 'hang'), (0, 0, 1, 'hang', 'hang')],
+}
+
+
+def gait(name, front, carry):
+    return [gaitFrame(front, r, l, b, ra, la, carry) for r, l, b, ra, la in GAITS[name]]
+
+
+def rigFrames(name):
+    """A row's frames from the rig (`rig.js`), each 32 strings of its KEY characters."""
+    js = 'const r=require(%s); process.stdout.write(JSON.stringify(r.frames(%s)))' % (json.dumps(str(HERE / 'rig.js')), json.dumps(name))
+    return json.loads(subprocess.run(['node', '-e', js], check=True, capture_output=True, text=True).stdout)
+
+
+def fromRig(rows, mirror=False):
+    """A rig frame as a Cell; mirrored, it is flipped about the anchor's x (16) to face left."""
+    c = Cell()
+    for y, line in enumerate(rows):
+        for x, ch in enumerate(line):
+            X = N - x if mirror else x
+            if ch != '.' and 0 <= X < N:
+                c.g[y][X] = (ch, 'rig')
+    return c
+
+
+def spin():
+    """The spin: side (the plant), back, other side (the step through), front. The views sink a pixel (bob 1) to stand as
+    low as the rig's two frames, so he does not bob as the view changes."""
+    plant, step = rigFrames('spin')
+    return [fromRig(plant), frame(False, 0, 1, 1, True), fromRig(step, mirror=True), frame(True, 1, 0, 1, True)]
 
 
 def paint(img, cell, col, row):
@@ -181,6 +391,23 @@ def paint(img, cell, col, row):
             px[col * N + x, row * N + y] = (int(h[1:3], 16), int(h[3:5], 16), int(h[5:7], 16), 255) if h else (0, 0, 0, 0)
 
 
+def rowFrames(name):
+    """A row's frames by name; a `Look` suffix draws the same body with the head turned (`head`)."""
+    global LOOK
+    m = re.match(r'^(.*)Look(Right|Left)$', name)
+    if m:
+        LOOK = m.group(2)
+        try:
+            return rowFrames(m.group(1))
+        finally:
+            LOOK = ''
+    if name == 'spin':
+        return spin()
+    base = next((g for g in GAITS if name.startswith(g)), None)
+    front, carry = 'Toward' in name, name.endswith('Carry')
+    return gait(base, front, carry) if base else cycle(front=front, carry=carry)
+
+
 def main():
     """Draw these rows into the sheet: in place where the sheet has them, appended where it does not."""
     man = json.load(open(MANIFEST))
@@ -190,9 +417,14 @@ def main():
     for name in ROWS:
         entry = next((a for a in anims if a['name'] == name), None)
         if entry is None:
-            entry = {'name': name, 'row': max(a['row'] for a in anims) + 1, 'fps': run.get('fps', 18)}
+            # a new row takes the frame rate of the profile row it stands in for (the page reads it for the walk)
+            like = next((a for a in anims if a['name'] == name.split('Look')[0]), None) or \
+                next((a for a in anims if a['name'] == name.split('Toward')[0].split('Away')[0]), run)
+            entry = {'name': name, 'row': max(a['row'] for a in anims) + 1}
+            if like.get('fps'):
+                entry['fps'] = like['fps']
             anims.append(entry)
-        frames = cycle(front='Toward' in name, carry=name.endswith('Carry'))
+        frames = rowFrames(name)
         entry['frames'] = len(frames)
         need = (max(sheet.width, len(frames) * N), max(sheet.height, (entry['row'] + 1) * N))
         if need != sheet.size:
