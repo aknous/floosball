@@ -15860,6 +15860,15 @@ GROUND_TACKLER_REACTS = _os.environ.get('FLOOS_TACKLER_REACTS', '0') == '1'
 # takes: 1.2 s, the NFL's median from a free man's first contact to the whistle (`bdb2019_first_contact.py`).
 GROUND_COUNTS_THE_HIT = _os.environ.get('FLOOS_GROUND_HIT', '1') == '1'
 CONTACT_CARRY_SECONDS = 1.2   # built, OFF: inert (open-field meetings identical)
+# ⚠️ THE TURN CARRIES HIM, IT DOES NOT STOP HIM (owner, 2026-11-19, Q1 5:24 of game 62: *"the receiver just gives up and
+# runs out of bounds instead of attacking the corner and taking on the defender"*). The turn cost charged a cut as dead
+# time -- he stood for `_turnDelay` seconds while everybody else came -- against a horizon of about a second. A back going
+# 9 yd/s across the field needs 1.4-1.8 s of grip to turn square upfield, so upfield read as worth NOTHING and the only
+# way with any ground was the one he was already on: toward the sideline. He held it to the line of scrimmage and out.
+# While he turns his velocity swings from where it was to the new way (the same grip budget), and where that takes him is
+# ground made: the old way at first, the new way by the end. A man already going a way pays nothing, as before.
+GROUND_TURN_CARRIES_HIM = _os.environ.get('FLOOS_TURN_CARRIES', '1') == '1'
+TURN_SAMPLES = 4              # points along the turn checked for the sideline and a tackler
 
 
 def _turnDelay(carrier, vc, ux, uy) -> float:
@@ -15899,14 +15908,35 @@ def _groundModel(field, carrier, ahead=0.0):
     return men, vc
 
 
-def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0):
+def _toSideline(y, vy, sideLo, sideHi) -> float:
+    """Seconds until a man at `y` going `vy` across the field is a yard from the sideline (inf if he never is)."""
+    if vy > 1e-9:
+        return max(0.0, sideHi - 1.0 - y) / vy
+    if vy < -1e-9:
+        return max(0.0, y - (sideLo + 1.0)) / -vy
+    return float('inf')
+
+
+def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0, v0=None):
     """Yards downfield he makes going (ux, uy) from (cx, cy) before the first contact, the sideline, or his horizon.
-    `delay`: seconds he spends turning onto it first (`_turnDelay`), while everybody else keeps coming."""
-    t = max(0.0, horizon - delay)
-    if uy > 1e-9:
-        t = min(t, max(0.0, (sideHi - 1.0 - cy)) / (vc * uy))
-    elif uy < -1e-9:
-        t = min(t, max(0.0, (cy - (sideLo + 1.0))) / (vc * -uy))
+    `delay`: seconds he spends turning onto it first (`_turnDelay`), while everybody else keeps coming.
+    `v0`: the way he is going now; while he turns he is carried by it (`GROUND_TURN_CARRIES_HIM`)."""
+    made, reachAdd = 0.0, delay
+    if GROUND_TURN_CARRIES_HIM and v0 is not None and delay > 0.0 and not any(len(m) > 4 for m in men):
+        # his velocity swings from v0 onto vc along the new way over the turn (the grip budget); where it takes him
+        # in the time he has is ground made -- unless it takes him out, or into somebody, before the turn is done
+        turn = min(delay, horizon)
+        ax, ay = (vc * ux - v0[0]) / delay, (vc * uy - v0[1]) / delay
+        for k in range(1, TURN_SAMPLES + 1):
+            s = turn * k / TURN_SAMPLES
+            px, py = cx + v0[0] * s + 0.5 * ax * s * s, cy + v0[1] * s + 0.5 * ay * s * s
+            if k < TURN_SAMPLES and (not (sideLo + 1.0 <= py <= sideHi - 1.0) or any(
+                    _m.hypot(px - m[0], py - m[1]) <= m[3] + m[2] * s for m in men)):
+                return px - cx                    # out of bounds, or met, before he has finished turning
+        made, reachAdd = px - cx, turn
+        cx, cy = px, py
+    t = max(0.0, horizon - reachAdd)
+    t = min(t, _toSideline(cy, vc * uy, sideLo, sideHi))
     hit = None
     for m in men:
         tx, ty, vd, r = m[0], m[1], m[2], m[3]
@@ -15915,11 +15945,11 @@ def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0):
             if tc is not None:
                 tc -= delay                       # running time on the new heading before he is met
         else:
-            tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * delay)
+            tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * reachAdd)
         if tc is not None and tc < t:
             t = max(0.0, tc)
             hit = (tx, ty, vd)
-    ground = ux * vc * t
+    ground = made + ux * vc * t
     if GROUND_COUNTS_THE_HIT and hit is not None and hit[2] > 0.0:
         # where they meet, and the line from him to his tackler there: the tackler comes from where he is now
         mx, my = cx + ux * vc * t, cy + uy * vc * t
@@ -15962,13 +15992,14 @@ def bestGround(field, carrier, at=None, ahead=0.0) -> float:
     lo, hi = sidelines(field)
     men, vc = _groundModel(field, carrier, ahead)
     cx, cy = at if at is not None else (carrier.x, carrier.y)
+    v0 = (float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0)))
     best = 0.0
     for i in range(STEER_BINS):
         th = 2.0 * _m.pi * i / STEER_BINS
         ux, uy = _m.cos(th), _m.sin(th)
         if ux < STEER_MIN_FORWARD:
             continue
-        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi, _turnDelay(carrier, vc, ux, uy)))
+        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi, _turnDelay(carrier, vc, ux, uy), v0))
     return best
 
 
@@ -15992,9 +16023,10 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     import math as _m
     cx, cy = carrier.x, carrier.y
     men, vc = _groundModel(field, carrier)
+    v0 = (float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0)))
 
     def ground(ux, uy):
-        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, _turnDelay(carrier, vc, ux, uy))
+        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, _turnDelay(carrier, vc, ux, uy), v0)
 
     best, bestG = (1.0, 0.0), -1e9
     scored = []
