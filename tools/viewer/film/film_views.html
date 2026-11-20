@@ -1179,6 +1179,40 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       moves.push({ k: e.who, anim: spec[0], start: when + spec[1], end: when + spec[1] + spec[2], hop: spec[3] });
     }
   }
+  // ⚠️ A CUT IS SHOWN (owner, 2026-11-19: *"adding a plant frame or something visual to make the cuts more obvious would be
+  // good"*). By tracking the engine's carriers bend their path as often and as hard as NFL backs (2017 designed runs: a cut of
+  // 45 degrees or more in 4-6% of carries, ours 7%), but a 30-degree bend at 6 yd/s barely changes the drawn body, so the cuts
+  // that are there did not read. Where a carrier's path turns `CUT_DEG` or more between the `CUT_SPAN` before a frame and the
+  // `CUT_SPAN` after it, running at least `CUT_MIN_YDS` each way and nobody on him, he plays the juke row's plant and push-off
+  // at the sharpest point of the bend (an engine move in the window wins: it is first in `moves`) and the plant foot throws up
+  // turf (`drawEffects`). An about-face (`CUT_MAX_DEG`) is not a cut: it is a man stopping and going back.
+  const CUT_DEG = 25, CUT_MAX_DEG = 150, CUT_SPAN = 0.25, CUT_MIN_YDS = 0.6, CUT_PLANT = [-0.1, 0.2], TURF_SECS = 0.35;
+  let cuts = [];
+  function findCuts(f) {
+    cuts = [];
+    const fr = f.frames, n = fr.length, fl = (j, k) => fr[j][0][5 * k + 3];
+    for (let k = 0; k < f.team.length; k++) {
+      for (let i = 1; i < n - 1; i++) {
+        if (!(fl(i, k) & 16)) continue;
+        let a = i, b = i;
+        while (a > 0 && fr[i][2] - fr[a][2] < CUT_SPAN) a--;
+        while (b < n - 1 && fr[b][2] - fr[i][2] < CUT_SPAN) b++;
+        let clear = true;
+        for (let j = a; j <= b; j++) if (!(fl(j, k) & 16) || (fl(j, k) & (1 | 2 | 4))) { clear = false; break; }
+        if (!clear) continue;
+        const P = j => [fr[j][0][5 * k] / 10, fr[j][0][5 * k + 1] / 10];
+        const p0 = P(a), p1 = P(i), p2 = P(b);
+        const ax = p1[0] - p0[0], ay = p1[1] - p0[1], bx = p2[0] - p1[0], by = p2[1] - p1[1];
+        if (Math.hypot(ax, ay) < CUT_MIN_YDS || Math.hypot(bx, by) < CUT_MIN_YDS) continue;
+        const turn = Math.abs(Math.atan2(ax * by - ay * bx, ax * bx + ay * by)) * 180 / Math.PI;
+        if (turn < CUT_DEG || turn > CUT_MAX_DEG) continue;
+        const c = { k, t: fr[i][2], turn, out: [bx, by] }, last = cuts[cuts.length - 1];
+        if (last && last.k === k && c.t - last.t < 2 * CUT_SPAN) { if (turn > last.turn) cuts[cuts.length - 1] = c; }
+        else cuts.push(c);
+      }
+    }
+    for (const c of cuts) moves.push({ k: c.k, anim: 'juke', start: c.t + CUT_PLANT[0], end: c.t + CUT_PLANT[1], hop: 0, cut: true });
+  }
   function activeMove(k, t) {
     if (state.phase !== 'live') return null;
     for (const mv of moves) if (mv.k === k && t >= mv.start && t < mv.end) {
@@ -1841,6 +1875,22 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
           const y = fy1 - (age - 0.14) * 700 - j * 55;
           if (y > fy0 && y < fy1) fx('sparkle', (k + j) % 2 ? 1 : 2, x + [-5, 6, -4, 5, -6, 4][j], y);
         }
+      }
+    }
+    // the plant foot of a cut throws turf back and out from the way he leaves (`findCuts`): a few clods of dirt and grass
+    if (state.phase === 'live') for (const c of cuts) {
+      const age = T - c.t, q = m.P[c.k];
+      if (age < 0 || age >= TURF_SECS || !q) continue;
+      const dir = film().dir, om = Math.hypot(c.out[0], c.out[1]) || 1;
+      const wx = -dir * c.out[0] / om, wz = dir * c.out[1] / om;          // world, opposite the way he leaves
+      const sx = px(q.X + wx) - px(q.X), sy = py(q.Z + wz) - py(q.Z), sm = Math.hypot(sx, sy) || 1;
+      const u = age / TURF_SECS, x0 = px(q.X) - (q.dx < 0 ? -2 : 2), y0 = py(q.Z) - 1;
+      for (let j = 0; j < 6; j++) {
+        const spread = (hash(c.k * 31 + j, Math.round(c.t * 8)) - 0.5) * 1.1, ca = Math.cos(spread), sa = Math.sin(spread);
+        const dx = (sx * ca - sy * sa) / sm, dy = (sx * sa + sy * ca) / sm, reach = 6 + j * 2;
+        const d = reach * Math.sqrt(u), h = (3 + (j % 3) * 2) * Math.sin(Math.PI * u);
+        g.fillStyle = j % 2 ? '#5b3a1e' : '#3f7f2f';
+        g.fillRect(Math.round(x0 + dx * d), Math.round(y0 + dy * d - h), j < 4 ? 2 : 1, j < 4 ? 2 : 1);
       }
     }
     pix.style.transform = shake ? `translateX(${Math.round(shake * DS) / DPR}px)` : '';
@@ -2801,6 +2851,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     qbIndex = f.pos.indexOf('QB');
     findMoves(f);
+    findCuts(f);
     findDistances(f);
     findKickCall(f, p);
     findDives(f);
