@@ -28,6 +28,15 @@ HEAD_TURN_MIN = 30        # degrees: a head turned less than this off his hips i
 SPOT_JUMP_YPS = 12.0     # yd/s: faster than any man runs, a carrier's step forward at the whistle is the spot (`slim`)
 
 
+# ⚠️ THE TEAMS CHANGE ENDS EVERY QUARTER (owner, 2026-11-19: *"teams dont switch directions every quarter"*). The film had
+# home attacking +x all game. Now home goes +x in the odd periods (Q1, Q3, and overtime's first) and -x in the even ones.
+# The tape is in the offense's own frame, so this only moves where the page draws the play; which side has the ball is
+# its own field, `off` (the page read it off `dir` before).
+def attacks(offTeam, quarter):
+    home = 1 if quarter % 2 else -1
+    return home if offTeam == 0 else -home
+
+
 def slim(t, f, every=2):
     slots = t['slots']; n = len(slots); per = len(t['frames'][0]) // n
     offTeam = 0 if f['offense'] == H else 1
@@ -120,7 +129,7 @@ def slim(t, f, every=2):
             kx, ky = t['frames'][i0 - 1][slots.index('k')*per:slots.index('k')*per+2]
             if ((kx - t['los'])**2 + ky**2) ** 0.5 <= 20:          # tenths: within two yards of the tee
                 tee = [t['los'], hy, round(t['clock'][i0], 3)]   # where, and when the ball first leaves it
-    return {'kind': kind, 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': 1 if offTeam == 0 else -1,
+    return {'kind': kind, 'team': team, 'pos': pos, 'slots': slots, 'los': t['los'], 'dir': attacks(offTeam, f['quarter']), 'off': offTeam,
             'frames': frames, 'events': ev, 'names': names, **({'hangFlag': True} if t.get('hangFlag') else {}),
             **({'tee': tee} if tee else {})}
 SCRIMMAGE = ('resolve', 'resolveRun')
@@ -134,7 +143,9 @@ def nextSnap(f):
     ts = tapes.get(f2['_pid'], [])
     if not ts or ts[0]['kind'] not in SCRIMMAGE:
         return None
-    return {'los': ts[0]['los'], 'dir': 1 if f2['offense'] == H else -1}
+    if f2['quarter'] != f['quarter']:
+        return None                                                    # the teams change ends: no walk up to the next line
+    return {'los': ts[0]['los'], 'dir': attacks(0 if f2['offense'] == H else 1, f2['quarter'])}
 # each club's players and their ratings (`roster.py`): from the capture, or for a game captured before it kept them, from
 # the league database as it is now
 if not (d['home'].get('roster') and d['away'].get('roster')):
@@ -162,7 +173,7 @@ for f in ([f for dr in drives for f in dr] if sys.argv[3] == 'all' else [f for n
         f0 = dict(f, quarter=1, timeRemaining='15:00', offense=A if f['offense'] == H else H, home=0, away=0, names=[])
         s0 = slim(opening[0], f0)
         first = tapes.get(f['_pid'], [])                                  # where the game snaps after it: the first play
-        s0['next'] = {'los': first[0]['los'], 'dir': 1 if f['offense'] == H else -1} if first and first[0]['kind'] in SCRIMMAGE else None
+        s0['next'] = {'los': first[0]['los'], 'dir': attacks(0 if f['offense'] == H else 1, 1)} if first and first[0]['kind'] in SCRIMMAGE else None
         r0 = {k: f0[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',
                                  'playType', 'yardsGained', 'text', 'isTouchdown', 'isTurnover', 'home', 'away', 'offense', 'names')}
         r0.update(text='%s kicks off' % f0['offense'], playType='Kickoff', down=0, distance=0, yardsGained=None,
@@ -171,7 +182,7 @@ for f in ([f for dr in drives for f in dr] if sys.argv[3] == 'all' else [f for n
     ts = tapes.get(f['_pid'], [])
     for t in ts:
         nxp = periodNext(f) if t['kind'] == 'resolveKickoff' else None
-        fk = dict(f, offense=A if nxp['offense'] == H else H) if nxp else f
+        fk = dict(f, offense=A if nxp['offense'] == H else H, quarter=nxp['quarter']) if nxp else f
         s = slim(t, fk)
         s['next'] = nextSnap(f) if t is ts[-1] else None               # a field goal's next play is the kickoff in its own feed row
         row = {k: f[k] for k in ('quarter', 'timeRemaining', 'down', 'distance', 'yardLine', 'yardsToEndzone',

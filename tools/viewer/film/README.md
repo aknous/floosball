@@ -114,6 +114,10 @@ Between plays the page draws its own choreography, because the film stops at the
 The posts are edge-on to the overhead camera, so the page casts shadows toward midfield: the posts throw an H on the end
 zone and the ball's shadow crosses it where the ball crosses the posts. A kick also gets a GOOD / NO GOOD call-out from its result.
 Plays sit on their real hash: the tape is centred on the ball, and `build_reel.py` shifts it by the snap's `hash`.
+The teams change ends every quarter (2026-11-19): home attacks to the right in Q1 and Q3 (and the first overtime period)
+and to the left in Q2 and Q4 (`build_reel.attacks`). A play's `dir` is only where it is drawn; which side has the ball is
+`off` (0 home, 1 away), which the page read off `dir` before (`offOf` falls back to that for an older reel). At the end of a
+quarter nobody walks to the next snap, since it is at the other end.
 
 A field goal or an extra point is watched from behind the kicker (`drawKick`): from the snap to the whistle the overhead
 cuts to itself turned round -- across the field along the screen at 17.4 px a yard, the field's length up it at the

@@ -335,9 +335,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     });
     $('boxPanel').hidden = false;
   }
-  // world: x along the field from home's end line (0..120); z across, near sideline +; yards
+  // world: x along the field from the left end line, behind the end zone painted for home (0..120); z across, near sideline +; yards
   const toX = (x, dir) => dir === 1 ? 10 + x : 110 - x;
   const toZ = (y, dir) => -dir * y;
+  // which side has the ball (0 home, 1 away): its own field since the teams change ends each quarter (`build_reel.attacks`);
+  // an older reel had home attacking +x all game, so there it is the direction
+  const offOf = f => f.off ?? (f.dir === 1 ? 0 : 1);
   const screen = $('screen');
   const SKILL = new Set(['QB', 'RB', 'FB', 'WR', 'TE', 'LB', 'CB', 'S', 'DE', 'K', 'P', 'H', 'R']);
 
@@ -1675,7 +1678,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function drawTrail(g, m, P, ground) {
     if (trailStyle === 'none' || !m.ball || m.ball.Y <= 1.2 && state.phase === 'live') return;
     const pts = trailPoints(m); if (pts.length < 2) return;
-    const team = teams[film().dir === 1 ? 0 : 1].color, sc = pts.map(q => P(q.X, q.Z, q.Y));
+    const team = teams[offOf(film())].color, sc = pts.map(q => P(q.X, q.Z, q.Y));
     const fade = (age, life) => Math.max(0, 1 - age / life);
     if (trailStyle === 'dots') {
       pts.forEach((q, j) => { if (j % 7 || !j) return; g.fillStyle = 'rgba(248,250,252,.75)'; g.fillRect(sc[j][0], sc[j][1], 2, 2); });
@@ -1735,7 +1738,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const evTime = (f, e) => f.frames[Math.min(e.f, f.frames.length - 1)][2];
   function findEffects(f, p) {
     FXL = [];
-    const offTeam = f.dir === 1 ? 0 : 1;
+    const offTeam = offOf(f);
     let turned = Infinity;
     for (const e of f.events) {
       const t = evTime(f, e);
@@ -2353,7 +2356,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (tc < 0) return;
     for (const ev of f.events) {
       let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
-      if (ev.kind === 'catch' && ev.who >= 0 && f.team[ev.who] !== (f.dir === 1 ? 0 : 1)) word = 'PICKED OFF';
+      if (ev.kind === 'catch' && ev.who >= 0 && f.team[ev.who] !== offOf(f)) word = 'PICKED OFF';
       else if (ev.kind === 'catch' && ev.great) word = 'GREAT CATCH!';
       else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
       if (ev.kind === 'dropped' && ev.effort) word = 'FINGERTIPS';    // he went and got it and could not hold on: no drop
@@ -2453,7 +2456,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         }
         if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * 2, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
       }
-      const side = team === offTeam ? -1 : 1, dirOff = offTeam === 0 ? 1 : -1;
+      const side = team === offTeam ? -1 : 1, dirOff = f.dir;
       return { X: gather.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + gather.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
     });
     // a score: the flag, or a carrier who is across the goal line he attacks when the whistle goes
@@ -2830,7 +2833,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     labelEls = f.team.map((t, k) => {
       const nm = f.names[String(k)]; if (!nm) return null;
       const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true;
-      const pl = PLAYERS[t] && PLAYERS[t][nm], onOffense = t === (f.dir === 1 ? 0 : 1) || f.kind === 'kick';
+      const pl = PLAYERS[t] && PLAYERS[t][nm], onOffense = t === offOf(f) || f.kind === 'kick';
       const r = pl ? (onOffense || pl.def == null ? pl.off : pl.def) : null;
       if (r != null) { const o = document.createElement('span'); o.className = 'ovr'; o.textContent = r; o.title = onOffense ? 'Offence rating' : 'Defence rating'; e.appendChild(o); }
       e.style.setProperty('--team', teams[t].color); lab.appendChild(e); return e;
