@@ -39,6 +39,18 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .tag.ball { box-shadow: 0 0 0 1px #fbbf24; }
 .tag.dim { opacity: .85; }
 .tag.pow { box-shadow: 0 0 0 1px #fde047, 0 0 6px #facc15; color: #fef9c3; }
+/* ⚠️ THE PLATE SITS AT HIS FEET (owner, 2026-11-23: *"I don't love the current name plate, it gets in the way of the action. I'd
+   like to have a way to show the nameplate on all named players but in a way that doesnt obscure other players. maybe at the
+   feet of the player with some level of transparency"*). Under the ring, see-through, his surname and rating; a plate over
+   another man's sprite fades further (`.under`), and plates that would sit on each other stack down (`labels`). */
+.tag.foot { transform: translate(-50%, 0); font-size: clamp(8px, .85vw, 11px); line-height: 1.2; padding: 0 4px; color: #f8fafc;
+  background: rgba(15,23,42,.5); border: 0; border-top: 2px solid var(--team, #94a3b8); border-radius: 2px;
+  text-shadow: 0 1px 0 rgba(0,0,0,.9); transition: opacity .12s linear; }
+.tag.foot .ovr { display: none; }                      /* the plate is the name alone (owner, 2026-11-24) */
+.tag.foot.ball { background: rgba(15,23,42,.78); box-shadow: 0 0 0 1px rgba(251,191,36,.9); }
+.tag.foot { opacity: var(--w, 1); }
+.tag.foot.big { font-size: clamp(10px, 1.15vw, 15px); }                 /* before the snap: who is where (\`plateWeights\`) */
+.tag.foot.under { opacity: calc(.3 * var(--w, 1)); }
 .demo { position: absolute; left: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: clamp(7px, .8vw, 10px); color: #c084fc;
   background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; border: 1px solid #7c3aed; }
 .call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
@@ -187,7 +199,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <input type="range" class="scrub" id="scrub" min="0" max="1000" value="0" aria-label="Time in the play">
     <label class="small" for="speed">Speed <select id="speed"><option value="0.5">0.5x</option><option value="1" selected>1x</option></select></label>
     <label class="small" for="pace">Between snaps <select id="pace"><option value="8" selected>Game pace (8 s)</option><option value="3">Quick (3 s)</option></select></label>
-    <label class="small" for="names">Names <select id="names"><option value="ball" selected>Ball carrier</option><option value="all">Every named player</option><option value="none">None</option></select></label>
+    <label class="small" for="names">Names <select id="names"><option value="play" selected>At the snap, then the play</option><option value="all">Every named player</option><option value="ball">Ball carrier</option><option value="heads">Over their heads (old)</option><option value="none">None</option></select></label>
     <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="z12" selected>1.2×</option><option value="fit">Players</option><option value="close">Close</option><option value="closer">Closer</option></select></label>
     <label class="small" for="trail">Ball trail <select id="trail"><option value="dots">Dots (current)</option><option value="line">Arc line</option><option value="comet">Comet</option><option value="dashes">Dashes</option><option value="ghosts">Afterimages</option><option value="spiral">Spiral</option><option value="sparkle">Sparkles</option><option value="shadow" selected>Shadow arc (your pick)</option><option value="none">None</option></select></label>
     <label class="small" for="tier">Stadium <select id="tier"><option value="0">Level 0</option><option value="1">Level 1</option><option value="2">Level 2</option><option value="3" selected>Level 3</option><option value="4">Level 4</option><option value="5">Level 5</option></select></label>
@@ -356,7 +368,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   let SNAP = null;
   let KNEEL = null;                                                      // the quarterback taking a knee: { who, t }
   const KNEEL_SINK = 0.2, KNEEL_HOLD = 1.3;                              // s: sinking before the mark; on his knee after the whistle
-  let hits = [], release = null, qbIndex = -1, labelEls = [];
+  let hits = [], release = null, qbIndex = -1, labelEls = [], plateInfo = [];
   const camX = { v: 60, ready: false };
   const film = () => R.plays[state.idx].film;
   const duration = () => { const f = film().frames; return f[f.length - 1][2]; };
@@ -581,6 +593,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // cast by the same sun, crosses the H's shadow where the ball crosses the posts. Shadows fall toward midfield (none at
   // the 50), so the H lies in the end zone and stays in frame however high the kick.
   const POST_HALF = 6.167 / 2, CROSSBAR = 10 / 3, POST_TOP = 45 / 3;   // 18 ft 6 in apart, the bar at 10 ft, 35 ft above it
+  // ⚠️ THE NET BEHIND THE POSTS (owner, 2026-11-23: *"add nets behind the field goals in the real stadiums (not the first
+  // two which are basically parks)"*): from level 2 up, a net on two poles a yard behind the uprights, 30 ft wide, 12 ft
+  // to 60 ft up -- a little above the uprights' 45, since made kicks cross the posts at about 45-55 ft (`fieldgoal.FG_ANGLE`)
+  // and the odd high one should still sail over. The kick view draws it, the stadium art draws it from the side
+  // (`gen.goal_posts`), and a kick that reaches it stops in it and drops (`kickAfter`)
+  const NET = { from: 2, behind: 1.0, half: 5.0, low: 12 / 3, high: 60 / 3, give: 0.4 };
   const SUN = 0.35;                                                      // yards of shadow along for a yard of height
   const sunX = (X, Y) => X - Y * SUN * Math.max(-1, Math.min(1, (X - 60) / 30));
   // ⚠️ THE BALL'S SHADOW TAKES THE SUN ONLY ON A KICK AT THE POSTS (owner, 2026-10-26, the film: *"the punt takes a weird
@@ -1280,6 +1298,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
   let KICK = null;
+  let AIMED = null;                      // the man a thrown or kicked ball is going to: { who, from, to } (`load`, `involved`)
   const has = n => sheetImg && sheetAnims[n];
   const LOW_CATCH_Z = 0.55;      // yards: knee height (`field_state.REACH_LOW`); a catch below it is a scoop
   // ⚠️ THE REACH FRAME IS CHOSEN BY THE BALL'S HEIGHT AND HIS SPEED (owner, 2026-11-18: *"yes lets do all three"*). One
@@ -1547,15 +1566,28 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function drawCrowd(g, lv) {
     const src = bgImgs[tier] || bg;
     if (!src || lv.amt <= 0.05) return;
-    const now = performance.now() / 1000, CW = 4, y0 = 2, y1 = STANDS_Y1;
-    const c0 = Math.floor(camPx / CW) - 1, c1 = Math.ceil((camPx + PW) / CW) + 1, colr = teams[lv.side].color;
+    // ⚠️ FAN BY FAN, SECTION BY SECTION (owner, 2026-11-23: *"it seems like a whole column of pixels raises up and down
+    // causing a wave effect"*). This lifted four-pixel columns of the whole stand -- seats, rails, aisles -- on their own
+    // timers, which read as a wave. The cheering side's sections now swap to the stands drawn cheering (`bgs.py`: the same
+    // fans, arms up, two frames that bob each fan on his own), each section joining as the noise builds and keeping its
+    // own beat; towels and flashes go over them as before.
+    const now = performance.now() / 1000, CW = 4, SEC = 50, colr = teams[lv.side].color;
+    const cheer = [bgImgs[6 + tier * 2], bgImgs[7 + tier * 2]];
+    if (cheer[0] && cheer[1] && bgImgs[tier]) {
+      for (let sx = Math.floor(camPx / SEC) * SEC; sx < camPx + PW + SEC; sx += SEC) {
+        if (sx < 0 || sx >= cheer[0].width) continue;
+        const sec = sx / SEC, visitors = sh(sec, 9) < 0.16;               // a few sections are the visitors'
+        if (visitors !== (lv.side === 1) || sh(sec, 3) > Math.min(1, 0.3 + lv.amt * 0.3)) continue;
+        const fr = cheer[Math.floor(now * 4.5 + sh(sec, 5) * 2) % 2], w = Math.min(SEC, fr.width - sx);
+        g.drawImage(fr, sx, 0, w, fr.height, sx - camPx, 0, w, fr.height);
+      }
+    }
+    const c0 = Math.floor(camPx / CW) - 1, c1 = Math.ceil((camPx + PW) / CW) + 1;
     for (let c = c0; c <= c1; c++) {
       const x = c * CW;
       if (x < 0 || x + CW > src.width) continue;
-      const visitors = sh(Math.floor(c / 12), 9) < 0.16;                  // the visitors' section, in blocks of a dozen columns
-      if (visitors !== (lv.side === 1) || sh(c, 3) > Math.min(1, 0.2 + lv.amt * 0.3)) continue;
-      const bob = Math.round(Math.max(0, Math.sin(now * (7 + sh(c, 5) * 4) + sh(c, 4) * 6.283)) * Math.min(2, lv.amt));
-      if (bob) g.drawImage(src, x, y0, CW, y1 - y0, x - camPx, y0 - bob, CW, y1 - y0);
+      const visitors = sh(Math.floor(x / SEC), 9) < 0.16;
+      if (visitors !== (lv.side === 1)) continue;
       if (lv.amt > 1.5 && sh(c, 6) < 0.12 * lv.amt) {                     // a towel overhead
         const ty = 8 + Math.floor(sh(c, 7) * 52), wave = Math.round(Math.sin(now * 11 + c) * 1.5);
         g.fillStyle = '#0b1220'; g.fillRect(sn(x - camPx) + wave - 1, ty - 1, 4, 4);
@@ -1604,7 +1636,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (!FXI) m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
     g.fillStyle = 'rgba(0,0,0,.28)';
     m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
-    if (m.ball && m.ball.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(ballSunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
+    if (m.ball && m.ball.Y > 0.5 && oy(m.ball.Z) >= STANDS_Y1) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(ballSunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
     if (!stad) for (const Xe of [0, 120]) {                              // the goalposts on each end line (the stadium art draws its own)
       const x = px(Xe);
       if (x < -120 || x > PW + 120) continue;
@@ -1622,6 +1654,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       g.fillRect(x, yr - top, 2, top - bar);
     }
     if (FXI && m.carrier >= 0) { const q = m.P[m.carrier]; fx('ring' + q.team, 0, px(q.X), py(q.Z)); }   // the ring at his feet
+    drawPlates(g, m, k => [px(m.P[k].X), py(m.P[k].Z)]);                 // the name plates: on the grass, under every man
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     const effT = effectTime();
     for (const k of order) {
@@ -1647,7 +1680,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     }
     drawSpot(g, px, py, T0);
-    drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => [px(ballSunX(X, Y)), py(Z)]);
+    drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => oy(Z) < STANDS_Y1 ? null : [px(ballSunX(X, Y)), py(Z)]);
     if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
       const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');
@@ -1757,7 +1790,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const gs = pts.map(q => ground(q.X, q.Z, q.Y));
       for (let j = 1; j < pts.length; j++) {
         const al = fade(pts[j].age, 1.2); if (al <= 0) continue;
-        plot(g, gs[j - 1], gs[j], 2, `rgba(0,0,0,${(0.28 * al).toFixed(2)})`);
+        if (gs[j - 1] && gs[j]) plot(g, gs[j - 1], gs[j], 2, `rgba(0,0,0,${(0.28 * al).toFixed(2)})`);   // none off the ground
         plot(g, sc[j - 1], sc[j], 1, `rgba(248,250,252,${(0.8 * al).toFixed(2)})`);
       }
     }
@@ -2036,8 +2069,29 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const v = { x: (b[1][0] - a[1][0]) / 10 / dt, y: (b[1][1] - a[1][1]) / 10 / dt, z: (b[1][2] - a[1][2]) / 10 / dt };
     if (p.z < 0.3) return m;
     const G = 9.8 / 0.9144;
-    const land = (v.z + Math.sqrt(v.z * v.z + 2 * G * p.z)) / G;           // when it reaches the ground
-    const at = T => { const u = Math.min(T, land); return { X: toX(p.x + v.x * u, dir), Z: toZ(p.y + v.y * u, dir), Y: Math.max(0, p.z + v.z * u - G * u * u / 2) }; };
+    let land = (v.z + Math.sqrt(v.z * v.z + 2 * G * p.z)) / G;             // when it reaches the ground
+    // and still curving: a field goal's spin pushes it sideways the whole way (`fieldgoal.FG_HOOK`), read off the film's
+    // last half second -- wide, since the tape's tenth-of-a-yard steps make a short span's second difference noise
+    const c0 = fr[Math.max(0, fr.length - 9)], c1 = fr[Math.max(0, fr.length - 5)];
+    const h = (b[2] - c1[2] + c1[2] - c0[2]) / 2, ay = fr.length >= 9 && h > 0.2 ? ((b[1][1] - 2 * c1[1][1] + c0[1][1]) / 10) / (h * h) : 0;
+    const fly = u => ({ x: p.x + v.x * u, y: p.y + v.y * u + Math.max(-3, Math.min(3, ay)) * u * u / 2, z: p.z + v.z * u - G * u * u / 2 });
+    // into the net, where the stadium has one: it stops there and drops down the face of it, a little way back off it
+    let hit = null;
+    if (tier >= NET.from && v.x > 0) {
+      const tn = (110 + NET.behind - p.x) / v.x, q = tn >= 0 && tn < land ? fly(tn) : null;
+      if (q && Math.abs(q.y) <= NET.half && q.z >= NET.low && q.z <= NET.high) {
+        hit = { t: tn, q };
+        land = tn + Math.sqrt(2 * q.z / G);
+      }
+    }
+    const at = T => {
+      const u = Math.min(T, land);
+      if (hit && u > hit.t) {
+        const w = u - hit.t, back = Math.min(NET.give, w * 1.5);
+        return { X: toX(hit.q.x - back, dir), Z: toZ(hit.q.y, dir), Y: Math.max(0, hit.q.z - G * w * w / 2) };
+      }
+      const q = fly(u); return { X: toX(q.x, dir), Z: toZ(q.y, dir), Y: Math.max(0, q.z) };
+    };
     const now = at(tau);
     m.ball = { X: now.X, Z: now.Z, Y: now.Y, rest: tau >= land };
     m.camBall = at(0);
@@ -2063,10 +2117,17 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // own view from behind the posts at this very scale (17.4 px a yard across, 8 deep): the end stands, the level's turf and
   // wear, the end zone's name and crests. Drawn as one strip of the whole field (`KICK_STRIP` rows), its far goal line on
   // the world's, its middle on the camera's; the posts, the men and the ball are drawn on it where they are.
-  const KICK_STRIP = { goal: 330, mid: 480, field: [16, 944], above: 250 };
-  // above the art, when the camera climbs with the ball: the sky carried on at levels 0-2; at 3-5 a band of the crowd with no
-  // board in it repeated up (a stretched top row read as stripes)
-  const KICK_SKY = new Set([0, 1, 2]), KICK_CROWD = { 3: [0, 70], 4: [50, 63], 5: [0, 16] };
+  const KICK_STRIP = { goal: 330, mid: 480, field: [16, 944], above: 250, ground: 193 };
+  // above the art, when the camera climbs with the ball: the sky carried on at levels 0-2; at 3-5 the stands' top first
+  // (`kicktop3-5`, `gen2.kick_crown`: the rest of the upper deck, its rim, open sky), then that sky's top band.
+  // ⚠️ THE STANDS HAVE A TOP (owner, 2026-11-23: *"issue with the kick view showing vertically infinite bleachers"*): this
+  // repeated a band of the crowd for as far as the camera climbed.
+  const KICK_TOP = { 3: 7, 4: 8, 5: 9 };                                // the crowns' places in the strip list
+  // ⚠️ THE BALL'S SHADOW FALLS ON THE GROUND ONLY (owner, 2026-11-23: *"the trace shadow on the ball in the air appears over
+  // the sky, so we need to define the horizon and what the ball can cast a shadow on"*). The ground under a ball past the
+  // end line projects up the screen into the stands and the sky; the ground ends at the foot of the wall behind the end
+  // zone, strip row `KICK_STRIP.ground`, and the overhead's at its far wall (`STANDS_Y1`). Past it, no shadow.
+  let kcGroundY = -Infinity;                                            // the kick view's ground, from this screen row down
   // ⚠️ LEVEL 0 HAS TWO STRIPS (owner, 2026-10-24: *"on the L0 field, if the offense is kicking on to the side with the
   // baseball field, the field has to be shown on the kick view"*). The side view's diamond is by the HOME goal (X = 0), so a
   // kick that way (dir -1) faces it, its near sideline on our left as the players' Z puts it: `kick0d`, after the six
@@ -2078,11 +2139,13 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     // ⚠️ the art's far GOAL line on the world's goal line, offense-frame 100 -- not 110, which is the end line the posts
     // stand on: registered there the posts stood on the goal line, the painted end zone behind them, every yard line ten out
     const top = ry(toX(100, c.dir)) - KICK_STRIP.goal, x0= Math.round(PW / 2) - KICK_STRIP.mid, H = im.height, W = im.width;
+    kcGroundY = top + KICK_STRIP.ground;
     if (top > 0) {
-      const band = KICK_CROWD[tier];
-      if (band && !KICK_SKY.has(tier)) {
-        const h = band[1] - band[0];
-        for (let y = top - h; y > -h; y -= h) for (const dx of [-W, 0, W]) g.drawImage(im, 0, band[0], W, h, x0 + dx, y, W, h);
+      const crown = kickImgs[KICK_TOP[tier]];
+      if (crown) {
+        const ct = top - crown.height;
+        for (const dx of [-W, 0, W]) if (x0 + dx + W > 0 && x0 + dx < PW) g.drawImage(crown, x0 + dx, ct);
+        if (ct > 0) g.drawImage(crown, KICK_STRIP.mid, 0, 1, 1, 0, 0, PW, ct);   // the sky's top band, on up
       } else g.drawImage(im, KICK_STRIP.mid, 0, 1, 1, 0, 0, PW, top);      // the sky's own colour
     }
     for (const dx of [-W, W]) {                                       // wider than the art: its stands repeat either side...
@@ -2105,6 +2168,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const fl = Math.min(rx(-HALF), rx(HALF)), fr = Math.max(rx(-HALF), rx(HALF));
     // the stands behind the far end line, then the grass, a band a yard at a time
     const sA = ry(toX(124, c.dir)), sB = ry(toX(140, c.dir));
+    kcGroundY = sA;
     // ⚠️ THE STADIUM'S OWN STANDS (owner, 2026-10-23: *"seems like the kick view is broken, shows a dark background, not the
     // stadiums"*). This view painted a stand-in -- a dark band of coloured dots -- that the stadium art never replaced, so
     // beside the overhead it read as broken. The stadium image's stands (its rows down to the front wall) stand on the end
@@ -2149,6 +2213,20 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     const items = [];                                                     // drawn far to near
     const Xp = toX(110, c.dir), dp = (Xp - c.X0) * c.dir;
+    if (tier >= NET.from) {                                               // the net, a yard behind them
+      const Xn = toX(110 + NET.behind, c.dir), dn = (Xn - c.X0) * c.dir;
+      items.push({ d: dn, draw: () => {
+        const y0 = ry(Xn), lo = y0 - Math.round(NET.low * HB), hi = y0 - Math.round(NET.high * HB), top = y0 - Math.round((NET.high + 0.4) * HB);
+        const xl = Math.min(rx(-NET.half), rx(NET.half)), xr = Math.max(rx(-NET.half), rx(NET.half));
+        g.fillStyle = 'rgba(15,23,42,.18)'; g.fillRect(xl, hi, xr - xl, lo - hi);        // the mesh darkens what is behind it
+        g.fillStyle = 'rgba(226,232,240,.26)';
+        for (let y = hi; y <= lo; y += 3) g.fillRect(xl, y, xr - xl, 1);
+        for (let x = xl; x <= xr; x += 3) g.fillRect(x, hi, 1, lo - hi);
+        g.fillStyle = 'rgba(241,245,249,.85)'; g.fillRect(xl, hi - 1, xr - xl + 1, 2); g.fillRect(xl, lo, xr - xl + 1, 1);   // its ropes
+        g.fillStyle = '#64748b'; g.fillRect(xl - 2, top, 2, y0 - top); g.fillRect(xr, top, 2, y0 - top);                    // the poles
+        g.fillStyle = '#94a3b8'; g.fillRect(xl - 2, top, 1, y0 - top); g.fillRect(xr, top, 1, y0 - top);
+      } });
+    }
     items.push({ d: dp, draw: () => {                                     // the posts: a flat H on the end line
       const x = rx(0), y0 = ry(Xp), bar = Math.round(CROSSBAR * HB), top = Math.round(POST_TOP * HB);
       const xl = Math.min(rx(-POST_HALF), rx(POST_HALF)), xr = Math.max(rx(-POST_HALF), rx(POST_HALF));
@@ -2204,17 +2282,18 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (m.ball) {                                                      // the trail, drawn just behind the ball
       const pb = kcProj(c, m.ball.X, m.ball.Z, Math.max(0.6, m.ball.Y));
       items.push({ d: pb.d + 0.001, draw: () => drawTrail(g, m, (X, Z, Y) => { const p = kcProj(c, X, Z, Y); return [Math.round(p.x), Math.round(p.y)]; },
-                                                          (X, Z) => { const p = kcProj(c, X, Z, 0); return [Math.round(p.x), Math.round(p.y)]; }) });
+                                                          (X, Z) => { const p = kcProj(c, X, Z, 0); return p.y < kcGroundY ? null : [Math.round(p.x), Math.round(p.y)]; }) });
     }
     if (m.ball && !KICK?.heldNow) {
       const b = m.ball, pr = kcProj(c, b.X, b.Z, Math.max(0.6, b.Y)), sh = kcProj(c, b.X, b.Z, 0);
       items.push({ d: pr.d - 0.01, draw: () => {
-        if (b.Y > 0.5) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.round(sh.x) - 2, Math.round(sh.y) - 1, 5, 2); }
+        if (b.Y > 0.5 && sh.y >= kcGroundY) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(Math.round(sh.x) - 2, Math.round(sh.y) - 1, 5, 2); }
         const tb = ballAnim('tumble');
         if (ballImg && tb) drawBallSprite(g, tb.row, b.rest ? 0 : Math.floor(clk * tb.fps) % tb.frames, Math.round(pr.x), Math.round(pr.y));
         else { g.fillStyle = '#683817'; g.fillRect(Math.round(pr.x) - 4, Math.round(pr.y) - 2, 8, 5); g.fillStyle = '#8a4a1f'; g.fillRect(Math.round(pr.x) - 3, Math.round(pr.y) - 1, 6, 3); }
       } });
     }
+    drawPlates(g, m, k => { const p = kcProj(c, m.P[k].X, m.P[k].Z, 0); return [Math.round(p.x), Math.round(p.y)]; });
     items.sort((p, q) => q.d - p.d).forEach(it => it.draw());
     const kt = state.phase === 'live' ? state.t : duration() + state.wait;
     if (FXI && kickCall && kt >= kickCall.t && kickCall.word !== 'BLOCKED') {
@@ -2376,6 +2455,129 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (kickCamOn()) return projKick(X, Z, hOver);
     return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
   }
+  // the plates at the feet: how far under his feet (pix px, past the ring), his surname (the last word that is not a
+  // generation: "Freed Marinara Jr." is Marinara Jr.), and where they go once all are placed
+  const FOOT_DROP = 5;
+  const GEN = /^(jr\.?|sr\.?|ii|iii|iv|v|vi)$/i;
+  function surname(nm) {
+    const w = String(nm).trim().split(/\s+/);
+    if (w.length < 2) return nm;
+    return GEN.test(w[w.length - 1]) && w.length > 2 ? w[w.length - 2] + ' ' + w[w.length - 1] : w[w.length - 1];
+  }
+  // ⚠️ A PLATE KEEPS OFF THE PLAYERS AND OFF THE OTHER PLATES. Top to bottom, a plate that would sit on one already placed
+  // moves down below it (a few at most: past that it stays and the two overlap, see-through); then a plate over any other
+  // man's body -- feet to helmet, the sprite's box on screen -- fades (`.under`) so he shows through it.
+  function settlePlates(m, plates) {
+    const s = pix.clientWidth / PW, bodyH = 26, bodyW = 7;
+    const bodies = m.P.map((q, k) => { const f = project(q.X, q.Z, 0, 0), h = project(q.X, q.Z, bodyH, 1.9); return { k, x0: f.x - bodyW * s, x1: f.x + bodyW * s, y0: h.y, y1: f.y }; });
+    plates.forEach(p => { p.w = p.e.offsetWidth; p.h = p.e.offsetHeight; });
+    plates.sort((a, b) => a.y - b.y);
+    const placed = [];
+    for (const p of plates) {
+      for (let n = 0; n < 3; n++) {
+        const o = placed.find(q => Math.abs(q.x - p.x) < (q.w + p.w) / 2 && p.y < q.y + q.h && p.y + p.h > q.y);
+        if (!o) break;
+        p.y = o.y + o.h + 1;
+      }
+      p.e.style.top = p.y + 'px';
+      placed.push(p);
+      const x0 = p.x - p.w / 2, x1 = p.x + p.w / 2;
+      const over = bodies.some(b => b.k !== p.k && x0 < b.x1 && x1 > b.x0 && p.y < b.y1 && p.y + p.h > b.y0);
+      p.e.classList.toggle('under', over && p.k !== m.carrier);
+    }
+  }
+  // ⚠️ THE PLATES ARE ON THE GRASS, UNDER EVERY MAN (owner, 2026-11-23: *"the nameplates are still pretty intrusive. can we
+  // make it so that they always appear behind other players and never on top?"*). As page tags over the canvas they sat on
+  // top of whoever stood below a man's feet, faded or not. Now each view draws them itself, after the ground, the shadows
+  // and the carrier's ring and before any man, the ball or an effect, so everything on the field covers them. Plates
+  // that would sit on each other still stack down (a few at most). The broadcast camera and the old plate over the head
+  // keep the page tags (`labels`).
+  // ⚠️ WHO IS ON THE FIELD, THEN WHO IS IN THE PLAY (owner, 2026-11-24: *"at the start of the play, we showed all the players
+  // in larger name plates so viewers can see where everyone is. then when the play starts, reduce the size and only show
+  // them on players involved in the play. so whoever possesses the ball, defenders around the ball carrier, the
+  // kicker/punter"*). The Names menu's default ('play'): before the snap every named man wears a large plate; over the
+  // first `PLATE_SHRINK` seconds of the play they shrink and all but the play's own fade (`plateWeights`). In the play
+  // (`involved`): the man with the ball; with it in the air, the man it is coming down to (his side's nearest named man to
+  // where it is aimed: the receiver on a pass, the returner on a kick); the other side's named men near him or it, fading
+  // in and out by distance so nobody blinks on and off; the passer until his throw is away and the kicker or punter until
+  // just after his kick. After the whistle the last of them stay up a moment, then go.
+  const PLATE_SMALL = [7, 9], PLATE_BIG = [10, 13];                     // art pixels: the type, the plate
+  const PLATE_SHRINK = 0.35;                                             // seconds after the snap to shrink to the play's own
+  const NEAR_IN = 3, NEAR_OUT = 5.5;                                     // yards: a defender's plate, full to gone
+  const AIM_IN = 4, AIM_OUT = 7;                                         // yards: the man a ball in the air is coming down to
+  const THROWN_FADE = 0.5, KICKED_HOLD = 0.8;                            // seconds: the passer after his throw, the kicker after his kick
+  const WHISTLE_HOLD = 1.5, WHISTLE_FADE = 0.6;                          // seconds the last of them stay up after the whistle, then fade
+  const ramp = (d, a, b) => d <= a ? 1 : d >= b ? 0 : (b - d) / (b - a);
+  let lastLive = null;                                                   // the play's own at its last drawn moment: { idx, w }
+  function involved(m, t) {
+    const f = film(), P = m.P, n = f.team.length, w = new Array(n).fill(0), named = k => !!plateInfo[k];
+    let fx = null, fz = null, side = -1;
+    if (m.carrier >= 0) { w[m.carrier] = 1; fx = P[m.carrier].X; fz = P[m.carrier].Z; side = f.team[m.carrier]; }
+    else if (AIMED && t >= AIMED.from && t <= AIMED.to + 0.6) {        // in the air to a man the tape names (`AIMED`)
+      const q = P[AIMED.who]; fx = q.X; fz = q.Z; side = f.team[AIMED.who];
+      w[AIMED.who] = 1 - Math.max(0, t - AIMED.to) / 0.6;
+    } else if (m.ball && m.ball.tX != null) {
+      fx = m.ball.tX; fz = m.ball.tZ;
+      side = f.kind === 'pass' ? offOf(f) : 1 - offOf(f);              // thrown to his own man; kicked down to the other side
+      let best = -1, bd = Infinity;
+      for (let k = 0; k < n; k++) if (named(k) && f.team[k] === side) { const d = Math.hypot(P[k].X - fx, P[k].Z - fz); if (d < bd) { bd = d; best = k; } }
+      if (best >= 0) w[best] = ramp(bd, AIM_IN, AIM_OUT);
+    } else if (m.ball) { fx = m.ball.X; fz = m.ball.Z; }               // loose or on its way back from the center: both sides
+    if (fx != null) for (let k = 0; k < n; k++) {
+      if (named(k) && f.team[k] !== side) w[k] = Math.max(w[k], ramp(Math.hypot(P[k].X - fx, P[k].Z - fz), NEAR_IN, NEAR_OUT));
+    }
+    if (SNAP && t < SNAP.T + 0.1) w[SNAP.qb] = 1;                       // the snap on its way to him
+    if (SNAP && release != null && t >= release) w[SNAP.qb] = Math.max(w[SNAP.qb], 1 - (t - release) / THROWN_FADE);
+    if (KICK && KICK.kicker >= 0) w[KICK.kicker] = Math.max(w[KICK.kicker], 1 - Math.max(0, t - KICK.t - KICKED_HOLD) / THROWN_FADE);
+    return w.map((x, k) => named(k) ? Math.max(0, x) : 0);
+  }
+  // each named man's plate this moment: how much of it (0-1), and how large (0 small - 1 large)
+  function plateWeights(m) {
+    const mode = $('names').value, n = film().team.length;
+    if (mode === 'all') return { w: new Array(n).fill(1), size: 0 };
+    if (mode === 'ball') return { w: [...Array(n)].map((_, k) => k === m.carrier ? 1 : 0), size: 0 };
+    if (state.phase === 'pre') return { w: new Array(n).fill(Math.min(1, state.wait / 0.25)), size: 1 };
+    if (state.phase === 'live') {
+      const u = Math.min(1, state.t / PLATE_SHRINK), w = involved(m, state.t);
+      lastLive = { idx: state.idx, w };
+      return { w: w.map(x => Math.max(x, 1 - u)), size: 1 - u };
+    }
+    if (!lastLive || lastLive.idx !== state.idx) lastLive = { idx: state.idx, w: involved(model(duration()), duration()) };
+    const a = Math.max(0, 1 - Math.max(0, state.wait - WHISTLE_HOLD) / WHISTLE_FADE);
+    return { w: lastLive.w.map(x => x * a), size: 0 };
+  }
+  function drawPlates(g, m, at) {
+    const mode = $('names').value;
+    if (mode === 'none' || mode === 'heads' || !plateInfo.length) return;
+    const { w, size } = plateWeights(m);
+    const PX = Math.round(PLATE_SMALL[0] + (PLATE_BIG[0] - PLATE_SMALL[0]) * size), H = Math.round(PLATE_SMALL[1] + (PLATE_BIG[1] - PLATE_SMALL[1]) * size);
+    const list = [];
+    plateInfo.forEach((p, k) => { if (p && w[k] > 0.02) { const [x, y] = at(k); list.push({ p, k, x, y: y + FOOT_DROP, a: w[k] }); } });
+    if (!list.length) return;
+    g.save();
+    g.font = `700 ${PX}px Inconsolata, ui-monospace, monospace`; g.textBaseline = 'middle'; g.textAlign = 'center';
+    for (const q of list) {
+      q.w = Math.ceil(g.measureText(q.p.name).width) + Math.round(PX * 0.85);   // every frame: a width cached before the web font loads is the fallback's, wider
+    }
+    list.sort((a, b) => a.y - b.y);
+    const placed = [];
+    for (const q of list) {
+      for (let n = 0; n < 3; n++) {
+        const o = placed.find(r => Math.abs(r.x - q.x) < (r.w + q.w) / 2 && q.y < r.y + H && q.y + H > r.y);
+        if (!o) break;
+        q.y = o.y + H + 1;
+      }
+      placed.push(q);
+      if (q.y < -H || q.y > PH + 40) continue;
+      const x0 = Math.round(q.x - q.w / 2), y0 = Math.round(q.y), ball = q.k === m.carrier;
+      g.globalAlpha = q.a;
+      g.fillStyle = ball ? 'rgba(15,23,42,.8)' : 'rgba(15,23,42,.55)'; g.fillRect(x0, y0, q.w, H);
+      g.fillStyle = q.p.col; g.fillRect(x0, y0, q.w, 1);                           // his team's edge along the top
+      if (ball) { g.fillStyle = 'rgba(251,191,36,.95)'; g.fillRect(x0, y0 + H - 1, q.w, 1); g.fillRect(x0 - 1, y0, 1, H); g.fillRect(x0 + q.w, y0, 1, H); }
+      g.fillStyle = '#f8fafc'; g.fillText(q.p.name, x0 + q.w / 2, y0 + H / 2 + 0.5);
+    }
+    g.restore();
+  }
   function labels(m) {
     const f = film(), mode = $('names').value, t = state.t;
     const cn = m.carrier >= 0 ? f.names[String(m.carrier)] : null, ct = m.carrier >= 0 ? f.team[m.carrier] : -1;
@@ -2384,15 +2586,22 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       litRow.el = (cn && ROWS[ct] && ROWS[ct][cn]) || null; litRow.name = cn; litRow.team = ct;
       if (litRow.el) litRow.el.classList.add('carrier');
     }
+    const foot = mode !== 'heads', plates = [], onCanvas = foot && state.view === 'over';   // the pixel views draw their own (`drawPlates`)
+    const PW = foot && !onCanvas ? plateWeights(m) : null;
     labelEls.forEach((e, k) => {
       if (!e) return;
       const T = effectTime(), hitNow = FXL.some(x => (x.kind === 'hit' || x.kind === 'bighit') && x.who === k && T >= x.t && T < x.t + 0.6);
-      const show = !hitNow && (mode === 'all' || (mode === 'ball' && k === m.carrier));   // the plate steps aside for the hit
-      if (!show) { e.hidden = true; return; }
-      const p = project(m.P[k].X, m.P[k].Z, 34, 1.9);
+      const show = foot ? mode !== 'none' && !!PW && PW.w[k] > 0.02 : !hitNow;   // over his head it steps aside for the hit
+      if (!show || onCanvas) { e.hidden = true; return; }
+      const p = foot ? project(m.P[k].X, m.P[k].Z, -FOOT_DROP, -0.35) : project(m.P[k].X, m.P[k].Z, 34, 1.9);
+      const nm = e.firstChild, want = foot ? e.dataset.short : e.dataset.full;
+      if (nm.textContent !== want) nm.textContent = want;
       e.hidden = p.behind; e.style.left = p.x + 'px'; e.style.top = p.y + 'px';
-      e.className = 'tag' + (k === m.carrier ? ' ball' : (mode === 'all' ? ' dim' : '')) + (POW && k === POW.who && effectTime() >= POW.t ? ' pow' : '');
+      if (foot) e.style.setProperty('--w', PW.w[k].toFixed(2));
+      e.className = 'tag' + (foot ? ' foot' + (PW.size > 0.5 ? ' big' : '') : '') + (k === m.carrier ? ' ball' : (mode === 'heads' ? ' dim' : '')) + (POW && k === POW.who && effectTime() >= POW.t ? ' pow' : '');
+      if (foot && !p.behind) plates.push({ e, k, x: p.x, y: p.y });
     });
+    if (plates.length) settlePlates(m, plates);
     const lab = $('labels');
     lab.querySelectorAll('.call').forEach(e => e.remove());
     const kt = state.phase === 'live' ? t : (kickCamOn() ? duration() + state.wait : null);
@@ -2879,15 +3088,47 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         KICK = { kicker, holder: f.kind === 'kick' ? f.pos.indexOf('H') : -1, t: f.frames[j][2], row: f.kind === 'punt' ? 'punt' : 'kick', heldNow: false };
       }
     }
+    // who the ball in the air is for, from the tape rather than by where it is aimed: on a deep ball the receiver is still
+    // yards from the spot when it leaves, and after a pick the nearest man is the wrong one. A pass: the first catch, drop
+    // or break-up after the throw that names a man on the offense. A kick: the first man on the other side to have it.
+    // With neither (a throw off target, a fair catch), the side's named man nearest where the ball came down.
+    AIMED = null;
+    const aimFrom = release != null ? release : KICK ? KICK.t : null, aimSide = release != null ? offOf(f) : 1 - offOf(f);
+    if (release != null) {
+      const ev = f.events.find(e => ['catch', 'dropped', 'broken up', 'interception'].includes(e.kind) && e.who >= 0 && f.team[e.who] === offOf(f) && evTime(f, e) >= release - 0.1);
+      if (ev) AIMED = { who: ev.who, from: release, to: evTime(f, ev) };
+    } else if (KICK) {
+      for (const fr of f.frames) {
+        if (fr[2] <= KICK.t) continue;
+        const k = f.team.findIndex((tm, j) => tm === aimSide && (fr[0][5 * j + 3] & 16));
+        if (k >= 0) { AIMED = { who: k, from: KICK.t, to: fr[2] }; break; }
+      }
+    }
+    if (!AIMED && aimFrom != null) {
+      let j = f.frames.findIndex(fr => fr[2] > aimFrom + 0.3 && (!fr[1] || fr[1][2] < 12));   // down: caught, or under 1.2 yd
+      if (j < 0) j = f.frames.length - 1;
+      const b = f.frames[j][1] || (f.frames[j - 1] || [])[1];
+      if (b) {
+        let best = -1, bd = 80;                                            // tenths: within 8 yd of it
+        f.team.forEach((tm, k) => { if (tm === aimSide && f.names[String(k)]) { const d = Math.hypot(f.frames[j][0][5 * k] - b[0], f.frames[j][0][5 * k + 1] - b[1]); if (d < bd) { bd = d; best = k; } } });
+        if (best >= 0) AIMED = { who: best, from: aimFrom, to: f.frames[j][2] };
+      }
+    }
     END = endOf();
     const lab = $('labels'); lab.replaceChildren();
     labelEls = f.team.map((t, k) => {
       const nm = f.names[String(k)]; if (!nm) return null;
-      const e = document.createElement('div'); e.className = 'tag'; e.textContent = nm; e.hidden = true;
+      const e = document.createElement('div'); e.className = 'tag'; e.hidden = true; e.title = nm;
+      e.dataset.full = nm; e.dataset.short = surname(nm);
+      e.appendChild(document.createElement('span')).className = 'nm';
       const pl = PLAYERS[t] && PLAYERS[t][nm], onOffense = t === offOf(f) || f.kind === 'kick';
       const r = pl ? (onOffense || pl.def == null ? pl.off : pl.def) : null;
       if (r != null) { const o = document.createElement('span'); o.className = 'ovr'; o.textContent = r; o.title = onOffense ? 'Offence rating' : 'Defence rating'; e.appendChild(o); }
       e.style.setProperty('--team', teams[t].color); lab.appendChild(e); return e;
+    });
+    plateInfo = f.team.map((t, k) => {
+      const e = labelEls[k]; if (!e) return null;
+      return { name: e.dataset.short, col: teams[t].color };   // the name alone: a rating made it obtrusive (owner, 2026-11-24)
     });
     if (B) B.reload();
     scoreBug(true);
@@ -3027,6 +3268,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (H.has('play')) {
       load(+H.get('play')); if (H.has('trail')) { trailStyle = H.get('trail'); $('trail').value = trailStyle; } if (H.has('tier')) { tier = +H.get('tier'); $('tier').value = tier; }
       if (H.has('post')) { state.phase = 'post'; state.t = duration(); state.wait = +H.get('post'); $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
+      else if (H.has('pre')) { state.phase = 'pre'; state.wait = +H.get('pre'); }   // before the snap, seconds into the walk-up
       else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
       const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
       camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';

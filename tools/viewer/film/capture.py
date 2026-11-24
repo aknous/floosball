@@ -73,9 +73,28 @@ if __name__ == '__main__':
                     if off.get(sl) is not None: names[sl] = off[sl].name
                 for fs, rs in {'s': 'qb', 'lb': 'rb', 'cb1': 'wr1', 'cb2': 'wr2', 'de': 'te'}.items():
                     if dfn.get(rs) is not None: names[fs] = dfn[rs].name
-            elif off.get('k') is not None:
-                for sl in ('k', 'p'):
-                    names[sl] = off['k'].name
+            else:
+                # ⚠️ A KICK NAMES BOTH UNITS (owner, 2026-11-23: *"on kickoffs, the only named player is the kicker. the
+                # receiver is not a named player"*). Each unit's six men are on the field (`roles`: field slot -> roster
+                # slot, the returner `pr` among them); which team each unit is comes from the units themselves
+                # (`live_field.teamUnit` 'abbr') -- the opening kickoff has no play to ask
+                byAbbr = {t.abbr: t for t in (home, away)}
+                units = [a for a in args if isinstance(a, dict) and a.get('abbr') in byAbbr][:2]
+                roles = (r or {}).get('roles') if isinstance(r, dict) else None
+                sides = d.get('sides') or {}
+                if len(units) == 2 and roles:
+                    kicker = 'k' if 'k' in roles else 'p'
+                    kickSide = sides.get(kicker)
+                    for sl, rs in roles.items():
+                        if not rs:
+                            continue
+                        unit = units[0] if sides.get(sl) == kickSide else units[1]
+                        pl = byAbbr[unit['abbr']].rosterDict.get(rs)
+                        if pl is not None:
+                            names[sl] = pl.name
+                elif off.get('k') is not None:
+                    for sl in ('k', 'p'):
+                        names[sl] = off['k'].name
             d['names'] = names
             d['offense'] = getattr(getattr(p, 'offense', None), 'abbr', None)
             d['secs'] = round(dt, 3)

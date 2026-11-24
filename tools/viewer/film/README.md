@@ -102,6 +102,23 @@ Everything the scripts write is ignored by git. The owner's rulings on this art 
 
 The rules are in `kitOf` (`film_views.html`) and written out in `sprites/README.md` under **Kits**.
 
+## The stadium, the plates and the kick (owner, 2026-11-23)
+
+- The kick view's stands have a top. At levels 3-5 the strip's upper deck ran off its top row and the page repeated a band of it for as far as the camera climbed. Now `gen2.kick_crown` draws what stands above the strip: the rest of the upper deck, a back wall at level 3, the club's LED ribbon at 4, a canopy lip at 5, then open sky with no tree line and no lights. It is written as `kicktop3-5.webp` and drawn on the strip's top row, and the sky's top band carries on above it. Levels 0-2 already had sky.
+- The ball's shadow falls on the ground only. Past the end line the ground under the ball projects up the screen into the stands and the sky. The kick view's ground ends at the foot of the wall behind the end zone (strip row 193, `KICK_STRIP.ground`) and the overhead's at its far wall (`STANDS_Y1`). Past that there is no shadow, for the ball or its trail.
+- Nets behind the posts from level 2 up (levels 0 and 1 are parks). Each is on two poles a yard behind the uprights, 30 ft wide, from 12 ft to 60 ft (`NET`). The kick view draws it, the stadium art draws it from the side (`gen.goal_posts`), and a kick that reaches it stops and drops down its face (`kickAfter`). Made kicks cross the posts at about 45-55 ft since the arc came down (`fieldgoal.FG_ANGLE`, 2026-11-23), so the net catches most of them; the odd high one sails over it as in the NFL.
+- The name plate sits at the player's feet, for every named player by default. It is under the carrier's ring, see-through, and shows his surname alone (with Jr. and the like kept; the rating came off on 2026-11-24 to make it less obtrusive, and stays on the old plate over the head). The plates are drawn on the grass under every man, the ball and the effects (`drawPlates`, overhead and kick view), so a player always covers a plate and never the other way (owner, the same day: the page tags over the canvas were still intrusive). Plates that would sit on each other stack down. The broadcast camera keeps page tags; the old plate over the head is still in the **Names** menu.
+- The **Names** menu's default is now *At the snap, then the play* (owner, 2026-11-24). Before the snap, every named player wears a large plate, so you can see who is where. Over the first third of a second the plates shrink, and all fade except those in the play (`plateWeights`, `involved`):
+  - the man with the ball;
+  - with the ball in the air, the man it is going to (`AIMED`): the receiver named by the tape's catch, drop or break-up, the returner who first has a kick, or else that side's nearest named man to where the ball came down;
+  - the other side's named men within 3-5.5 yards of him, fading in and out by distance;
+  - the passer until just after his throw, and the kicker or punter until just after his kick.
+
+  After the whistle the last of them stay up 1.5 s. *Every named player* keeps the old always-on plates. Deep link `#play=N&pre=S` shows the walk-up before the snap.
+- A kick names both units (2026-11-23): kickoffs, punts, field goals and extra points name the six skill players of each team on the field, the returner among them, where before only the kicker or punter had a name and the opening kickoff none. The units carry their team (`live_field.teamUnit` 'abbr') and `capture.py` names each field slot from the kick's `roles`.
+- The crowd cheers fan by fan (2026-11-23): the page lifted four-pixel columns of the whole stand (seats, rails and all) on their own timers, which read as a wave. `bgs.py` now draws each level's stands a second time with the fans cheering (`gen.fan`'s cheer pose, arms up, two frames that bob each fan on his own; the scene's seed keeps every fan in his seat), and the cheering side's 50-pixel sections swap to it as the noise builds (`drawCrowd`). Towels and flashes are unchanged.
+- Field goals curve: the engine's (`fieldgoal.FG_HOOK`). Each kicker has a usual curve one way or the other, sized on the NFL's ball tracks (a 40-yarder bows about a third of a yard), and a mishit hooks or slices further. After the film ends at the posts, the page keeps the curve it read off the last half second.
+
 Between plays the page draws its own choreography, because the film stops at the whistle:
 - a tackled man and his tacklers fall: the engine says how each carry ended (`field.whistle`, set by
   `initiative.carryUntilDown` and the sack: tackled, sacked, slide, out of bounds, touchdown, with the tackler and the

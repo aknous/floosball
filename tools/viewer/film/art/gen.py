@@ -865,6 +865,23 @@ def goal_posts(pic, tier):
             seg(*at(xb, -half, 8), *at(xb, half, 8), 2, cols)
             seg(*at(xb, -half, 10), *at(xb, half, 10), 3, cols)
             continue
+        if tier >= 2:
+            # ⚠️ THE NET (owner, 2026-11-23: nets behind the posts in the real stadiums, not the two park levels): on two
+            # poles a yard behind the uprights, 30 ft wide (`NET` in film_views.html: 12 to 60 ft up, a third above the
+            # uprights' tops). This art draws its uprights to 30 ft rather than 45, so the net keeps that proportion to
+            # them -- 8 to 40 ft -- rather than the feet, or it stood twice their height
+            xn, nh = xb + out * 1.0 * YD, 5 * 8
+            net = C('e2e8f0')
+            for ft in range(8, 41):                                     # strands along, every foot or so of height
+                for k in range(-nh, nh + 1):
+                    if k % 3 and ft % 2:
+                        continue
+                    x, y = at(xn, k, ft)
+                    pic.px(int(x), int(y), mix(pic.get(int(x), int(y)), net, 0.35 if ft % 2 else 0.25))
+            pole = [C('94a3b8'), C('64748b'), C('475569')]
+            seg(*at(xn, -nh, 0), *at(xn, -nh, 42), 2, [dk(c, 0.3) for c in pole], outline=False)
+            seg(*at(xn, nh, 0), *at(xn, nh, 42), 2, pole, outline=False)
+            seg(*at(xn, -nh, 40), *at(xn, nh, 40), 1, [C('f1f5f9')] * 3, outline=False)
         xo = xb + out * 0.75 * YD            # the base, just behind the end line
         p0, p1 = (xo, mid), at(xo, 0, 7)
         top = at(xb, 0, 10)

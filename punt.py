@@ -324,13 +324,23 @@ def _committedHands(r, rx, ry, e):
 
 def blockedOnTheRise(field, ball, expected=None):
     """Does a rusher get a hand on a kick as it rises: the slot of the first man who does, or None. The field goal's
-    test (`fieldgoal.blockedAt`); a punt keeps its own for now (`blockedBy`).
+    test (`fieldgoal.blockedAt`, which rolls each chance since 2026-11-23); a punt keeps its own for now (`blockedBy`).
 
-    ⚠️ IT IS GEOMETRY, AND HE IS STILL COMING. Nothing rolls a block rate: a man who can get a hand on the ball at the
-    height it passes him (`blockReach`) blocks it, and how often one can is the protection, the operation and the
-    rushers' legs. Tested at the instant of the kick, a man was frozen where he stood -- but the ball takes a fifth of a
-    second to climb past a man four or five yards out, and an NFL field goal blocker is a median 4.3 yards from the ball
-    as it is struck (`bdb_fg.py`, 61 blocks): he carries on at the speed he had."""
+    ⚠️ IT IS GEOMETRY, AND HE IS STILL COMING. A man who can get a hand on the ball at the height it passes him
+    (`blockReach`) has a chance at it, and how often one can is the protection, the operation and the rushers' legs.
+    Tested at the instant of the kick, a man was frozen where he stood -- but the ball takes a fifth of a second to climb
+    past a man four or five yards out, and an NFL field goal blocker is a median 4.3 yards from the ball as it is struck
+    (`bdb_fg.py`, 61 blocks): he carries on at the speed he had."""
+    chances = blockChances(field, ball, expected, first=True)
+    return chances[0][1] if chances else None
+
+
+def blockChances(field, ball, expected=None, first=False):
+    """Every rusher who can get a hand on the kick as it rises: [(when, slot, squareness)], soonest first. `squareness`
+    is how squarely the ball comes at him, 0-1: one less the tightest it passes him over the window, as a share of what
+    he can reach at its height -- his reach to the side, and above his standing hands, how far up his leap it is. Through
+    his body is near 1; off his fingertips at full stretch, or at the top of his jump, near 0. `first`: only the soonest
+    man (no squareness), as the test has always been."""
     # ⚠️ AND HE HAS TO BE IN FRONT OF IT. The ball starts at the foot, low enough for anybody laid out to reach, so a man
     # beside or behind the punter counted as blocking it the instant it was struck: the all-out punt rush blocked 18.6%,
     # with our rushers exactly as near the punter as the NFL's (its blocked punts have a man a median 2.3 yards away).
@@ -338,16 +348,16 @@ def blockedOnTheRise(field, ball, expected=None):
     b0, b1 = ball.posAt(0.0), ball.posAt(min(0.05, ball.total))
     h = _m.hypot(b1[0] - b0[0], b1[1] - b0[1])
     if h < 1e-9:
-        return None
+        return []
     ux, uy = (b1[0] - b0[0]) / h, (b1[1] - b0[1]) / h
-    best = None
+    best, out = None, []
     for r in field.actors.values():
         if not isinstance(getattr(r, 'objective', None), RushKick) or r.downFor > 0.0:
             continue
         vx, vy = getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)
-        top = FS.jumpCeiling(r)
-        t = 0.0
-        while t <= min(BLOCK_WINDOW_SECONDS, ball.total) and (best is None or t < best[0]):
+        top, stand = FS.jumpCeiling(r), FS.reachCeiling(r)
+        t, hitAt, tight = 0.0, None, 1.0
+        while t <= min(BLOCK_WINDOW_SECONDS, ball.total) and (not first or best is None or t < best[0]):
             bx, by, bz = ball.posAt(t)
             if bz > top:
                 break                                  # past the top of his leap, still climbing
@@ -355,19 +365,30 @@ def blockedOnTheRise(field, ball, expected=None):
             if (rx - bx) * ux + (ry - by) * uy < 0.0:
                 t += BLOCK_DT
                 continue                               # it is already past him, or he is beside the foot
+            d = _m.hypot(rx - bx, ry - by)
             if BLOCK_SEES_IT_LATE and t < getattr(r, 'reaction', 0.0):
                 if expected is not None:
                     hx, hy, hz = _committedHands(r, rx, ry, expected.posAt(min(t, expected.total)))
                     hit = _m.sqrt((bx - hx) ** 2 + (by - hy) ** 2 + (bz - hz) ** 2) <= BLOCK_HAND_SPAN
                 else:
-                    hit = _m.hypot(rx - bx, ry - by) <= min(blockReach(r, bz), committedReach(r))
+                    hit = d <= min(blockReach(r, bz), committedReach(r))
             else:
-                hit = _m.hypot(rx - bx, ry - by) <= blockReach(r, bz)
+                hit = d <= blockReach(r, bz)
             if hit:
-                best = (t, r.slot)
-                break
+                if hitAt is None:
+                    hitAt = t
+                    if first:
+                        break
+                reach = blockReach(r, bz)
+                leap = max(0.0, (bz - stand) / max(1e-6, top - stand))
+                tight = min(tight, max(d / max(1e-6, reach), leap))
             t += BLOCK_DT
-    return best[1] if best else None
+        if hitAt is not None:
+            out.append((hitAt, r.slot, max(0.0, 1.0 - tight)))
+            if first and (best is None or hitAt < best[0]):
+                best = (hitAt, r.slot)
+    out.sort()
+    return out
 
 
 def blockedBy(field, punter, ball):

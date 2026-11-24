@@ -28,7 +28,8 @@ line (1.8): the push is there, its depth is the balance between bodies, which is
 kick in ten and the odd split blocks one.
 
 ⚠️ WHAT IS NOT MODELLED YET: fakes, a short miss returned from the field of play, the venue's real wind (an unknown
-day's is drawn, `FG_WIND_SD`), the kicker's hook (the NFL misses right a little more often than left). A miss gives the
+day's is drawn, `FG_WIND_SD`), a hook that misses one way more than the other (the kick curves, `FG_HOOK`, but every
+kicker allows for his own; the NFL misses right a little more often than left). A miss gives the
 ball back at the spot of the kick; the game applies the rule for a spot inside the 20.
 
 Reference: `tools/nfl_reference/bdb_fg.py` (2018-20: 2,657 field goals, 3,488 extra points).
@@ -96,29 +97,33 @@ FG_DEEP_WIDTH = 6.0
 # it down, and the drag and the angle were fitted around the error. A punt gets away without drag: it is slower and
 # higher, and its numbers were matched without one (`punt`).
 FG_DRAG = 0.0145                 # per yard: deceleration = FG_DRAG * speed^2, along the ball's motion
-FG_ANGLE = 42.0                  # a long kick's launch (the landings: every short kick was a 50-plus attempt)
-# ⚠️ A SHORT KICK GOES UP HIGHER, A LONG ONE AS LOW AS IT HAS TO (owner, 2026-10-01: *"longer kicks require lower launch
-# angles"*). Under the measured drag the farthest a leg carries over the bar comes at about 40 degrees, flat from 36 to
-# 44, so a long kick cannot gain much by flattening below the 42 the landings show -- the difference is the SHORT kick,
-# which can afford a higher arc that the rush cannot reach. The NFL's block rate says the arc changes: 0.7% of extra
-# points and kicks under 40 yards are blocked against 1.4-3.4% from 40 to 59 (`bdb_fg.py`). The short-kick arc is
-# designed, not measured: tracking cannot see height, and the ground track cannot tell angles apart.
-# ⚠️ 48 AGAIN (owner, 2026-10-20). It was set to 42 for a few hours after the extra point looked too high on film, which
-# made every kick the same arc; restored once the film's kick cam showed why it looks that way (a full-speed kick tops out
-# ~37 yards out at any angle, so an extra point is still climbing at the posts) and the owner chose the rule: *"longer
-# kicks would be lower than short kicks"*. At 42 the short kicks' blocks rose toward 2% against the NFL's 0.7%.
-FG_ANGLE_SHORT = 48.0            # his arc when the distance is no object
-FG_FLATTEN_FROM = 0.65           # ...flattening from this share of his range to the long-kick angle at all of it
-# the leg: launch speed, anchored so the league's median leg (77) leaves at the typical kick's 40.6 yd/s; each point is
-# 0.1 yd/s (designed), a range of 58 yards for the weakest leg in the league to 65 for the strongest
-FG_SPEED_AT_77 = 40.6
+# ⚠️ THE ARC IS LOWER (owner, 2026-11-23: *"agreed on field goal kick height. it always felt way too high to me"*). At 48
+# degrees short and 42 long, made kicks crossed the posts at a median 62 / 71 / 61 / 37 ft at 18-29 / 30-39 / 40-49 /
+# 50+; now 47 / 55 / 49 / 33. Against the median ground tracks (`bdb_fg_flight.py`, 2018-20, the kick event 0.09 s before
+# the foot meets the ball), a 50-yard kick at this leg is matched best at 39 degrees: 42 runs a yard behind them by two
+# seconds, 36 nearly two ahead. So the tracks hold a long kick near 38-40, and a lower arc than this costs range or the
+# tracks. The physics agrees: at the measured drag a full kick that clears the bar from about 60 yards is in the air
+# long enough to peak near 50 ft, which is where a mid-range kick crosses -- many over the NFL's old 40-ft upright tops,
+# which is why the uprights were raised to 45 in 2014. The landings (`bdb_fg_landing.py`, 42.5) are kicks that FELL
+# SHORT, struck steep or soft, so an upper bound. What held the short arc at 48 was the block test, which counted every
+# hand that could reach the ball as a block (`blockedAt`). The owner's rule stands (*"longer kicks would be lower than
+# short kicks"*): 40 easing to 38 from 55% of his range.
+FG_ANGLE = 38.0                  # his arc at the end of his range
+FG_ANGLE_SHORT = 40.0            # his arc when the distance is no object
+FG_FLATTEN_FROM = 0.55           # ...flattening from this share of his range to the long-kick angle at all of it
+# the leg: launch speed, anchored so the league's median leg (77) leaves at 40.4 yd/s (the tracks at this arc, and the
+# range to make 62% from 50+ as the NFL does); each point is 0.1 yd/s (designed)
+FG_SPEED_AT_77 = 40.4
 FG_SPEED_PER_LEG = 0.1
 FG_LONG_RANGE_SPEED = 2.5        # `long_range`: about the four yards of range the legacy engine gave it
 # accuracy: how far the contact strays. ⚠️ DIRECTION IS ANCHORED ON THE NFL'S WIDE MISSES: for a ball that strays off
 # the middle of 6.17-yard uprights, wide misses of 0.4 / 3.5 / 14 / 25% at 22 / 32 / 42 / 52 yards each need an error of
 # about 2.8 degrees for the median kicker -- the same number at every distance, which is what says the model is right.
 # The league's kickers run accuracy 71-91 (median 82).
-FG_DIRECTION_ERR = (4.0, 1.8)    # degrees, sd: at accuracy 60, and at 100
+# ⚠️ SHARED WITH THE SPIN SINCE 2026-11-23: a strike's sideways miss is now its line (this) and its spin (`FG_HOOK_ERR`),
+# whose drift grows with the square of the flight time, so the line's share came down (4.0, 1.8 before) to hold the
+# make rate by distance (`FG_HOOK_ERR`), refitted with the lower arc.
+FG_DIRECTION_ERR = (3.3, 1.4)    # degrees, sd: at accuracy 60, and at 100
 FG_SPEED_ERR = (1.2, 0.4)        # yd/s, sd (designed)
 # ⚠️ THE ANGLE STRAYS MORE THAN THE FIRST GUESS: the sixteen landings spread a middle half from 39 to 46.5 degrees,
 # about 5.5 either way, which takes in kicker-to-kicker differences and the measurement as well as the kick. Sized
@@ -132,7 +137,40 @@ FG_DT = 0.01                     # integration step, seconds
 # strength is anchored on those long-range misses (NFL games include domes and open stadiums): about 1.8 mph either
 # way on each axis -- the air pushes as hard as it drags, so the measured drag (0.0145) needs half the wind the first
 # version's 0.008 did. A game with weather passes the venue's wind in (`kicking['wind']`).
-FG_WIND_SD = 0.9                 # yd/s on each horizontal axis, sd
+FG_WIND_SD = 0.9                 # yd/s on each horizontal axis, sd (the game's day-wind and kickoffs share it)
+# ⚠️ THE KICK CURVES (owner, 2026-11-23: *"real field goal kicks have curves to them, ours just go straight"*). A soccer-
+# style strike puts sidespin on the ball, and the spin pushes it sideways the whole way (the Magnus force, across its
+# motion). Each kicker has his usual curve -- which way and how much -- fixed by his name so a man curves the same way
+# every week. He KNOWS it and aims off the middle for it -- the kick starts out a little to one side and comes back -- so
+# his usual curve shapes the flight and leaves where it is aimed alone; what misses is the strike (below).
+# ⚠️ THE ALLOWANCE GOES WITH THE STRIKE HE ACTUALLY MAKES (its speed and angle), not the one he meant: allowing for the
+# intended strike, a soft kick hangs longer and curves past its line, and that took 2-3 points off the make rate at
+# 45-55 yards (2,000 kicks each through the whole play) and pushed the misses to the hook side -- a new error the
+# NFL-anchored direction error already accounts for. The spin and the line it starts on are one strike, and he hits a
+# curving kick a touch harder for its carry (`aimForHook`). Measured kick for kick (20,000 each, the same draws,
+# `kickFieldGoal` alone): the same make rate at 25 / 35 / 45 yards, 0.7 points lower at 55 (a few more just short of the
+# bar).
+# ⚠️ SIZED ON THE NFL'S OWN BALL TRACKS, NOT BY EYE (owner, 2026-11-23: *"the curvature seems a bit aggressive. almost
+# seems like golf ball physics"*). It was first sized to be seen, 1.1-3.3 yd/s^2 and 85% drawing left, and bowed a 40-yarder
+# 1.3 yd off its line. The tracking follows the ball side to side too (`tools/nfl_reference/bdb_fg_curve.py`, 5,463 made
+# kicks, 2018-20): by kicker, the usual sideways push is a median 0.35 yd/s^2 (0.84 at most of nine in ten), only 17 of 46
+# kickers curve it to their left, and the kick-to-kick spread is bigger than any man's habit. A made kick bows a median
+# 0.30 / 0.49 / 0.59 yd off the straight line at 30-39 / 40-49 / 50+ (90th centile 0.67 / 1.06 / 1.26); measured the same
+# way the sim's bow 0.17 / 0.34 / 0.50 (0.43 / 0.80 / 1.16), a little under, the rest being the strike's spread
+# (`FG_HOOK_ERR`, fitted to make rates).
+FG_HOOK_ENABLED = FS._os.environ.get('FLOOS_FG_HOOK', '1') not in ('0', 'False')
+FG_HOOK = (0.05, 0.8)            # yd/s^2 across the ball's motion: the least and most a kicker puts on it
+FG_DRAWS = 0.37                  # the share of kickers whose usual curve is to their left (NFL 17 of 46)
+# ⚠️ AND HOW WELL HE CONTROLS IT IS HIS ACCURACY (owner, 2026-11-23: *"wouldnt this be tied to accuracy as well? how well
+# a kicker can control the curvature? and bad kicks would result in more severe curves that would hook or slice
+# aggressively"*). Each strike's spin strays from his usual by an error sized like his others (accuracy, then the moment's
+# nerves); he aims for his usual curve, so too much spin hooks past the line and too little, or the other way, slices off
+# it -- and since a spin's drift grows with the square of the time in the air, a long kick's mishit bends far further
+# than a short one's. The spin took over part of the sideways miss the direction error carried; the wind stays, since it
+# is the game's real day-wind and the kickoff's too. Re-fitted against the made rate by distance with the lower arc
+# (`FG_ANGLE`; the numbers at `FG_BLOCK_STRAIN`). A spin error alone, with nothing re-fitted, took 10-12 points off every
+# kick from 30 yards out.
+FG_HOOK_ERR = (1.0, 0.36)        # yd/s^2, sd: how far a strike's spin strays from his usual, at accuracy 60 and 100
 
 # ── the posts ───────────────────────────────────────────────────────────────────────────────────────────────────────
 POSTS_BEHIND_GOAL = 10.0         # the posts stand on the end line
@@ -198,9 +236,9 @@ def kickSpeed(kicker) -> float:
     return v
 
 
-def flight(x0, y0, speed, angle, direction, until=8.0, wind=(0.0, 0.0)):
+def flight(x0, y0, speed, angle, direction, until=8.0, wind=(0.0, 0.0), hook=0.0):
     """The kicked ball's path with drag through the air it is moving in: [(t, x, y, z)] until it lands or `until`
-    seconds. `wind` is (x, y) in yd/s."""
+    seconds. `wind` is (x, y) in yd/s; `hook` the sidespin's push across its motion, yd/s^2, + to its left."""
     a, d = _m.radians(angle), direction
     vh = speed * _m.cos(a)
     vx, vy, vz = vh * _m.cos(d), vh * _m.sin(d), speed * _m.sin(a)
@@ -211,6 +249,9 @@ def flight(x0, y0, speed, angle, direction, until=8.0, wind=(0.0, 0.0)):
     while t < until:
         rx, ry = vx - wx, vy - wy
         s = _m.sqrt(rx * rx + ry * ry + vz * vz)
+        if hook:
+            h = _m.sqrt(vx * vx + vy * vy) or 1.0
+            vx, vy = vx - hook * vy / h * dt, vy + hook * vx / h * dt
         vx -= k * s * rx * dt
         vy -= k * s * ry * dt
         vz -= (g + k * s * vz) * dt
@@ -253,6 +294,44 @@ FG_WEATHER_EXP = 2.0
 FG_POWER_SPEED = 1.15
 
 
+def kickerHook(kicker) -> float:
+    """His usual sidespin's push, yd/s^2, + to the ball's left (`FG_HOOK`, `FG_DRAWS`). Fixed by his name (md5, not
+    `hash()`, which changes with every process)."""
+    if not FG_HOOK_ENABLED:
+        return 0.0
+    import hashlib
+    b = hashlib.md5(str(getattr(kicker, 'name', '') or getattr(kicker, 'slot', '')).encode()).digest()
+    side = 1.0 if b[0] / 255.0 < FG_DRAWS else -1.0
+    return side * _lerp(FG_HOOK, b[1] / 255.0)
+
+
+def aimForHook(holdX, holdY, postsX, postsY, speed, angle, hook):
+    """His allowance for his curve: (radians off the middle, yd/s more on the strike). The line: where a true strike
+    with his spin and no wind crosses the posts, turned into an angle and taken off -- twice, since turning the whole
+    kick turns its bend as well and one step leaves it a fifth of a yard off. The carry: a ball started off the line and
+    bent back covers the distance slower and comes down sooner (a third of a yard at 55 yards, a point of make rate in
+    short kicks), so he hits it as much harder as gives it the height the straight kick had there, and finds the line
+    again for that strike (harder hangs less and bends less)."""
+    if not hook:
+        return 0.0, 0.0
+    aim, d = _m.atan2(postsY - holdY, postsX - holdX), postsX - holdX
+
+    def cross(v, a):
+        _verdict, y, z = judgeKick(flight(holdX, holdY, v, angle, aim + a, hook=hook), postsX, postsY)
+        return y, z
+
+    def line(v, a=0.0):
+        for _ in range(2):
+            a -= _m.atan2(cross(v, a)[0], d)
+        return a
+    allow = line(speed)
+    z1 = cross(speed, allow)[1]
+    _v, _y, z0 = judgeKick(flight(holdX, holdY, speed, angle, aim), postsX, postsY)
+    _v, _y, zf = judgeKick(flight(holdX, holdY, speed + 1.0, angle, aim), postsX, postsY)
+    more = max(0.0, min(1.0, (z0 - z1) / (zf - z0) if zf - z0 > 1e-3 else 0.0))
+    return (line(speed + more, allow) if more else allow), more
+
+
 def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     """He kicks it: (KickedBall, details). Aimed at the middle of the uprights from where it is held. `wind`: (x, y)
     yd/s, or None for an unknown day's (`FG_WIND_SD`).
@@ -272,11 +351,17 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     speed = kickSpeed(kicker) * (FG_POWER_SPEED if perfect else 1.0) + rng.gauss(0.0, _lerp(FG_SPEED_ERR, acc) * nerves)
     angle = launchAngle(kicker, postsX - holdX) + rng.gauss(0.0, _lerp(FG_ANGLE_ERR, acc) * nerves)
     aim = _m.atan2(postsY - holdY, postsX - holdX)
-    direction = aim + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc) * nerves))
+    hook = kickerHook(kicker)
+    allow, carry = aimForHook(holdX, holdY, postsX, postsY, speed, angle, hook)
+    speed += carry
+    # the spin he actually puts on it: his usual, off by as much as his accuracy and the moment allow -- aimed for the
+    # usual, so a strike with too much hooks past the line and one with too little (or the other way) slices off it
+    spun = hook + (rng.gauss(0.0, _lerp(FG_HOOK_ERR, acc) * nerves) if hook else 0.0)
+    direction = aim + allow + _m.radians(rng.gauss(0.0, _lerp(FG_DIRECTION_ERR, acc) * nerves))
     field.clutch = clutch
     if wind is None:
         wind = (rng.gauss(0.0, FG_WIND_SD), rng.gauss(0.0, FG_WIND_SD))
-    path = flight(holdX, holdY, speed, angle, direction, wind=wind)
+    path = flight(holdX, holdY, speed, angle, direction, wind=wind, hook=spun)
     verdict, y, z = judgeKick(path, postsX, postsY)
     # the ball on the field: to the posts, or to where it comes down short of them
     end = next((p for p in path if p[1] >= postsX), path[-1])
@@ -284,18 +369,59 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
     ball = KickedBall(frm=kicker.slot, to='posts', at=(end[1], end[2]), seconds=end[0], z=max(0.0, end[3]),
                       origin=(holdX, holdY), z0=FG_CONTACT_Z, total=end[0], path=shown)
     return ball, {'verdict': verdict, 'speed': round(speed, 2), 'angle': round(angle, 2),
-                  'direction': round(_m.degrees(direction - aim), 2), 'atPostsY': round(y, 2), 'atPostsZ': round(z, 2),
+                  'direction': round(_m.degrees(direction - aim - allow), 2), 'hook': round(spun, 2),
+                  'atPostsY': round(y, 2), 'atPostsZ': round(z, 2),
                   'distance': round(postsX - holdX, 1), 'flight': round(end[0], 2),
                   'wind': (round(wind[0], 2), round(wind[1], 2))}
 
 
-def blockedAt(field, ball, holdX=None, holdY=None):
+# ⚠️ A HAND ON THE BALL IS NOT ALWAYS A BLOCK (owner, 2026-11-23: *"feel free to use dice rolls to fit the outcome if
+# needed"*, lowering the kick's arc). The geometry made every chance a block: a man who split his seam and stood at the
+# ball blocked 100% of the time, and a lineman at the top of his leap with a fingertip under a ball going over him
+# blocked it dead. Now each man with a chance rolls, soonest first: `FG_BLOCK_CLEAN` of a squarely met ball is killed,
+# less as it comes off his fingertips (`punt.blockChances` squareness, full odds from `FG_BLOCK_SQUARE` up). Fitted
+# against the NFL's block rate by distance (`FG_ANGLE_SHORT`).
+FG_BLOCK_DICE = True
+FG_BLOCK_CLEAN = 1.0             # the chance a squarely met kick is blocked
+FG_BLOCK_SQUARE = 1.0            # squareness from which the full chance applies; under it, in proportion
+# ⚠️ A LONG KICK IS BLOCKED MORE THAN ITS FLIGHT EXPLAINS. The NFL blocks 0.4 / 0.7 / 2.0 / 2.6% at 18-29 / 30-39 / 40-49
+# / 50+, a rise of six and a half times, but its ground tracks say a long kick is not much flatter than a short one (see
+# `FG_ANGLE`), so the chances at the line barely rise. What the tracking cannot see -- the all-out rush a long try draws, a
+# kicker straining at the end of his leg -- is a dice term: every roll, at the foot or at the line, is multiplied by
+# `FG_BLOCK_STRAIN`, 1 up to the first share of his range, rising to the last value at the second and held there. Fitted
+# (3,000 kicks a band through the whole play): blocked 0.5 / 0.7 / 1.7 / 2.3%, made 98.8 / 91.8 / 78.0 / 61.6 (NFL 97.8
+# / 92.9 / 76.0 / 61.9).
+FG_BLOCK_STRAIN = (0.45, 0.75, 5.0)
+# ⚠️ AND A MAN AT THE FOOT IS HIS OWN ROLL. A rusher who has split his seam and stands at the ball as it is struck --
+# within `FG_BLOCK_FOOT_SECONDS` of the kick -- had a chance on 1.2% of kicks at every distance and blocked them all,
+# where the NFL's blockers are a median 4.2 yards from the ball at the kick and only 5 of 61 within 2.5 (`bdb_fg.py`,
+# 2018-20): he is on top of the holder, and the kick is got off around him or goes off his body (designed, fitted).
+FG_BLOCK_FOOT_SECONDS = 0.05
+FG_BLOCK_AT_FOOT = 0.10
+
+
+def blockStrain(share) -> float:
+    """How much more a chance at the line becomes a block on a kick using `share` of his range (`FG_BLOCK_STRAIN`)."""
+    lo, hi, most = FG_BLOCK_STRAIN
+    return 1.0 + (most - 1.0) * max(0.0, min(1.0, (share - lo) / (hi - lo)))
+
+
+def blockedAt(field, ball, holdX=None, holdY=None, rng=None, share=0.0):
     """Does a rusher get a hand on it as it rises: the slot of the man who blocks it, or None. The punt's test
-    (`punt.blockedOnTheRise`): a man who can get a hand on it at the height it is passing him, still coming -- and until
-    he has seen it, his hands where the kick is supposed to go (`expectedKick`)."""
+    (`punt.blockChances`): a man who can get a hand on it at the height it is passing him, still coming -- and until
+    he has seen it, his hands where the kick is supposed to go (`expectedKick`). With an `rng`, each chance is rolled
+    (`FG_BLOCK_DICE`), `share` being how much of the kicker's range the kick uses; without one, every chance is a block,
+    as the geometry alone."""
     k = field.get('k')
     expected = expectedKick(field, k, holdX, holdY) if (k is not None and holdX is not None) else None
-    return PU.blockedOnTheRise(field, ball, expected)
+    if rng is None or not FG_BLOCK_DICE:
+        return PU.blockedOnTheRise(field, ball, expected)
+    for t, slot, square in PU.blockChances(field, ball, expected):
+        odds = FG_BLOCK_AT_FOOT if t <= FG_BLOCK_FOOT_SECONDS else FG_BLOCK_CLEAN * min(1.0, square / FG_BLOCK_SQUARE)
+        odds = min(1.0, odds * blockStrain(share))
+        if rng.random() < odds:
+            return slot
+    return None
 
 
 def expectedKick(field, kicker, holdX, holdY):
@@ -497,7 +623,7 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
     ball, kick = kickFieldGoal(field, k, holdX, holdY, rng, wind=kicking.get('wind'))
     out.update(kick, rushNearest=round(near, 2), operation=round(field.clock - start, 2))
     out['clutch'] = getattr(field, 'clutch', None)
-    blocker = blockedAt(field, ball, holdX, holdY)
+    blocker = blockedAt(field, ball, holdX, holdY, rng=rng, share=kick['distance'] / max(1.0, kickRange(k)))
     field.moveLog.append(('k', None, kind + ' kick'))
     if blocker is not None:
         field.moveLog.append((blocker, 'k', 'blocked kick'))

@@ -35,19 +35,23 @@ def uri(path, mime):
 
 
 def art_assets(home, away):
-    """The six stadium backgrounds, the seven kick-camera strips (level 0 twice, once facing its diamond) and the effects sheet for this matchup, drawn once and
+    """The six stadium backgrounds, the seven kick-camera strips (level 0 twice, once facing its diamond), the tops of the stands above them at levels 3-5 and the effects sheet for this matchup, drawn once and
     kept in out/assets."""
     d = os.path.join(HERE, 'out', 'assets', '%s_%s' % (home, away))
     if not all(os.path.exists(os.path.join(d, f)) for f in ['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)]
-               + ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp']):
+               + ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]
+               + ['bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)]):
         if not os.path.isdir(os.path.join(ART, 'crests')):
             sys.exit('no crests: run art/crests.py from the repo root first')
         for script in ('bgs.py', 'fxsheet.py'):
             subprocess.run([sys.executable, os.path.join(ART, script), home, away, d], check=True, stdout=subprocess.DEVNULL)
     fx = json.load(open(os.path.join(d, 'fx.json')))
     fx['image'] = uri(os.path.join(d, 'fx.png'), 'image/png')
-    return (json.dumps(fx, separators=(',', ':')), json.dumps([uri(os.path.join(d, 'bg%d.webp' % t), 'image/webp') for t in range(6)]),
-            json.dumps([uri(os.path.join(d, f), 'image/webp') for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp']]))
+    bgs = [uri(os.path.join(d, 'bg%d.webp' % t), 'image/webp') for t in range(6)]
+    bgs += [uri(os.path.join(d, 'bg%dc%d.webp' % (t, c)), 'image/webp') for t in range(6) for c in (0, 1)]   # 6-17: cheering
+    return (json.dumps(fx, separators=(',', ':')), json.dumps(bgs),
+            json.dumps([uri(os.path.join(d, f), 'image/webp') for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp']
+                                                                       + ['kicktop%d.webp' % t for t in (3, 4, 5)]]))
 
 
 def intro(r):

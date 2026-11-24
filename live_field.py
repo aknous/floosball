@@ -146,4 +146,5 @@ def teamUnit(team):
                                    agility=krow.get('agility', 80), power=krow.get('power', 80))
         rating = float(getattr(getattr(k, 'attributes', None), 'overallRating', 70) or 70)
         sk = set(_SK.assign(ns, 'K', rating, int(krow.get('player_id') or 0)))
-    return {'attrs': attrs, 'speeds': speeds, 'nameless': nameless, 'skills': sk}
+    # whose unit it is, for the film (`tools/viewer/film/capture.py` names the men on a kick from it); the field never reads it
+    return {'attrs': attrs, 'speeds': speeds, 'nameless': nameless, 'skills': sk, 'abbr': getattr(team, 'abbr', None)}

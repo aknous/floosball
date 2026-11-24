@@ -339,6 +339,65 @@ def kick_backdrop(pic, tier, rng):
             gen.light_tower(pic, x, foot=72)
 
 
+# ⚠️ THE STANDS HAVE A TOP (owner, 2026-11-23: *"issue with the kick view showing vertically infinite bleachers"*). At
+# levels 3-5 the strip's upper deck runs off its top row, and the page repeated a band of it for as far as the camera
+# climbed. The crown is what stands above the strip: the rest of the upper deck (the same terrace, its rows in step with
+# the strip's at the seam), its top -- a back wall at 3, the club's LED ribbon at 4, a canopy lip at 5 -- and open sky
+# with no tree line (a tall stand hides the horizon) and no lights (owner: implied above the stands from level 3 up).
+# The page draws it on the strip's top row and carries the sky's top band on above it.
+KICK_CROWN = {3: (10, 0.18, 8), 4: (9, 0.32, 10), 5: (6, 0.42, 12)}   # the strip's upper deck: its rows, its dim; rows to add
+KICK_CROWN_SKY = 96
+
+
+def kick_crown(tier):
+    """What stands above the kick strip's top row at level 3-5 (None below): the upper deck's last rows, its top, sky."""
+    if tier not in KICK_CROWN:
+        return None
+    _rows, dim, add = KICK_CROWN[tier]
+    rng = np.random.default_rng(77 + tier)
+    W, rim = 960, {3: 9, 4: 12, 5: 14}[tier]
+    deck0 = KICK_CROWN_SKY + rim
+    pic = Pic(W, deck0 + 7 * add)
+    bands = [C(c) for c in gen.SKY]
+    for y in range(KICK_CROWN_SKY):                     # the sky, lightening down to the rim
+        f = y / KICK_CROWN_SKY * (len(bands) - 2)
+        i, t = min(int(f), len(bands) - 3), f - int(f)
+        for x in range(W):
+            pic.px(x, y, bands[i + 1] if BAYER4[y % 4, x % 4] < t else bands[i])
+    for _ in range(5):
+        wdt = int(rng.integers(18, 34))
+        gen.cloud(pic, int(rng.integers(30, W - 30)), int(rng.integers(int(wdt * 0.6) + 6, KICK_CROWN_SKY - 22)), wdt)
+    terrace(pic, 0, W, deck0, add, rng, {3: 0.82, 4: 0.9, 5: 0.95}[tier], seat=PRIM, dim=dim)
+    gen.deck_aisles(pic, deck0, deck0 + 7 * add, {3: 160, 4: 150, 5: 150}[tier], {3: 110, 4: 100, 5: 110}[tier], dim=dim)
+    y = KICK_CROWN_SKY
+    if tier == 3:                                       # a back wall and its rail, as level 2's single stand
+        pic.rect(0, y, W, rim, C('596270'))
+        pic.rect(0, y, W, 1, C('a3acb7'))
+        pic.rect(0, y + 3, W, 2, PRIM)
+        pic.rect(0, y + rim - 1, W, 1, C('3a424d'))
+        for x in range(0, W, 4):
+            pic.px(x, y - 1, C('8b95a1'))
+        pic.rect(0, y - 2, W, 1, C('a3acb7'))
+    elif tier == 4:                                     # the club's LED ribbon along the top, as between the decks
+        pic.rect(0, y, W, rim, OUTL)
+        pic.rect(0, y, W, 1, C('8b95a1'))
+        step = gen.itext_width(gen.HOME_NAME, 11) + 40
+        for x in range(24, W, step):
+            gen.itext(pic, gen.HOME_NAME, x, y + 6, 11, SEC)
+        pic.rect(0, y + rim - 1, W, 1, C('4a525c'))
+    else:                                               # a canopy lip over the top rows, its shade on them
+        pic.rect(0, y, W, rim, C('2b3139'))
+        pic.rect(0, y, W, 1, C('9ca3af'))
+        pic.rect(0, y + 2, W, 2, PRIM)
+        pic.rect(0, y + 4, W, 1, lit(PRIM, 0.3))
+        for x in range(12, W, 48):                      # its ribs
+            pic.rect(x, y + 6, 2, rim - 7, C('4b5563'))
+        pic.rect(0, y + rim - 1, W, 1, OUTL)
+        pic.shade(0, deck0, W, 14, 0.35, dither=True)
+    pic.shade(0, deck0, W, 4, 0.25)
+    return pic
+
+
 def kick_diamond(pic, rng, H=540, near_goal=None):
     """The level 0 field's baseball diamond, seen from behind the end zone it faces.
 

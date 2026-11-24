@@ -35,11 +35,20 @@ def _kicker(leg=77.0, acc=82.0, skills=()):
 
 class TheFlight(unittest.TestCase):
     def testTheAirTakesSpeedOffItAsTheNflSays(self):
-        # NFL made kicks (bdb_fg.py): 1.2 / 1.6 / 2.3 / 3.0 s to 25 / 33 / 45 / 55 yards, at 0.1 s resolution
+        # NFL made kicks (bdb_fg.py): 1.2 / 1.6 / 2.3 / 3.0 s to 25 / 33 / 45 / 55 yards, at 0.1 s resolution, timed
+        # from the kick event, which comes about 0.09 s before the foot meets the ball
         path = FGM.flight(0.0, 0.0, FGM.kickSpeed(_kicker()), FGM.FG_ANGLE, 0.0)
         for dist, nfl in ((25, 1.2), (33, 1.6), (45, 2.3), (55, 3.0)):
-            t = next(p[0] for p in path if p[1] >= dist)
+            t = next(p[0] for p in path if p[1] >= dist) + 0.09
             self.assertAlmostEqual(t, nfl, delta=0.15, msg='%d yards in %.2f s' % (dist, t))
+
+    def testAMidRangeKickCrossesUnderSixtyFeet(self):
+        # the owner, 2026-11-23: kicks flew far too high (a 33-yarder crossed at 70 ft). Struck true by the median leg
+        for dist, lo, hi in ((20.0, 35.0, 55.0), (33.0, 45.0, 60.0), (45.0, 40.0, 58.0)):
+            k = _kicker()
+            path = FGM.flight(0.0, 0.0, FGM.kickSpeed(k), FGM.launchAngle(k, dist), 0.0)
+            ft = FGM.judgeKick(path, dist)[2] * 3.0
+            self.assertTrue(lo <= ft <= hi, '%d yards crossed at %.0f ft' % (dist, ft))
 
     def testWithoutDragItWouldNotSlow(self):
         saved = FGM.FG_DRAG
@@ -109,6 +118,86 @@ class TheKick(unittest.TestCase):
             self.assertEqual(kick['verdict'], 'good', 'hash %.2f: %s' % (hashY, kick))
             self.assertAlmostEqual(kick['atPostsY'], 0.0, delta=0.05)
 
+    def _curve(self, name):
+        field = FS.FieldState(lineOfScrimmage=75.0)
+        k = _kicker(); k.name = name
+        ball, kick = FGM.kickFieldGoal(field, k, 68.0, 0.0, _Still(), wind=(0.0, 0.0))
+        p = ball.path
+        x1, y1 = p[-1][1] - p[0][1], p[-1][2] - p[0][2]
+        off = [((q[2] - p[0][2]) * x1 - (q[1] - p[0][1]) * y1) / math.hypot(x1, y1) for q in p]   # + left of the chord
+        return kick, off
+
+    def testAKickerWhoDrawsItBringsItBackFromTheRight(self):
+        # the owner, 2026-11-23: real field goals curve. Cy Toe's usual curve is to his left: the ball starts right of the
+        # middle and bends back onto it, off the straight line by about what an NFL kick bows (a third to half a yard at
+        # this distance, `tools/nfl_reference/bdb_fg_curve.py`), and still goes through dead centre
+        kick, off = self._curve('Cy Toe')
+        self.assertGreater(FGM.kickerHook(types.SimpleNamespace(name='Cy Toe')), 0.0)
+        self.assertEqual(kick['verdict'], 'good')
+        self.assertAlmostEqual(kick['atPostsY'], 0.0, delta=0.05)
+        self.assertLess(min(off), -0.15, 'it bowed only %.2f yd off the line' % -min(off))
+        self.assertGreater(min(off), -0.8, 'it bowed %.2f yd: an NFL kick seldom bows a yard at 42' % -min(off))
+        self.assertLess(max(off), 0.05)
+
+    def testAKickerWhoFadesItBendsTheOtherWay(self):
+        kick, off = self._curve('Sonny Kester')
+        self.assertLess(FGM.kickerHook(types.SimpleNamespace(name='Sonny Kester')), 0.0)
+        self.assertEqual(kick['verdict'], 'good')
+        self.assertGreater(max(off), 0.15)
+        self.assertGreater(min(off), -0.05)
+
+    def testTheUsualCurveIsTheNfls(self):
+        # by kicker, the NFL's usual sideways push is a median 0.35 yd/s^2 and 0.84 at most of nine in ten, and only 17 of
+        # 46 kickers curve it to their left (`bdb_fg_curve.py`): a golf ball's hook it is not
+        hooks = [FGM.kickerHook(types.SimpleNamespace(name='Kicker %d' % i)) for i in range(400)]
+        mags = sorted(abs(h) for h in hooks)
+        self.assertTrue(0.25 <= mags[200] <= 0.55, mags[200])
+        self.assertLessEqual(mags[-1], 0.85)
+        self.assertTrue(0.25 <= sum(h > 0 for h in hooks) / 400 <= 0.5)
+
+    def testACurveDoesNotMissForHim(self):
+        # he allows for his own spin, so the curve leaves where the kick goes alone: the straight kick's verdict and
+        # crossing, struck the same, within a few inches
+        was = FGM.FG_HOOK_ENABLED
+        try:
+            for dist_to_posts in (25.0, 40.0, 55.0):
+                hold = FS.GOAL_LINE + FGM.POSTS_BEHIND_GOAL - dist_to_posts
+                got = {}
+                for on in (False, True):
+                    FGM.FG_HOOK_ENABLED = on
+                    k = _kicker(); k.name = 'Sonny Kester'
+                    got[on] = FGM.kickFieldGoal(FS.FieldState(lineOfScrimmage=75.0), k, hold, 0.0, _Still(), wind=(0.0, 0.0))[1]
+                self.assertEqual(got[False]['verdict'], got[True]['verdict'], dist_to_posts)
+                self.assertAlmostEqual(got[False]['atPostsY'], got[True]['atPostsY'], delta=0.1)
+                self.assertAlmostEqual(got[False]['atPostsZ'], got[True]['atPostsZ'], delta=0.15)
+        finally:
+            FGM.FG_HOOK_ENABLED = was
+
+    def testAWorseKickerControlsHisCurveLess(self):
+        # the owner, 2026-11-23: how well he controls the curve is his accuracy; a bad strike hooks or slices hard
+        def spread(acc):
+            rng, got = random.Random(5), []
+            for _ in range(300):
+                k = _kicker(acc=acc); k.name = 'Sonny Kester'
+                got.append(FGM.kickFieldGoal(FS.FieldState(lineOfScrimmage=75.0), k, 68.0, 0.0, rng, wind=(0.0, 0.0))[1]['hook'])
+            m = sum(got) / len(got)
+            return math.sqrt(sum((h - m) ** 2 for h in got) / len(got)), m
+        wild, usual = spread(60.0)
+        tight, _ = spread(98.0)
+        self.assertGreater(wild, 2.0 * tight, 'spin sd %.2f at accuracy 60, %.2f at 98' % (wild, tight))
+        self.assertAlmostEqual(usual, FGM.kickerHook(types.SimpleNamespace(name='Sonny Kester')), delta=0.15)
+
+    def testTheSameMishitBendsALongKickFurther(self):
+        # aimed for his usual spin, a strike with more: off at the posts by far more from 55 yards than from 25
+        k = _kicker()
+        off = {}
+        for d in (25.0, 55.0):
+            ang, v, hook = FGM.launchAngle(k, d), FGM.kickSpeed(k), 1.5
+            allow, more = FGM.aimForHook(0.0, 0.0, d, 0.0, v, ang, hook)
+            off[d] = FGM.judgeKick(FGM.flight(0.0, 0.0, v + more, ang, allow, hook=hook + 0.8), d, 0.0)[1]
+        self.assertGreater(off[25.0], 0.0)
+        self.assertGreater(off[55.0], 3.0 * off[25.0], off)
+
     def testTheBallOnTheFieldFliesTheDragPath(self):
         field = FS.FieldState(lineOfScrimmage=75.0)
         ball, kick = FGM.kickFieldGoal(field, _kicker(), 68.0, 0.0, _Still(), wind=(0.0, 0.0))
@@ -143,12 +232,40 @@ class TheBlock(unittest.TestCase):
         self.assertIsNone(FGM.blockedAt(field, ball, 68.0, 0.0))
 
     def testAManStillComingCanGetThere(self):
-        # four and a half yards out, standing, the ball is past his hands before it is low enough to reach -- unless he
-        # is closing on it as it rises
-        field, ball = self._field((72.5, 0.0))
+        # five and a half yards out, standing, the ball is past his hands before it is low enough to reach -- unless he
+        # is closing on it as it rises (four and a half until the arc came down, 2026-11-23)
+        field, ball = self._field((73.5, 0.0))
         self.assertIsNone(FGM.blockedAt(field, ball, 68.0, 0.0))
-        field, ball = self._field((72.5, 0.0), vel=(-7.0, 0.0))
+        field, ball = self._field((73.5, 0.0), vel=(-7.0, 0.0))
         self.assertEqual(FGM.blockedAt(field, ball, 68.0, 0.0), 'd1')
+
+    def _odds(self, rusherAt, vel=(0.0, 0.0), share=0.3, n=4000):
+        field, ball = self._field(rusherAt, vel)
+        rng = random.Random(3)
+        return sum(FGM.blockedAt(field, ball, 68.0, 0.0, rng=rng, share=share) == 'd1' for _ in range(n)) / n
+
+    def testAFingertipIsRarelyABlock(self):
+        # the owner, 2026-11-23: dice may fit the outcome. A man who can only get his fingertips to it (standing, four
+        # and a half yards out, the ball over him) blocks it about one time in ten; the same man coming at it, far more
+        _t, _s, square = PU.blockChances(*self._field((72.5, 0.0)))[0]
+        self.assertLess(square, 0.2)
+        self.assertAlmostEqual(self._odds((72.5, 0.0)), square, delta=0.03)
+        self.assertGreater(self._odds((72.5, 0.0), vel=(-7.0, 0.0)), 2.0 * self._odds((72.5, 0.0)))
+
+    def testALongTryIsBlockedMoreOften(self):
+        # the NFL blocks 2.6% from 50+ against 0.4% under 30, more than the flight explains: the same chance is worth
+        # more at the end of his range (`FG_BLOCK_STRAIN`)
+        self.assertEqual(FGM.blockStrain(0.3), 1.0)
+        self.assertGreater(FGM.blockStrain(0.6), 1.0)
+        self.assertEqual(FGM.blockStrain(0.9), FGM.FG_BLOCK_STRAIN[2])
+        self.assertGreater(self._odds((72.5, 0.0), share=0.9), 2.0 * self._odds((72.5, 0.0), share=0.3))
+
+    def testAManAtTheFootIsNotAlwaysABlock(self):
+        # a man who split his seam and stands at the ball as it is struck blocked every time; the NFL's blockers are a
+        # median 4.2 yards out and few are that close (`FG_BLOCK_AT_FOOT`)
+        t, _s, _q = PU.blockChances(*self._field((69.5, 0.0)))[0]
+        self.assertLessEqual(t, FGM.FG_BLOCK_FOOT_SECONDS)
+        self.assertAlmostEqual(self._odds((69.5, 0.0)), FGM.FG_BLOCK_AT_FOOT, delta=0.03)
 
 
 class TheInterior(unittest.TestCase):
