@@ -2764,6 +2764,65 @@ def _buildMatchupPreview(game) -> dict:
     }
 
 
+def _inMemoryGame(game_id: int):
+    """A game object this process holds: the active slate first, then the season's schedule."""
+    season = floosball_app.seasonManager.currentSeason if floosball_app is not None else None
+    if season is None:
+        return None
+    for g in getattr(season, 'activeGames', None) or []:
+        if g.id == game_id:
+            return g
+    for week in getattr(season, 'schedule', None) or []:
+        for g in (week.get('games', []) if isinstance(week, dict) else []):
+            if getattr(g, 'id', None) == game_id:
+                return g
+    return None
+
+
+@app.get("/api/games/{game_id}/film", response_model=Dict[str, Any])
+async def get_game_film(game_id: int, since: int = Query(default=0, ge=0)):
+    """The Watch view's film (owner, 2026-11-27; `film_live`): both clubs as the film page names them and the game's
+    film items from `since` on, in the film page's own reel format. Live and kept only in memory, for the game this
+    process played; a game with no film (the film off, or a legacy game) has no items."""
+    if floosball_app is None:
+        raise HTTPException(status_code=503, detail="Application not initialized")
+    game = _inMemoryGame(game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    items = getattr(game, 'filmItems', None) or []
+    return {'gameId': game_id, 'status': getattr(getattr(game, 'status', None), 'name', None),
+            'total': len(items), 'since': since, 'items': items[since:], 'break': getattr(game, 'filmBreak', None),
+            'gap': getattr(game, 'filmGap', None),             # the gap after the last play, once decided (`Game._filmGap`)
+            **game.filmHeader()}
+
+
+@app.get("/api/games/{game_id}/watch")
+async def get_game_watch(game_id: int):
+    """The Watch view (owner, 2026-11-27): the film page for a game, playing live (`film_live.watchPage`)."""
+    from fastapi.responses import HTMLResponse
+    if floosball_app is None:
+        raise HTTPException(status_code=503, detail="Application not initialized")
+    game = _inMemoryGame(game_id)
+    if game is None:
+        raise HTTPException(status_code=404, detail="Game not found")
+    import film_live
+    return HTMLResponse(film_live.watchPage(game), headers={'Cache-Control': 'no-store'})
+
+
+@app.get("/api/film/art/{matchup}/{name}")
+async def get_film_art(matchup: str, name: str):
+    """A matchup's stadium and effects art for the Watch view (`film_live.drawArt`)."""
+    import re as _re
+    from fastapi.responses import FileResponse
+    import film_live
+    if not _re.fullmatch(r'[A-Z]{2,4}_[A-Z]{2,4}', matchup) or name not in film_live.ART_FILES:
+        raise HTTPException(status_code=404, detail="Not found")
+    path = os.path.join(film_live.ASSET_DIR, matchup, name)
+    if not os.path.exists(path):
+        raise HTTPException(status_code=404, detail="Not drawn yet")
+    return FileResponse(path, headers={'Cache-Control': 'public, max-age=86400'})
+
+
 @app.get("/api/games/{game_id}", response_model=Dict[str, Any])
 async def get_game_by_id(game_id: int, response: Response):
     """

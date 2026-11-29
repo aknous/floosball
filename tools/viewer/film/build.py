@@ -63,26 +63,99 @@ def intro(r):
             % (len(r['plays']), h['city'], h['name'], a['city'], a['name'], h['abbr'], last.get('home', 0), a['abbr'], last.get('away', 0)))
 
 
+def kits_json():
+    """The kits set by hand (`kits.json`, owner 2026-11-27): {ABBR: {home: {part: colour}, away: {...}}}; the page's `kitOf`."""
+    path = os.path.join(HERE, 'kits.json')
+    return open(path).read().replace('</', '<\\/') if os.path.exists(path) else '{}'
+
+
+def crests(r):
+    """Each club's crest as a 64px data URL, keyed by abbreviation (`art/crests.py` paints them at 256), for the +FP toasts."""
+    import base64, io
+    from PIL import Image
+    out = {}
+    for side in ('home', 'away'):
+        t = r[side]
+        path = os.path.join(ART, 'crests', '%s_256.png' % t['name'])
+        if not os.path.exists(path):
+            continue
+        buf = io.BytesIO()
+        Image.open(path).convert('RGBA').resize((64, 64), Image.LANCZOS).save(buf, 'PNG')
+        out[t['abbr']] = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+    return out
+
+
+def with_replays(r):
+    """A reel's plays given the live game's slow-motion replays (`film_live.replayFor`), so the film page shows them too."""
+    root = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    import film_live
+    for p in r.get('plays') or []:
+        if 'replay' not in p:
+            rp = film_live.replayFor(p)
+            if rp is not None:
+                p['replay'] = rp
+    return r
+
+
 def build(reel=None, out=None, sprites=True, demo=None):
     reel = reel or os.path.join(HERE, 'reel.json')
     out = out or os.path.join(HERE, 'out', 'film_views.html')
     r = json.load(open(reel))
     page = open(os.path.join(HERE, 'film_views.html')).read()
     page = page.replace('__INTRO__', intro(r))
-    page = page.replace('__REEL__', open(reel).read().replace('</', '<\\/'))
+    with_replays(r)
+    page = page.replace('__REEL__', json.dumps(r, separators=(',', ':')).replace('</', '<\\/'))
+    page = page.replace('__KITS__', kits_json())
     sheet = sheet_json('players') if sprites else 'null'
     page = page.replace('__SPRITES__', sheet)
     page = page.replace('__BALL__', sheet_json('ball') if sprites else 'null')
     fx, bgs, kicks = art_assets(r['home']['abbr'], r['away']['abbr'])
     page = page.replace('__FX__', fx).replace('__BG__', bgs).replace('__KICK__', kicks)
     page = page.replace('__DEMO__', open(demo).read() if demo else '{}')
+    page = page.replace('__CRESTS__', json.dumps(crests(r)))
+    page = page.replace('__LIVE__', 'null')
     os.makedirs(os.path.dirname(out), exist_ok=True)
     open(out, 'w').write(page)
     return out, sheet != 'null'
 
 
+def build_kitroom(reel, out):
+    """The kit room (owner, 2026-11-27; the page's `kitRoom`): the page with one play, no stadium, and every club's colours
+    and crest, to set each club's kits by hand. Its picks go into `kits.json`."""
+    import base64, io, tempfile
+    from PIL import Image
+    r = json.load(open(reel))
+    r['plays'] = r['plays'][:1]
+    with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as f:
+        json.dump(r, f)
+    build(f.name, out)
+    os.unlink(f.name)
+    clubs = []
+    for t in json.load(open(os.path.join(ART, 'teams.json'))):
+        crest, path = None, os.path.join(ART, 'crests', '%s_256.png' % t['name'])
+        if os.path.exists(path):
+            buf = io.BytesIO()
+            Image.open(path).convert('RGBA').resize((48, 48), Image.LANCZOS).save(buf, 'PNG')
+            crest = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+        clubs.append({'abbr': t['abbr'], 'city': t['city'], 'name': t['name'], 'color': t['color'],
+                      'secondaryColor': t.get('secondary'), 'tertiaryColor': t.get('tertiary'), 'crest': crest})
+    page = open(out).read()
+    page = page.replace('<title>Floosball Film</title>', '<title>Floosball Kit Room</title>', 1)
+    import re
+    page = re.sub(r'(<script type="application/json" id="(?:stadium|kickstrips)">).*?(</script>)', r'\1[]\2', page, flags=re.S)
+    page = page.replace('__CLUBS__', json.dumps(clubs, separators=(',', ':')))
+    open(out, 'w').write(page)
+    return out
+
+
 if __name__ == '__main__':
     args, demo = sys.argv[1:], None
+    if '--kitroom' in args:
+        args.remove('--kitroom')
+        print(build_kitroom(*args[:2]))
+        sys.exit(0)
     if '--demo' in args:
         i = args.index('--demo'); demo = args[i + 1]; del args[i:i + 2]
     path, used = build(*args[:2], demo=demo)

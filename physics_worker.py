@@ -22,6 +22,7 @@ Two pieces:
 loop and identical in result.
 """
 import asyncio
+import contextvars
 import copy
 import logging
 import os
@@ -39,6 +40,10 @@ DEFAULT_WORKERS = 1
 _STATE = {'pool': None, 'failures': 0}
 MAX_POOL_FAILURES = 3                   # a pool that breaks this often stays off; the field runs inline from then on
 _DRIVEN = weakref.WeakSet()             # the greenlets running a driven game
+# ⚠️ THE FILM (owner, 2026-11-27, `film_live`): a game that wants its plays taped hands `drive` a sink, which gets every
+# field simulation's tape as it comes back. Keyed by the game's greenlet when driven, by its asyncio task's context inline.
+_SINKS = weakref.WeakKeyDictionary()
+_SINK_CTX = contextvars.ContextVar('floos_film_sink', default=None)
 
 
 def workerCount() -> int:
@@ -58,6 +63,18 @@ def _run(module, name, seed, args, kw):
     import importlib
     fn = getattr(importlib.import_module(module), name)
     return fn(*args, rng=random.Random(seed), **kw)
+
+
+def _runTaped(module, name, seed, args, kw):
+    """`_run` with the film's tape on (`film_live.tapeRun`): (result, tape). Runs in a worker or inline."""
+    import film_live
+    return film_live.tapeRun(module, name, seed, args, kw)
+
+
+def _sinkHere(here):
+    if here is not None and here in _DRIVEN:
+        return _SINKS.get(here)
+    return _SINK_CTX.get()
 
 
 def _pool():
@@ -89,21 +106,56 @@ def onField(module, name, rng, *args, **kw):
     from concurrent.futures.process import BrokenProcessPool
     seed = rng.getrandbits(62)
     here = _greenlet.getcurrent() if _greenlet is not None else None
+    sink = _sinkHere(here)
+    fn = _runTaped if sink is not None else _run
+
+    def done(val):
+        if sink is None:
+            return val
+        result, tape = val
+        if tape is not None:
+            try:
+                sink(name, args, kw, result, tape)
+            except Exception:           # the film must never cost the play
+                log.exception('film: the tape of %s.%s was dropped', module, name)
+        return result
     if here is not None and here in _DRIVEN:
         pool = _pool()
         if pool is not None:
             try:
-                fut = pool.submit(_run, module, name, seed, args, kw)
+                fut = pool.submit(fn, module, name, seed, args, kw)
             except (BrokenProcessPool, RuntimeError) as e:
                 _broken(e)
             else:
                 ok, val = here.parent.switch(('ask', fut))
                 if ok:
-                    return val
+                    return done(val)
                 if not isinstance(val, BrokenProcessPool):
                     raise val
                 _broken(val)
-    return _run(module, name, seed, copy.deepcopy(args), copy.deepcopy(kw))
+    return done(fn(module, name, seed, copy.deepcopy(args), copy.deepcopy(kw)))
+
+
+def driven() -> bool:
+    """Is this code running inside a game `drive` is stepping (so sync code can wait on the loop, `waitHere`)?"""
+    here = _greenlet.getcurrent() if _greenlet is not None else None
+    return here is not None and here in _DRIVEN
+
+
+def waitHere(coro) -> bool:
+    """Await `coro` on the loop from SYNC code inside a driven game, the way `onField` awaits the worker: the game switches
+    out to its driver, other games and the API run meanwhile, and it switches back when `coro` is done. False (and `coro`
+    closed, not run) outside a driven game, where sync code cannot wait.
+
+    ⚠️ THE GAP BETWEEN PLAYS (owner, 2026-11-28, `Game._filmGap`): the broadcast's gap waits once the clock between plays is
+    decided -- the timeouts and the huddle, which happen in the play call -- and before the snap is played."""
+    if not driven():
+        coro.close()
+        return False
+    ok, val = _greenlet.getcurrent().parent.switch(('ask', asyncio.ensure_future(coro)))
+    if not ok:
+        raise val
+    return True
 
 
 def _steps(coro):
@@ -121,13 +173,20 @@ def _steps(coro):
         how, arg = parent.switch(('yield', out))
 
 
-async def drive(coro):
+async def drive(coro, sink=None):
     """Await `coro` (a game) so the field simulations inside it run in the worker. Plain `await` when there is no
-    greenlet or no pool, which is the same game computed inline."""
+    greenlet or no pool, which is the same game computed inline. `sink(name, args, kw, result, tape)`, when given, gets
+    every field simulation's film (`film_live`)."""
     if _greenlet is None or _pool() is None:
-        return await coro
+        token = _SINK_CTX.set(sink)
+        try:
+            return await coro
+        finally:
+            _SINK_CTX.reset(token)
     child = _greenlet.greenlet(_steps)
     _DRIVEN.add(child)
+    if sink is not None:
+        _SINKS[child] = sink
     msg = child.switch(coro)
     while True:
         kind, val = msg

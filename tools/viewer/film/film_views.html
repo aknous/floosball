@@ -4,7 +4,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Graduate&family=Inconsolata:wght@600;700&family=Press+Start+2P&display=swap">
 <style>
-/* Layout: one 16:9 screen with two cameras (pixel overhead, broadcast) under shared overlays, the controls under it,
+/* Layout: one 16:9 screen, the pixel overhead (and the kick camera behind the kicker) under shared overlays, the controls under it,
    then the drive and the notes. One dark look on purpose: it sits inside the site's slate game page. */
 :root {
   color-scheme: dark;
@@ -39,37 +39,114 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .tag.ball { box-shadow: 0 0 0 1px #fbbf24; }
 .tag.dim { opacity: .85; }
 .tag.pow { box-shadow: 0 0 0 1px #fde047, 0 0 6px #facc15; color: #fef9c3; }
-/* ⚠️ THE PLATE SITS AT HIS FEET (owner, 2026-11-23: *"I don't love the current name plate, it gets in the way of the action. I'd
-   like to have a way to show the nameplate on all named players but in a way that doesnt obscure other players. maybe at the
-   feet of the player with some level of transparency"*). Under the ring, see-through, his surname and rating; a plate over
-   another man's sprite fades further (`.under`), and plates that would sit on each other stack down (`labels`). */
-.tag.foot { transform: translate(-50%, 0); font-size: clamp(8px, .85vw, 11px); line-height: 1.2; padding: 0 4px; color: #f8fafc;
-  background: rgba(15,23,42,.5); border: 0; border-top: 2px solid var(--team, #94a3b8); border-radius: 2px;
-  text-shadow: 0 1px 0 rgba(0,0,0,.9); transition: opacity .12s linear; }
-.tag.foot .ovr { display: none; }                      /* the plate is the name alone (owner, 2026-11-24) */
-.tag.foot.ball { background: rgba(15,23,42,.78); box-shadow: 0 0 0 1px rgba(251,191,36,.9); }
-.tag.foot { opacity: var(--w, 1); }
-.tag.foot.big { font-size: clamp(10px, 1.15vw, 15px); }                 /* before the snap: who is where (\`plateWeights\`) */
-.tag.foot.under { opacity: calc(.3 * var(--w, 1)); }
 .demo { position: absolute; left: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: clamp(7px, .8vw, 10px); color: #c084fc;
   background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; border: 1px solid #7c3aed; }
-.call { position: absolute; transform: translate(-50%, -100%); font-family: var(--pixel); font-size: clamp(9px, 1vw, 13px);
-  color: #fde68a; text-shadow: 0 0 3px #000, 0 2px 0 #000; white-space: nowrap; }
-.call.great { color: #facc15; font-size: clamp(11px, 1.3vw, 17px); animation: greatPop .35s steps(4) both; }
-@keyframes greatPop { from { transform: translate(-50%, -100%) scale(.4); } to { transform: translate(-50%, -100%) scale(1); } }
+/* ⚠️ A CALL-OUT POPS, RISES AND FADES, DRIVEN BY ITS AGE IN THE FILM (`callOut`), NOT BY A CSS ANIMATION: the page rebuilds
+   the call-outs every frame, which would restart one, and a paused or deep-linked frame has to show the same thing. The
+   outline is a hard 2 px one all round, the pixel art's own, so a word reads over turf, crowd or net alike. */
+.call { position: absolute; font-family: var(--pixel); font-size: calc(var(--fz, 1) * clamp(9px, 1vw, 13px)); color: #fde68a; white-space: nowrap;
+  --o: #0b1220; transform-origin: 50% 100%;
+  text-shadow: 2px 0 0 var(--o), -2px 0 0 var(--o), 0 2px 0 var(--o), 0 -2px 0 var(--o), 2px 2px 0 var(--o), -2px 2px 0 var(--o),
+    2px -2px 0 var(--o), -2px -2px 0 var(--o), 0 4px 0 var(--o); }
+.call.great { color: #facc15; font-size: calc(var(--fz, 1) * clamp(11px, 1.3vw, 17px)); }
+/* the field goal's verdict over the posts (owner, 2026-11-24: text, not the check and cross) */
+.call.kick { font-size: calc(var(--fz, 1) * clamp(14px, 2.1vw, 28px)); letter-spacing: .04em; }
+.call.kick.good { color: #f0fdf4; --o: #166534; }
+.call.kick.nogood { color: #fee2e2; --o: #991b1b; }
+/* whose ball after a fumble: the club's chip, the scorebug's look (`labels`) */
+.call.team { font-size: calc(var(--fz, 1) * clamp(11px, 1.3vw, 17px)); color: var(--ink, #0f172a); background: var(--team, #94a3b8); padding: .25em .45em .2em;
+  border-radius: 2px; box-shadow: 0 0 0 2px #0b1220, 0 4px 0 #0b1220; text-shadow: none; }
+.call.own { color: var(--team, #fde68a); }                                 /* the side that had it fell on it: plain, in its colour */
+.call.own.dark { color: #ffffff; --o: var(--team); }
+.call.first { color: #fde047; font-size: calc(var(--fz, 1) * clamp(10px, 1.15vw, 15px)); }
+.call.team.td { font-size: calc(var(--fz, 1) * clamp(20px, 3vw, 38px)); padding: .3em .6em .25em; letter-spacing: .06em;
+  /* ⚠️ A GOLD RING, because a club's chip vanishes on its own end zone (Anaheim's teal TOUCHDOWN on Anaheim's teal paint) */
+  box-shadow: 0 0 0 2px #0b1220, 0 0 0 5px #facc15, 0 0 0 7px #0b1220, 0 9px 0 #0b1220;
+  display: flex; flex-direction: column; align-items: center; gap: .18em; }
+/* ...with the club's crest beside the word and the scorer's name under it (owner, 2026-11-27) */
+.call.td .tdrow { display: flex; align-items: center; gap: .35em; }
+.call.td .tdrow img { width: 1.15em; height: 1.15em; display: block; filter: drop-shadow(0 0 1px #0b1220) drop-shadow(0 0 1px #0b1220); }
+.call.td .tdname { font-size: .48em; letter-spacing: .1em; }
+/* ...and the score under it (`scoreLine`): both clubs, the scorer's number counting up and popping when it lands */
+.call.td .tdscore { display: flex; align-items: center; gap: 1.1em; font-size: .42em; letter-spacing: .08em; margin-top: .1em; }
+.call.td .tdscore > span { display: flex; align-items: center; gap: .4em; opacity: .8; }
+.call.td .tdscore > span.up { opacity: 1; }
+.call.td .tdscore img { width: 1.6em; height: 1.6em; }
+.call.td .tdscore b { display: inline-block; min-width: 1.6ch; padding: .1em .35em; text-align: center; background: #0b1220; color: #f8fafc; }
+.call.td .tdscore .up b { color: #fde047; }
+.call.td .tdscore b.pop { transform: scale(1.45); color: #fff7ae; box-shadow: 0 0 0 2px #facc15; }
+.call.fourth { color: #fb923c; font-size: calc(var(--fz, 1) * clamp(11px, 1.3vw, 17px)); }
+/* the yardage ticker: beside the ball carrier, his yards from the line as he runs (`tickerFor`) */
+.tick { position: absolute; transform: translate(0, -50%); font-family: var(--pixel); color: #ffffff; white-space: nowrap; pointer-events: none;
+  font-size: calc(var(--fz, 1) * clamp(9px, 1.05vw, 14px)); --o: #0b1220; display: flex; align-items: baseline; gap: .3em;
+  text-shadow: 2px 0 0 var(--o), -2px 0 0 var(--o), 0 2px 0 var(--o), 0 -2px 0 var(--o), 2px 2px 0 var(--o), -2px 2px 0 var(--o),
+    2px -2px 0 var(--o), -2px -2px 0 var(--o), 0 4px 0 var(--o); }
+.tick { z-index: 0; }
+.tick small { font-size: .5em; color: #e2e8f0; text-shadow: 1px 0 0 var(--o), -1px 0 0 var(--o), 0 1px 0 var(--o), 0 -1px 0 var(--o), 0 2px 0 var(--o); }
+.tick.yellow { color: #fde047; }
+.tick.amber { color: #f59e0b; }
+.tick.loss { color: #fca5a5; }
+/* the ticker's stages grow and warm (owner, 2026-11-26: *"just have it get red and larger. so yellow smallest, orange/amber
+   larger, red largest. it just needs to be visually distinct from the negative yards"*): the red stage wears a cream
+   outline, where a loss is pale pink in the usual dark one */
+.tick.red { color: #dc2626; --o: #fff7ed; }
+.tick.red small { color: #fff7ed; --o: #7f1d1d; }/* a banner under the scorebug: a growing streak between plays (`overlays`) */
+.banner { position: absolute; left: 0; top: 3%; pointer-events: none;
+  font-family: var(--pixel); font-size: calc(var(--fz, 1) * clamp(7px, .95vw, 12px)); white-space: nowrap; color: var(--ink, #f8fafc);
+  /* ⚠️ A DARK BORDER ROUND IT (owner, 2026-11-28: *"when the banner appears in the home team colors when close to the endzone,
+     it blends in with the endzone"*): drawn round the cut shape (`.bi`, which carries the colour and the slant) as hard
+     shadows, since a clipped box cannot have a border of its own */
+  filter: drop-shadow(3px 0 0 #0b1220) drop-shadow(-3px 0 0 #0b1220) drop-shadow(0 3px 0 #0b1220) drop-shadow(0 -3px 0 #0b1220) drop-shadow(0 4px 0 #0b1220);
+  transform: translateX(-105%); transition: transform .24s steps(6); }
+.banner .bi { display: flex; align-items: center; gap: .7em; padding: .6em 1.9em .6em .8em; background: var(--team, #334155);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 1em) 100%, 0 100%); }
+.banner.on { transform: none; }
+.banner .x { background: #0b1220; color: #fde047; padding: .35em .5em; }
+.banner.t1 .x { color: #f8fafc; }
+.banner.t3 .x { background: #7f1d1d; color: #fde047; animation: flick .3s steps(2) infinite; }
+.banner .sub { opacity: .8; font-size: .75em; }
+@keyframes flick { 50% { color: #fb923c; } }
+/* +FP toasts in the top right at the whistle (`overlays`) */
+.toasts { position: absolute; right: 1.2%; top: 11%; display: flex; flex-direction: column; align-items: flex-end; gap: .45em; pointer-events: none; }
+.toast { display: flex; align-items: center; gap: .7em; padding: .45em .9em .45em .5em; background: rgba(11,18,32,.92);
+  border-left: 4px solid var(--team, #94a3b8); box-shadow: 0 4px 0 #0b1220; font-family: var(--pixel); animation: toastIn .3s steps(6) both; }
+.toast img { width: clamp(16px, 2.2vw, 28px); height: clamp(16px, 2.2vw, 28px); display: block; }
+.toast .who { display: flex; flex-direction: column; gap: .4em; }
+.toast .nm { font-size: calc(var(--fz, 1) * clamp(6px, .8vw, 10px)); color: #f8fafc; }
+.toast .ps { font-size: calc(var(--fz, 1) * clamp(5px, .55vw, 7px)); color: #94a3b8; }
+.toast .fp { font-size: calc(var(--fz, 1) * clamp(8px, 1.1vw, 14px)); margin-left: .5em; --o: #0b1220;
+  text-shadow: 2px 0 0 var(--o), -2px 0 0 var(--o), 0 2px 0 var(--o), 0 -2px 0 var(--o), 0 3px 0 var(--o); }
+.toast .fp small { font-size: .55em; }
+.toast .fp.pos { color: #86efac; } .toast .fp.gold { color: #facc15; } .toast .fp.neg { color: #fca5a5; }
+.toasts.out .toast { animation: toastOut .25s steps(5) both; }
+@keyframes toastIn { from { transform: translateX(130%); } to { transform: none; } }
+@keyframes toastOut { to { transform: translateX(130%); opacity: 0; } }  /* a dark club: white letters, its colour as the outline */
 /* ⚠️ THE SCOREBUG IS A STRIP ON TOP OF THE VIEWER, NOT ON IT (owner, 2026-10-23: *"move the scorebug to the top of the screen
    where it doesnt block the field"*, then a closer camera that follows the ball down the field, where the top of the
    view is field too). Its width is the viewer's (`fitPix`). */
 .stage { display: block; }
-.bug { position: relative; display: flex; align-items: stretch; height: 34px; margin: 0 auto; box-sizing: border-box;
+/* ⚠️ THE FIELD'S LETTERING CAN BE THE SITE'S (owner, 2026-11-26: *"I'd like to try a different font besides this 8-bit font.
+   the rest of the site is in a consolas font"*, then *"I like the inconsolata font better"*). Font: Inconsolata swaps every
+   on-field call, the ticker, the banners, the toasts and the scorebug from the 8-bit face to Inconsolata, bold and 1.4x the size
+   (`--fz`), since its letters are far smaller than the pixel face's at the same size. 8-bit restores it. */
+.stage.mono { --pixel: 'Inconsolata', Consolas, ui-monospace, Menlo, monospace; }
+.stage.mono { --fz: 1.4; }
+.stage.mono :is(.call, .tick, .banner, .toast, .bug, .next) { font-weight: 700; }
+.stage.mono .bug { --fz: 1.25; }
+.stage.mono .toasts { top: 13.5%; }
+/* ⚠️ CRESTS AND BIGGER WORDS (owner, 2026-11-27: *"I'd like to see team crests used along with city abbreviation. time,
+   quarter, and down text could be larger as well"*) */
+.bug { position: relative; display: flex; align-items: stretch; height: 44px; margin: 0 auto; box-sizing: border-box;
   background: #0b1220; border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; overflow: hidden;
-  font-family: var(--pixel); font-size: clamp(9px, 1.1vw, 14px); }
+  font-family: var(--pixel); font-size: calc(var(--fz, 1) * clamp(9px, 1.1vw, 14px)); }
 .stage .screen { border-top-left-radius: 0; border-top-right-radius: 0; }
 .bug .side { display: flex; align-items: center; gap: .6em; padding: 0 .8em; }
 .bug .abbr { padding: .2em .45em; border-radius: 2px; color: #0f172a; }
 .bug .pts { min-width: 2ch; text-align: right; font-variant-numeric: tabular-nums; }
 .bug .gap { width: 1px; background: rgba(148,163,184,.35); }
-.bug .info { display: flex; align-items: center; gap: .9em; padding: 0 .9em; color: var(--muted); font-size: .8em; }
+.bug .crest { width: 32px; height: 32px; display: block; flex: none; filter: drop-shadow(0 1px 0 #0b1220); }
+.bug .info { display: flex; align-items: center; gap: 1em; padding: 0 1em; color: #f8fafc; font-size: 1em; margin-left: auto; }
+.bug .info .q { color: var(--muted); }
 .bug .dd { color: var(--gold); }
 .bug .poss { color: var(--gold); font-size: .7em; }
 /* the play's text sits UNDER the screen, never over the field (owner: it blocked the action). Its height is held whether
@@ -79,7 +156,7 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .third > span { display: block; opacity: 0; transform: translateY(4px); transition: opacity .35s ease, transform .35s ease; }
 .third.on > span { opacity: 1; transform: none; }
 .third b { color: #fff; }
-.next { position: absolute; right: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: clamp(8px, .9vw, 12px); color: var(--muted);
+.next { position: absolute; right: 2.2%; top: 3.5%; font-family: var(--pixel); font-size: calc(var(--fz, 1) * clamp(8px, .9vw, 12px)); color: var(--muted);
   background: rgba(15,23,42,.85); padding: .5em .7em; border-radius: 3px; }
 .mini { position: absolute; right: 2.2%; bottom: 11%; width: 22%; aspect-ratio: 120 / 53.3; border: 1px solid rgba(148,163,184,.45);
   border-radius: 3px; background: #1e4620; }
@@ -87,9 +164,6 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-family: var(--pixel); font-size: 11px; }
 
 .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-.seg button { background: var(--panel); color: var(--muted); border: 0; padding: 7px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--gold); color: #111827; font-weight: 700; }
 .btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 7px 11px; font: inherit; font-size: 13px; cursor: pointer; }
 .btn:hover { border-color: var(--muted); }
 .btn.primary { background: var(--amber); color: #111827; border-color: var(--amber); font-weight: 700; min-width: 92px; }
@@ -158,6 +232,126 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 .boxteam td.l { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .boxteam td.chg { color: var(--gold); font-weight: 700; }
 .boxteam .none { color: var(--muted); font-size: 11px; padding: 2px 0; }
+/* ── the broadcast (`BROADCAST`): the screen alone, as large as the window takes ── */
+body.broadcast { overflow: hidden; }
+body.broadcast .wrap { max-width: none; padding: 8px 16px 10px; gap: 0; }
+body.broadcast :is(header, .controls, .lower, #playersPanel, .third, #next) { display: none !important; }
+body.broadcast .bug { height: 52px; --fz: 1.4; }
+body.broadcast .bug .crest { width: 38px; height: 38px; }
+/* the players' stats, opened and closed on the screen itself (owner, 2026-11-27: *"it would be cool if the player stats
+   could be a toggleable panel on the actual broadcast viewer that the user could show and hide on their own (and make sure
+   to use inconsolata font)"*) */
+body.broadcast .screen:not(.stats-on) #boxPanel { display: none !important; }
+body.broadcast #boxPanel { position: absolute; top: 0; right: 0; bottom: 0; width: min(470px, 48%); overflow: auto; z-index: 5; margin: 0;
+  border: 0; border-left: 1px solid var(--line); border-radius: 0; background: rgba(11,18,32,.95); padding: 12px 14px 56px;
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 600; pointer-events: auto; }
+body.broadcast #boxPanel h2 { font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: .08em; color: #f8fafc; }
+body.broadcast #boxPanel .boxwhen { font-size: 12px; }
+body.broadcast #boxPanel .boxes { grid-template-columns: minmax(0, 1fr); }
+body.broadcast #boxPanel :is(table, h3) { font-size: 14px; }
+body.broadcast #boxPanel :is(th, h4) { font-size: 12px; }
+.statsBtn { position: absolute; right: 1.2%; bottom: 2.5%; z-index: 6; pointer-events: auto; cursor: pointer;
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 700; font-size: 14px; letter-spacing: .1em; color: #f8fafc;
+  background: rgba(11,18,32,.85); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; }
+.statsBtn:hover { border-color: var(--muted); }
+/* the slow-motion replay of a big play's moment (owner, 2026-11-28: *"a slo mo replay of big plays. Ideally just partial
+   replays of the most important moments"*), `film_live.replayFor`: a wipe in the key team's colours, a REPLAY tag */
+.wipe { position: absolute; inset: 0 -20%; z-index: 7; display: flex; align-items: center; justify-content: center; gap: .5em;
+  transform: translateX(-130%) skewX(-12deg); pointer-events: none; visibility: hidden;
+  border-left: .5em solid var(--wd, #0b1220); border-right: .5em solid var(--wd, #0b1220);
+  font-family: var(--pixel); font-size: clamp(22px, 4.2vw, 56px); letter-spacing: .1em; }
+.wipe > * { transform: skewX(12deg); }
+.wipe img { height: 1.9em; width: auto; filter: drop-shadow(0 3px 0 rgba(0,0,0,.45)); }
+.wipe span { text-shadow: 0 3px 0 rgba(0,0,0,.35); }
+.rptag { position: absolute; top: 3%; left: 1.4%; z-index: 6; pointer-events: none; display: none; align-items: center; gap: .45em;
+  font-family: var(--pixel); font-size: clamp(13px, 1.6vw, 20px); letter-spacing: .12em; color: #f8fafc;
+  background: rgba(11,18,32,.82); border-left: .35em solid var(--rt, #f59e0b); padding: .3em .7em .25em .5em; }
+.rptag img { height: 1.3em; width: auto; }
+.rptag i { font-style: normal; opacity: .75; font-size: .75em; }
+body.replaying .rptag { display: flex; }
+body.replaying :is(#labels, #banner, #toasts, #brk, #next) { visibility: hidden; }
+body.replaying #pix { filter: saturate(.72) contrast(1.06) brightness(.96); }
+.statsBtn[aria-pressed="true"] { background: var(--amber); color: #111827; border-color: var(--amber); }
+/* a break in play, called out over the field (owner, 2026-11-27: *"there needs to be callouts when teams call a timeout,
+   quarters end, and halftime. right now the teams just stand still on the field for a longer time than normal and its
+   hard to know whats happening"*), `breakCall` */
+.brk { position: absolute; left: 50%; top: 32%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: .3em;
+  padding: .5em 1.1em .45em; pointer-events: none; white-space: nowrap; font-family: var(--pixel); letter-spacing: .06em;
+  font-size: calc(var(--fz, 1) * clamp(14px, 1.9vw, 26px)); color: var(--ink, #fde68a); background: var(--team, #0b1220);
+  box-shadow: 0 0 0 2px #0b1220, 0 0 0 5px var(--rim, #facc15), 0 0 0 7px #0b1220, 0 9px 0 #0b1220; animation: brkIn .3s steps(6) both; }
+.brk .row1 { display: flex; align-items: center; gap: .4em; }
+.brk img { width: 1.2em; height: 1.2em; display: block; filter: drop-shadow(0 0 1px #0b1220) drop-shadow(0 0 1px #0b1220); }
+.brk small { font-size: .5em; letter-spacing: .12em; opacity: .9; }
+.brk .sc { display: flex; align-items: center; gap: 1.4em; font-size: .62em; letter-spacing: .08em; color: #f8fafc; }
+.brk .sc span { display: flex; align-items: center; gap: .45em; }
+.brk .sc img { width: 1.7em; height: 1.7em; }
+.brk .sc b { color: #fde68a; }
+@keyframes brkIn { from { transform: translate(-50%, -50%) scale(.6); opacity: 0; } to { transform: translate(-50%, -50%); opacity: 1; } }
+/* ── the kit room (`kitRoom`): a club's home and away kits, part by part ── */
+body.kitroom .wrap > :not(#kitroom) { display: none !important; }
+body.kitroom .wrap { max-width: 1320px; }
+#kitroom { --ui: Inconsolata, Consolas, ui-monospace, Menlo, monospace; --grass: #2f7a33; --sel: #fbbf24;
+  display: grid; gap: 16px; font-family: var(--ui); font-weight: 600; color: var(--text); }
+#kitroom h1 { margin: 0; font-size: 26px; letter-spacing: .04em; }
+#kitroom .lede { margin: 4px 0 0; color: var(--muted); max-width: 70ch; font-size: 14px; }
+#kitroom .top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; }
+#kitroom .status { font-size: 13px; color: var(--muted); }
+#kitroom .status.ok { color: #86efac; }
+#kitroom .room { display: grid; grid-template-columns: 230px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 860px) { #kitroom .room { grid-template-columns: minmax(0, 1fr); } #kitroom .clubs { max-height: 220px; } }
+#kitroom .clubs { display: grid; gap: 2px; max-height: calc(100vh - 140px); overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px; }
+#kitroom .club { display: grid; grid-template-columns: 24px 1fr auto; align-items: center; gap: 8px; padding: 5px 7px; border: 1px solid transparent; border-radius: 5px;
+  background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+#kitroom .club:hover { background: #0f172a; }
+#kitroom .club[aria-current="true"] { background: #0f172a; border-color: var(--line); }
+#kitroom .club img { width: 24px; height: 24px; display: block; }
+#kitroom .club .mark { font-size: 11px; color: var(--muted); }
+#kitroom .club .mark.set { color: var(--sel); } #kitroom .club .mark.done { color: #86efac; }
+#kitroom .head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+#kitroom .head img { width: 48px; height: 48px; }
+#kitroom .head h2 { margin: 0; font-family: var(--ui); font-size: 22px; letter-spacing: .02em; color: var(--text); text-transform: none; }
+#kitroom .pal { display: flex; flex-wrap: wrap; gap: 8px; font-size: 12px; color: var(--muted); }
+#kitroom .pal span { display: inline-flex; align-items: center; gap: 5px; }
+#kitroom .pal i { width: 14px; height: 14px; border-radius: 3px; border: 1px solid #0b1220; display: inline-block; }
+#kitroom .kits { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 16px; }
+#kitroom .kit { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; display: grid; gap: 10px; min-width: 0; }
+#kitroom .kit h3 { margin: 0; font-size: 14px; letter-spacing: .12em; color: var(--muted); }
+#kitroom .tabs { display: flex; flex-wrap: wrap; gap: 6px; }
+#kitroom .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+#kitroom .gsize { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+#kitroom .gsize input { accent-color: var(--amber); width: 160px; }
+#kitroom .gsize span { color: var(--text); font-variant-numeric: tabular-nums; min-width: 4ch; }
+#kitroom .tabs button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--muted); }
+#kitroom .tabs button[aria-selected="true"] { background: var(--text); color: var(--page); border-color: var(--text); }
+#kitroom canvas.kitstrip { image-rendering: pixelated; background: var(--grass); border-radius: 4px; display: block; flex: none; }
+#kitroom .bigwrap { overflow-x: auto; }
+#kitroom .bigwrap canvas.kitstrip { padding: 6px 0; }
+#kitroom .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--gcol, 250px)), 1fr)); gap: 10px; }
+#kitroom .gcard { display: grid; gap: 6px; padding: 10px; text-align: left; font: inherit; color: var(--text); cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
+#kitroom .gcard:hover { border-color: var(--muted); }
+#kitroom .ghead { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 8px; font-size: 13px; }
+#kitroom .ghead img { width: 22px; height: 22px; }
+#kitroom .grow { display: flex; align-items: center; gap: 8px; }
+#kitroom .glab { width: 38px; font-size: 10px; letter-spacing: .12em; color: var(--muted); }
+#kitroom .cmp { display: grid; gap: 16px; }
+#kitroom .cmppick { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 14px; }
+#kitroom .cmppick select { font: inherit; font-size: 14px; padding: 6px 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; }
+#kitroom canvas.small { image-rendering: pixelated; background: var(--grass); border-radius: 4px; display: block; }
+#kitroom .gs { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--muted); }
+#kitroom .parts { display: grid; gap: 6px; }
+#kitroom .part { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 8px; }
+#kitroom .part .nm { font-size: 13px; }
+#kitroom .part .nm small { display: block; font-size: 10px; letter-spacing: .1em; color: var(--sel); }
+#kitroom .sw { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+#kitroom .sw button { width: 24px; height: 24px; border-radius: 4px; border: 1px solid #0b1220; cursor: pointer; padding: 0; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+#kitroom .sw button[aria-pressed="true"] { outline: 2px solid var(--sel); outline-offset: 1px; }
+#kitroom .sw input[type=color] { width: 30px; height: 26px; padding: 0 2px; border: 1px solid var(--line); border-radius: 4px; background: var(--page); cursor: pointer; }
+#kitroom .sw .auto { width: auto; padding: 0 7px; font: inherit; font-size: 11px; color: var(--muted); background: var(--page); border-color: var(--line); box-shadow: none; }
+#kitroom .acts { display: flex; flex-wrap: wrap; gap: 8px; }
+#kitroom .acts button { font: inherit; font-size: 13px; padding: 7px 12px; border-radius: 6px; cursor: pointer; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+#kitroom .acts button.primary { background: var(--amber); border-color: var(--amber); color: #111827; }
+#kitroom :is(button, input):focus-visible { outline: 2px solid var(--los); outline-offset: 2px; }
 </style>
 
 <div class="wrap">
@@ -168,30 +362,30 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 
   <div class="stage">
   <div class="bug">
-    <div class="side"><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
+    <div class="side"><img class="crest" id="hCrest" alt="" hidden><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
     <div class="gap"></div>
-    <div class="side"><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
+    <div class="side"><img class="crest" id="aCrest" alt="" hidden><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
     <div class="gap"></div>
     <div class="info"><span id="clock"></span><span class="dd" id="dd"></span></div>
   </div>
   <div class="screen" id="screen">
     <canvas class="view" id="pix" width="960" height="540" aria-label="Overhead view of the play"></canvas>
-    <canvas class="view" id="view" aria-label="Broadcast view of the play" hidden></canvas>
     <div class="labels" id="labels"></div>
+    <div class="banner" id="banner" aria-live="polite"></div>
+    <div class="toasts" id="toasts" aria-live="polite"></div>
     <div class="next" id="next" hidden></div>
     <div class="demo" id="demoTag" hidden></div>
     <canvas class="mini" id="mini" width="480" height="213" aria-label="All-22 map" hidden></canvas>
     <div class="fade" id="fade"></div>
+    <div class="wipe" id="wipe" aria-hidden="true"></div>
+    <div class="rptag" id="rptag" aria-live="polite"></div>
+    <div class="brk" id="brk" hidden aria-live="polite"></div>
     <div class="loading" id="loading">Loading the field…</div>
   </div>
   </div>
   <div class="third" id="third" aria-live="polite"></div>
 
   <div class="controls">
-    <div class="seg" role="group" aria-label="Camera">
-      <button type="button" id="vOver" aria-pressed="true">Overhead</button>
-      <button type="button" id="vBroad" aria-pressed="false">Broadcast</button>
-    </div>
     <button type="button" class="btn" id="prev" aria-label="Previous play">&#9664;&#9664;</button>
     <button type="button" class="btn primary" id="play">&#9654; Play</button>
     <button type="button" class="btn" id="next2" aria-label="Next play">&#9654;&#9654;</button>
@@ -203,6 +397,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     <label class="small" for="zoom">Zoom <select id="zoom"><option value="wide">Wide</option><option value="z12" selected>1.2×</option><option value="fit">Players</option><option value="close">Close</option><option value="closer">Closer</option></select></label>
     <label class="small" for="trail">Ball trail <select id="trail"><option value="dots">Dots (current)</option><option value="line">Arc line</option><option value="comet">Comet</option><option value="dashes">Dashes</option><option value="ghosts">Afterimages</option><option value="spiral">Spiral</option><option value="sparkle">Sparkles</option><option value="shadow" selected>Shadow arc (your pick)</option><option value="none">None</option></select></label>
     <label class="small" for="tier">Stadium <select id="tier"><option value="0">Level 0</option><option value="1">Level 1</option><option value="2">Level 2</option><option value="3" selected>Level 3</option><option value="4">Level 4</option><option value="5">Level 5</option></select></label>
+    <label class="small" for="font">Font <select id="font"><option value="mono" selected>Inconsolata</option><option value="pixel">8-bit</option></select></label>
     <label class="small" for="map"><input type="checkbox" id="map"> All-22 map</label>
   </div>
 
@@ -228,7 +423,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   </div>
 </div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <script type="application/json" id="reel">__REEL__</script>
 <script type="application/json" id="sprites">__SPRITES__</script>
 <script type="application/json" id="ballsheet">__BALL__</script>
@@ -236,13 +430,40 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 <script type="application/json" id="stadium">__BG__</script>
 <script type="application/json" id="kickstrips">__KICK__</script>
 <script type="application/json" id="demo">__DEMO__</script>
+<script type="application/json" id="crests">__CRESTS__</script>
+<script type="application/json" id="live">__LIVE__</script>
+<script type="application/json" id="kits">__KITS__</script>
+<script type="application/json" id="clubs">__CLUBS__</script>
 <script>
 (function () {
   const R = JSON.parse(document.getElementById('reel').textContent);
   const $ = id => document.getElementById(id);
+  // ⚠️ THE BROADCAST (owner, 2026-11-27: the site's Watch view is *"supposed to be a live broadcast"*). The page the API
+  // serves for a game (`LIVE`), or any reel with `#broadcast` in its link: the screen alone, as large as the window takes,
+  // no controls, no play list, no notes; the players' stats a panel on the screen the viewer opens and closes.
+  const BROADCAST = (() => { try { return !!JSON.parse(document.getElementById('live').textContent); } catch (e) { return false; } })()
+    || new URLSearchParams(location.hash.slice(1)).has('broadcast');
+  if (BROADCAST) document.body.classList.add('broadcast');
+  // the kit room (`build.py --kitroom`): every club's colours, and the page shows the kits to set by hand (`kitRoom`)
+  const CLUBS = (() => { try { return JSON.parse(document.getElementById('clubs').textContent); } catch (e) { return null; } })();
+  const KITROOM = Array.isArray(CLUBS) && CLUBS.length > 0;
+  if (KITROOM) document.body.classList.add('kitroom');
+  // ⚠️ SIDELINE TO SIDELINE, NO TILT (owner, 2026-11-27: at 1.3x *"its too zoomed into the field now. can we zoom out a bit
+  // so the camera doesnt have to move vertically to the sidelines?"*). 480 of the 540 rows: the far sideline's men (the
+  // field starts at row `TOP`, a man stands 27 rows tall) to the near sideline, and the camera only moves along the field.
+  const B_ZOOM = 540 / 480, B_MAX_W = 1800, B_WIDEST = 2.2;   // the screen 16:9 down to 2.2:1
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const HALF = 53.333 / 2;
   const teams = [R.home, R.away];
+  // ⚠️ TEXT ON A CLUB'S COLOUR IS WHITE OR INK, WHICHEVER READS (owner, 2026-11-25: *"will the text change to white so there's
+  // enough contrast?"*). It was always ink (#0f172a), unreadable on the dark clubs (Strangers, Pops, Tuesdays, Classics,
+  // Raccoons). WCAG contrast against each, the higher wins: the scorebug's abbreviations and the recovery calls use it.
+  function inkOn(hex) {
+    const n = parseInt(String(hex || '#94a3b8').slice(1), 16);
+    const L = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(v => (v /= 255) <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4))
+      .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+    return (1.05) / (L + 0.05) > (L + 0.05) / (0.0137 + 0.05) ? '#ffffff' : '#0f172a';   // 0.0137: #0f172a's own luminance
+  }
   // ⚠️ THE PLAYERS AND HOW GOOD THEY ARE (owner, 2026-10-24: *"on these preview film pages, can you also show me the skill
   // levels for each player"*): each club's six from the reel (`roster.py`), a table per club, the rating for the job he is
   // doing on a play on his name tag (offence or defence), and the row of the man with the ball lit as the play runs
@@ -357,7 +578,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const SKILL = new Set(['QB', 'RB', 'FB', 'WR', 'TE', 'LB', 'CB', 'S', 'DE', 'K', 'P', 'H', 'R']);
 
   // ── shared: the play, the film, the clock ───────────────────────────────────
-  const state = { idx: 0, t: 0, phase: 'pre', wait: 0, playing: false, speed: 1, pace: 8, view: 'over' };
+  // ⚠️ THE BROADCAST'S GAP IS SEVEN SECONDS FROM THE WHISTLE TO THE SNAP (owner, 2026-11-28), the game's own
+  // (`film_live.POST_SECONDS`), so the two run in step; a page that has fallen two plays behind closes it up (`B_CATCHUP`)
+  const B_PACE = 7, B_CATCHUP = 5;
+  // ⚠️ THE REPLAY (`film_live.replayFor`, which picks the moment and makes the game wait for it): after the whistle's
+  // call-outs (`RP_AT`; a score's card first) the post-play clock stops, a wipe in the key team's colours covers the cut, the
+  // moment plays at its rate, a wipe back, and the walk back to the line picks up where it stopped. Skipped when the page is
+  // catching up on a live game.
+  const RP_HALF = 0.5, RP_COVER = 0.2, RP_HOLD = 0.1;                 // each wipe: sweep on, hold (the cut), sweep off
+  const rpLen = r => (r.t1 - r.t0) / r.rate + 2 * RP_HALF;
+  const state = { idx: 0, t: 0, phase: 'pre', wait: 0, playing: false, speed: 1, pace: BROADCAST ? B_PACE : 8, rp: null, rpDone: false, gapT: 0 };
   const PRE = 1.6;
   // ⚠️ THE SNAP IS THE PAGE'S, NOT THE TAPE'S (owner, 2026-10-23: *"we need to have snap animations, both when the QB is under
   // center and in shotgun. right now the QB just starts the play with the ball"*). The engine hands the quarterback the
@@ -622,7 +852,27 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const MAX_PW = 1296;
   let DS = 1, DPR = 1, still = null;                                    // still: the frame to repaint when nothing is playing (the preview hook)
   const sn = v => Math.round(v * DS) / DS;                              // to the nearest screen pixel
+  // the broadcast's screen: the window's width, held between 16:9 and B_WIDEST:1 by its height. Any size at all, so
+  // every view is drawn the smooth way (`beginFit`): crisp at the next whole scale, shrunk to the box
+  function fitBroadcast() {
+    DPR = window.devicePixelRatio || 1;
+    const stage = screen.parentElement, bugEl = stage.querySelector('.bug'), wrap = stage.parentElement, ws = getComputedStyle(wrap);
+    const cs = getComputedStyle(screen), border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
+    const availW = stage.clientWidth - border;
+    const availH = window.innerHeight - parseFloat(ws.paddingTop) - parseFloat(ws.paddingBottom) - (bugEl ? bugEl.offsetHeight : 0) - border;
+    let w = Math.min(availW, B_MAX_W), h = Math.min(availH, w * 9 / 16);
+    if (h < w / B_WIDEST) w = h * B_WIDEST;
+    w = Math.max(320, Math.floor(w)); h = Math.max(140, Math.floor(h));
+    const cw = Math.round(w * DPR), ch = Math.round(h * DPR);
+    if (pix.width === cw && pix.height === ch && screen.style.width === w + 'px') return false;
+    screen.style.aspectRatio = 'auto'; screen.style.width = w + 'px'; screen.style.height = h + 'px';
+    if (bugEl) bugEl.style.width = (w + border) + 'px';
+    pix.width = cw; pix.height = ch; pix.style.width = w + 'px'; pix.style.height = h + 'px';
+    DS0 = ch / PH; fitS = DS0; DS = Math.ceil(DS0 - 1e-6); PW = cw / DS0; VH = PH;
+    return true;
+  }
   function fitPix() {
+    if (BROADCAST) return fitBroadcast();
     DPR = window.devicePixelRatio || 1;
     const cs = getComputedStyle(screen), border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     const avail = screen.parentElement.clientWidth - parseFloat(getComputedStyle(screen.parentElement).paddingLeft)
@@ -673,8 +923,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (VH >= PH) { camY = 0; camYv = 0; }
     else {
       const zt = tz != null ? tz : state.phase === 'post' && END ? END.gather.Z : aimZ(m);
-      const want = Math.max(0, Math.min(PH - VH, oy(zt) - 13 - VH / 2));   // his middle, not his feet, in the middle
-      camYv = dt == null ? want : camYv + (want - camYv) * Math.min(1, dt * 2.4);
+      const aim = oy(zt) - 13;                                            // his middle, not his feet
+      const mid = dt == null ? aim : holdAim(camYv + VH / 2, aim, VH * DZ_Y);
+      const want = Math.max(0, Math.min(PH - VH, mid - VH / 2));
+      camYv = dt == null ? want : camYv + (want - camYv) * Math.min(1, dt * 3);
       camY = sn(camYv);
     }
     pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
@@ -705,18 +957,36 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     FITC = { X: (x0 + x1) / 2, Z: (z0 + z1) / 2 };
   }
   // one camera step for a frame or a still: the scale, then along the field, then across it
+  // ⚠️ THE CAMERA HOLDS UNTIL HE NEARS THE EDGE (owner, 2026-11-27: *"the camera can be a bit distracting with how much
+  // it moves. it should only move to make sure the ball carrier is within an area around the middle of the screen"*).
+  // It followed the ball everywhere, so every jink and every pass swung the field. Now there is a box round the middle
+  // (`DZ_X`, `DZ_Y`: that share of the view either side), and the camera moves only to keep what it follows inside it.
+  // A still frame (`dt` null) still goes straight to its aim.
+  const DZ_X = 0.2, DZ_Y = 0.18;
+  const holdAim = (cur, aim, box) => aim > cur + box ? aim - box : aim < cur - box ? aim + box : cur;
   function prepareView(m, dt, targetX) {
-    const kc = state.view === 'over' && kickCamOn();
+    const kc = kickCamOn();
+    if (BROADCAST) {
+      fitS = kc ? pix.height / PH : pix.height / PH * B_ZOOM;
+      DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
+      const halfB = PW / 2 / S;
+      const wantB = dt == null ? targetX : holdAim(camX.v, targetX, PW / S * DZ_X);
+      camX.v = dt == null ? wantB : camX.v + (wantB - camX.v) * Math.min(1, dt * 3);
+      camX.v = Math.max(halfB - 6, Math.min(120 - halfB + 6, camX.v));
+      camY = camYv = kc ? 0 : Math.max(0, PH - VH);                     // the whole field's height, held (`B_ZOOM`)
+      return true;
+    }
     // ⚠️ A FIXED 1.2x (owner, 2026-10-23: *"can we try just a static 1.2 zoom?"*): drawn the Players way (off the screen at the
     // next whole scale, shrunk smoothly), centred on the ball like Close
     const zv = ($('zoom') || {}).value, fixed = zv === 'z12' ? 1.2 : 0;
-    const fitOn = state.view === 'over' && !kc && (zv === 'fit' || fixed > 0) && !(DS0 % 1);
+    const fitOn = !kc && (zv === 'fit' || fixed > 0) && !(DS0 % 1);
     let tz = null;
     if (fitOn && fixed) { fitS = DS0 * fixed; DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS); }
     else if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; }
-    else { fitS = 0; setScale(state.view !== 'over' || kc); }
+    else { fitS = 0; setScale(kc); }
     const half = PW / 2 / S;
-    camX.v = dt == null ? targetX : camX.v + (targetX - camX.v) * Math.min(1, dt * 2.4);
+    const want = dt == null ? targetX : holdAim(camX.v, targetX, PW / S * DZ_X);
+    camX.v = dt == null ? want : camX.v + (want - camX.v) * Math.min(1, dt * 3);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
     cameraY(m, dt, tz);
     return fitOn;
@@ -735,6 +1005,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function drawOver(m, fitOn) {
     if (fitOn) { beginFit(); drawOverhead(m); endFit(); } else drawOverhead(m);
   }
+  function drawKickView(m, fitOn) {                                     // the broadcast draws it the smooth way too
+    if (fitOn && BROADCAST) { beginFit(); drawKick(m); endFit(); } else drawKick(m);
+  }
   (() => {                                                              // the viewer's own choice, kept on this device
     const z = $('zoom');
     if (!z) return;
@@ -751,6 +1024,27 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   const bgImgs = [];
   // the same stadium from behind the kicker, the whole field as one strip for the kick camera (`art/gen2.kick_view`)
   const KICKS = (() => { try { return JSON.parse(document.getElementById('kickstrips').textContent); } catch (e) { return null; } })();
+  // ⚠️ LIVE (owner, 2026-11-27: the site's Watch view). Served by the API for a game in progress (`/api/games/{id}/watch`),
+  // the reel is the game so far and new plays are asked for as they happen (`/api/games/{id}/film?since=`): they go on
+  // the end of the reel, and the page, holding at the end, plays on into them. `{gameId, base, poll}`; null on a file.
+  const LIVE = (() => { try { return JSON.parse(document.getElementById('live').textContent); } catch (e) { return null; } })();
+  function livePoll() {
+    if (!LIVE || LIVE.over) return;
+    fetch(`${LIVE.base}/games/${LIVE.gameId}/film?since=${R.plays.length}`).then(r => r.ok ? r.json() : null).then(d => {
+      if (!d) return;
+      if (d.items && d.items.length && d.since === R.plays.length) {
+        const first = !R.plays.length, at = R.plays.length;
+        R.plays.push(...d.items);
+        d.items.forEach((p, j) => addPlayRow(p, at + j));
+        STREAKS = null;                                                   // counted again with the new plays (`findStreaks`)
+        if (first && liveStart) { const go = liveStart; liveStart = null; go(); }
+      }
+      LIVE.brk = d.break || null;                                          // a break the game is in right now (`drawBreak`)
+      if (d.gap && d.gap.idx != null && R.plays[d.gap.idx] && !R.plays[d.gap.idx].gap) R.plays[d.gap.idx].gap = d.gap;   // (`gapOf`)
+      if (d.status === 'Final' && (d.total || 0) <= R.plays.length) LIVE.over = true;
+    }).catch(() => {}).finally(() => { if (!LIVE.over) setTimeout(livePoll, (LIVE.poll || 2) * 1000); });
+  }
+  let liveStart = null;
   const kickImgs = [];
   let tier = 3;
   // the effects sheet: one row an effect, `anchor` the point that goes on the spot
@@ -872,7 +1166,24 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // primary in its place -- so it keeps its hue and drops to a lightness that shows: gold becomes an old gold.
   const KIT_INK_L = 0.70;
   const kitInk = c => { const [L, C, H] = kitLch(c); return L > KIT_INK_L ? kitFromLch(KIT_INK_L, Math.max(C, 0.12), H) : c; };
+  // ⚠️ A CLUB'S KIT CAN BE SET BY HAND (owner, 2026-11-27: *"some look pretty good, but others I dont like how the helmet
+  // color is the same as the jersey, it can be too much of one colour, especially if its a bright color. we should go team
+  // by team and manually set the color combinations"*). `kits.json` beside this page: {ABBR: {home: {part: colour},
+  // away: {...}}}, the parts `KIT_PARTS`. A part set there wins; the rest is worked out as below, and every shade and
+  // highlight is made from the colour that is worn.
+  const KITS = (() => { try { return JSON.parse(document.getElementById('kits').textContent) || {}; } catch (e) { return {}; } })();
+  const KIT_PARTS = ['helmet', 'stripe', 'mask', 'jersey', 'trim', 'pants', 'piping', 'socks'];
   function kitOf(team) {
+    const k = kitWorkedOut(team);
+    if (typeof team === 'string') return k;
+    const pick = (KITS[teams[team].abbr] || {})[team === 0 ? 'home' : 'away'];
+    if (!pick) return k;
+    KIT_PARTS.forEach(n => { if (/^#[0-9a-f]{6}$/i.test(pick[n] || '')) k[n] = pick[n]; });
+    return Object.assign(k, { helmetLit: kitLight(k.helmet), helmetDark: kitShade(k.helmet, 0.22 * (1.2 - 0.6 * kitLch(k.helmet)[0])),
+      maskShadow: kitShade(k.mask, 0.34), jerseyDark: kitNearWhite(k.jersey) ? '#c7ccd6' : kitShade(k.jersey, 0.24),
+      pantsDark: kitShade(k.pants, 0.18), socksDark: kitShade(k.socks, 0.2) });
+  }
+  function kitWorkedOut(team) {
     if (typeof team === 'string') {                                    // 'P:#rrggbb': the power-up's one-colour kit
       const c = team.slice(2), hi = hexMul(c, 1.25);
       return { helmet: c, helmetLit: hi, helmetDark: hexMul(c, 0.8), stripe: hi, cleat: '#111827', mask: hexMul(c, 0.8), maskShadow: hexMul(c, 0.6),
@@ -1061,6 +1372,77 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return c;
   }
   const gridCells = (cw, ch) => (x, y) => ((y / ch) | 0) * 100000 + ((x / cw) | 0);
+  // ⚠️ THE PROFILE HELMET'S OUTLINE IS ITS STRIPE (owner, 2026-11-27: *"on the profile sprites, we need to figure out a way
+  // to still show the helmet stripe on top. white helmets look too white without the stripe"*, then *"it needs to be the
+  // outermost layer of pixels only, and stretch from the forehead to the bottom back of the helmet"*). The front and back
+  // views draw the stripe down the middle of the helmet; the profiles had none. A stripe runs over the crown from the brow
+  // to the back of the neck, so from the side it is the helmet's outline over the top and down the back: every outline
+  // pixel sitting over a helmet pixel or behind one (the sheet faces right, so to its left) takes the stripe's key; the
+  // outline round the face and under the helmet stays. In every cell that does not already draw a stripe, on the key
+  // sheet as it loads, so every kit, every view and the art built from this page (`art/dress.mjs`) have it.
+  function stripeProfiles(img) {
+    const c = toCanvas(img), g = c.getContext('2d'), W = c.width, H = c.height, im = g.getImageData(0, 0, W, H), d = im.data;
+    const keys = SHEET.keys || KEYS, ST = hexRgb(keys.stripe), [cw, ch] = SHEET.cell;
+    const HELM = [hexRgb(keys.helmet), hexRgb(keys.helmetLit), hexRgb(keys.helmetDark)];
+    const is = (i, k) => d[i + 3] && d[i] === k[0] && d[i + 1] === k[1] && d[i + 2] === k[2];
+    const line = i => d[i + 3] && d[i] === 11 && d[i + 1] === 18 && d[i + 2] === 32;
+    // ⚠️ THE PIPING STAYS ONE PIXEL (owner, 2026-11-27: *"the pants piping on the forward facing sprites looks too thick
+    // when they are just white"*). The front and back views pipe each leg in its outermost column, and an edge beside a
+    // pale colour takes it unshaded (`shadeEdges`' `keepPale`), so white piping read two pixels wide. The outline beside a
+    // piping pixel with the pants behind it is the pants' shadow instead. Here, on the keys, so nothing else is touched (a
+    // rule on colours alone also caught the helmet's one-pixel white sides beside the face, and gave them brown ears).
+    const HELMS = [hexRgb(keys.helmet), hexRgb(keys.helmetLit), hexRgb(keys.helmetDark)];
+    const PIPE = hexRgb(keys.piping), PANTS = [hexRgb(keys.pants), hexRgb(keys.pantsDark)], PD = hexRgb(keys.pantsDark);
+    // ⚠️ NO BLACK PIXEL BESIDE THE JAW (owner, 2026-11-28, the face-on view: *"the sides of the helmets are almost black,
+    // they look like ears almost"*, then of filling it with shell: *"the helmet looks too squared off at the shoulders"*).
+    // Where the helmet's rounded bottom meets the shoulder pads an outline pixel is shut in between helmet, outline and
+    // jersey, so the edge shading (`shadeEdges`, which only colours an edge on empty space) leaves it black. It is the
+    // shoulder's shadow instead: the pads in the helmet's shade, which keeps the helmet's curve.
+    const JERSEY = [hexRgb(keys.jersey), hexRgb(keys.jerseyDark)], JD = hexRgb(keys.jerseyDark);
+    function jawSeams(cx, cy) {
+      const inCell = (x, y) => x >= cx && x < cx + cw && y >= cy && y < cy + ch;
+      for (let y = cy; y < cy + ch - 1; y++) for (let x = cx; x < cx + cw; x++) {
+        const i = (y * W + x) * 4;
+        if (!line(i)) continue;
+        const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !inCell(x + dx, y + dy) || !d[((y + dy) * W + x + dx) * 4 + 3]);
+        if (open) continue;
+        const beside = [1, -1].some(dx => inCell(x + dx, y) && HELMS.some(k => is((y * W + x + dx) * 4, k)));
+        if (beside && JERSEY.some(k => is(i + W * 4, k))) { d[i] = JD[0]; d[i + 1] = JD[1]; d[i + 2] = JD[2]; }
+      }
+    }
+    function pipingEdges(cx, cy) {
+      for (let y = cy; y < cy + ch; y++) for (let x = cx; x < cx + cw; x++) {
+        const i = (y * W + x) * 4;
+        if (!line(i)) continue;
+        for (const dx of [1, -1]) {
+          const nx = x + dx, fx = x + 2 * dx;
+          if (fx < cx || fx >= cx + cw) continue;
+          if (is((y * W + nx) * 4, PIPE) && PANTS.some(k => is((y * W + fx) * 4, k))) { d[i] = PD[0]; d[i + 1] = PD[1]; d[i + 2] = PD[2]; break; }
+        }
+      }
+    }
+    for (let cy = 0; cy + ch <= H; cy += ch) for (let cx = 0; cx + cw <= W; cx += cw) {
+      let striped = false;
+      for (let y = cy; y < cy + ch && !striped; y++) for (let x = cx; x < cx + cw; x++) if (is((y * W + x) * 4, ST)) { striped = true; break; }
+      pipingEdges(cx, cy);
+      jawSeams(cx, cy);
+      if (striped) continue;
+      const helm = i => HELM.some(k => is(i, k)), edge = [];
+      for (let y = cy; y < cy + ch; y++) for (let x = cx; x < cx + cw; x++) {
+        const i = (y * W + x) * 4;
+        if (!line(i)) continue;
+        const below = y + 1 < cy + ch && helm(i + W * 4), behind = x + 1 < cx + cw && helm(i + 4);   // over it, or behind it
+        if (below || behind) edge.push(i);
+      }
+      // ...not the pixel tucked under the back of it (owner: *"it needs to not tuck under the helmet (the very last pixel on
+      // the bottom)"*). In the stripe's own colour: a darker tone was tried and did not look right.
+      if (!edge.length) continue;
+      const yLow = Math.max(...edge.map(i => Math.floor(i / 4 / W)));
+      edge.filter(i => Math.floor(i / 4 / W) !== yLow).forEach(i => { d[i] = ST[0]; d[i + 1] = ST[1]; d[i + 2] = ST[2]; });
+    }
+    g.putImageData(im, 0, 0);
+    return c;
+  }
   function toCanvas(im) {
     const c = document.createElement('canvas'); c.width = im.naturalWidth || im.width; c.height = im.naturalHeight || im.height;
     c.getContext('2d').drawImage(im, 0, 0);
@@ -1130,7 +1512,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     return { sheet: true, frames, differ };
   }
-  window.__filmTools = { keySheet, selfCheck };
+  window.__filmTools = { keySheet, selfCheck, recoloured, ticker: () => tick, streaks: () => (STREAKS || (STREAKS = findStreaks())),
+    celeb: () => END && END.celeb, postPoses: tau => postModel(tau).P.map((q, k) => [k, q.pose, q.frame]) };          // recoloured(team, skin): the sheet in a kit
   // a hand-drawn sheet, when the page was built with one
   const SHEET = (() => { try { return JSON.parse(document.getElementById('sprites').textContent); } catch (e) { return null; } })();
   let sheetImg = null;
@@ -1298,6 +1681,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
   // the kicking game: who kicks, who holds, and the moment the foot meets the ball (found in load())
   let KICK = null;
+  // ⚠️ A FAST THROW BURNS (owner, 2026-11-25: *"a fireball effect on the ball when its thrown above certain speeds"*). The
+  // speed is the film's own: the ball's 3D speed over its first quarter second out of the hand. `FIRE_SPEED` is one fixed
+  // line, 23.5 yd/s (48 mph): measured on a real-league game, passes leave at a median 42 mph and the hardest at 53, so
+  // about one throw in ten burns, mostly from the strong arms. No per-passer or per-play rule. And it has to be a THROW:
+  // the ball flies `FIRE_REACH` yards or more from the hand to where it ends (owner, the same day: a 2-yard screen burned;
+  // a screen's ball travels about 11, thrown back and across), which leaves about four a game.
+  // ⚠️ 24.45 yd/s (50 mph) SINCE THE BALL IS HELD TO HIS ARM (owner, 2026-11-26). At 48 mph 24 of 32 starters could burn
+  // one, so it read as any throw rather than a cannon, and 54 mph was agreed; then the engine stopped throwing balls faster
+  // than the passer's arm (`initiative.ARM_LIMITS_THROW`), the fastest ball in the league became ~55 mph (arm 100 stepping
+  // fully into it) and 54 left only arms of 97+. At 50 an arm-85 passer burns only stepping fully into a flat-out throw and
+  // an arm-100 passer on nearly any flat-out throw (`field_state.releaseSpeed` x his leg drive, 0.9-1.0).
+  const FIRE_SPEED = 24.45, FIRE_REACH = 15, FIRE_LIFE = 0.15, FIRE_SPARKS = 0.25;
+  let FIRE = null;
   let AIMED = null;                      // the man a thrown or kicked ball is going to: { who, from, to } (`load`, `involved`)
   const has = n => sheetImg && sheetAnims[n];
   const LOW_CATCH_Z = 0.55;      // yards: knee height (`field_state.REACH_LOW`); a catch below it is a scoop
@@ -1327,11 +1723,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (Math.abs(fz) <= Math.abs(fx) * VIEW_ACROSS) return '';
     return fz > 0 ? 'Toward' : 'Away';
   }
-  const isAcross = name => /^(run|jog|walk|stand)(Toward|Away)/.test(name);
+  const isAcross = name => /^(run|jog|walk|stand)(Toward|Away)/.test(name) || /^(robot|chicken|shuffle)\d/.test(name);   // facing the camera: never mirrored
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
     if (pose && q.frame != null) return pose + Math.min(q.frame, animCount(pose) - 1);   // a set frame (the slide)
+    const cs = END && END.celeb && END.celeb.scorer;
+    if (!pose && state.phase === 'live' && cs && cs.highStep && k === END.scorer && k === m.carrier && q.speed > 2 && has('highStep')
+        && ((cs.dirX > 0 ? 110 : 10) - q.X) * cs.dirX < 8) return 'highStep' + (Math.floor(t * 8) % 4);
     if (SNAP && k === SNAP.qb && state.phase === 'live' && t < SNAP.T + 0.08) {
       if (SNAP.gun && has('reach')) return 'reach0';
       if (!SNAP.gun && has('ready')) return 'ready0';
@@ -1633,7 +2032,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p)) {
       g.fillStyle = 'rgba(253,224,71,.95)'; g.fillRect(px(toX(f.los / 10 + togo(p), f.dir)) - 1, fy0, 3, fy1 - fy0);
     }
-    if (!FXI) m.trail.forEach(q => { g.fillStyle = `rgba(251,191,36,${(0.8 * q.a).toFixed(2)})`; g.fillRect(px(q.X) - 1, py(q.Z), 3, 2); });
+    // (no trail behind the ball carrier: owner, 2026-11-27, *"can we remove the trail line behind the ball carrier?"*. It was
+    // drawn only while a matchup had no effects art, so on the site a new matchup's first game had it.)
     g.fillStyle = 'rgba(0,0,0,.28)';
     m.P.forEach(q => { g.fillRect(px(q.X) - 4, py(q.Z) - 1, 9, 2); });
     if (m.ball && m.ball.Y > 0.5 && oy(m.ball.Z) >= STANDS_Y1) { g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(px(ballSunX(m.ball.X, m.ball.Y)) - 2, py(m.ball.Z) - 1, 5, 2); }
@@ -1655,6 +2055,10 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     if (FXI && m.carrier >= 0) { const q = m.P[m.carrier]; fx('ring' + q.team, 0, px(q.X), py(q.Z)); }   // the ring at his feet
     drawPlates(g, m, k => [px(m.P[k].X), py(m.P[k].Z)]);                 // the name plates: on the grass, under every man
+    if (m.official) {                                                     // the back judge, come to take a touchdown ball
+      const o = m.official, spr = civSprite('ref', 'stand', Math.floor(performance.now() / 900), 'ref', null, 2, 0, o.left);
+      g.drawImage(spr, px(o.X) - spr.ax, py(o.Z) - spr.ay);
+    }
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     const effT = effectTime();
     for (const k of order) {
@@ -1664,7 +2068,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (x < -30 || x > PW + 30) continue;
       if (sc !== 1) g.drawImage(spr, x, y, Math.round(spr.width * sc), Math.round(spr.height * sc));
       else if (!glitchDraw(g, spr, x, y, k, effT, q)) g.drawImage(spr, x, y);
-      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01]|lunge0|stiffarm[01]|juke[01]|hurdle[012]|spin[0-3])$/.test(name)) {   // these frames draw their own ball
+      if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01]|lunge0|stiffarm[01]|juke[01]|hurdle[012]|spin[0-3]|spike0|handBall[01]|highStep[0-3])$/.test(name)) {   // these frames draw their own ball
         // the dive is head-first since 2026-11-18 (rig.js), its chest up and ahead of the anchor: the ball goes there, in
         // his arms, not where the old level body's middle was (now empty air under his belly)
         const diving = name.startsWith('dive'), turned = diving || name.startsWith('down');
@@ -1681,6 +2085,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     drawSpot(g, px, py, T0);
     drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => oy(Z) < STANDS_Y1 ? null : [px(ballSunX(X, Y)), py(Z)]);
+    drawFire(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)]);
     if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
       const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');
@@ -1734,6 +2139,45 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       }
     } else m.flight.forEach((q, j) => pts.push({ X: q.X, Z: q.Z, Y: q.Y, age: j * 0.07 }));
     return pts;
+  }
+  // the fireball: flame blocks along the last quarter second of the flight, hottest at the ball, flickering on the 20-a-second
+  // pixel clock, a little smoke behind, and a spray of sparks where it ends (caught, dropped, knocked down or picked)
+  const FLAME = ['#fffbeb', '#fef08a', '#facc15', '#fb923c', '#f97316', '#dc2626', '#7f1d1d'];
+  function drawFire(g, m, P) {
+    if (!FIRE || state.phase !== 'live' || release == null) return;
+    const t = state.t, tick = Math.floor(t * 20);
+    if (t >= release && t < FIRE.end && m.ball && m.ball.Y > 0.6) {
+      // one continuous flame: walk the flight back from the ball a pixel and a half at a time, the width tapering with age,
+      // two layers (red-orange edge, yellow body), the edge licking out a little on the flicker (dialled back by the owner, 2026-11-26)
+      const pts = trailPoints(m).filter(q => q.age <= FIRE_LIFE + 0.08);
+      if (pts.length < 2) return;
+      const sc = pts.map(q => P(q.X, q.Z, q.Y)), steps = [];
+      for (let j = 1; j < sc.length; j++) {
+        const [x0, y0] = sc[j - 1], [x1, y1] = sc[j], n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 1.5));
+        for (let i = 0; i < n; i++) { const f = i / n; steps.push([x0 + (x1 - x0) * f, y0 + (y1 - y0) * f, pts[j - 1].age + (pts[j].age - pts[j - 1].age) * f]); }
+      }
+      const block = (x, y, w, col) => { g.fillStyle = col; g.fillRect(Math.round(x - w / 2), Math.round(y - w / 2), w, w); };
+      for (let k = steps.length - 1; k >= 0; k--) {                    // oldest first, so the hot end lands on top
+        const [x, y, a] = steps[k], u = a / FIRE_LIFE;
+        if (u > 1) { if (hash(k + tick * 3, 41) < 0.2) block(x + (hash(k, 61) - 0.5) * 3, y - (u - 1) * 4, 1, `rgba(100,116,139,${(0.4 * (1.55 - u)).toFixed(2)})`); continue; }
+        const w = Math.max(1, Math.round(5 * Math.pow(1 - u, 0.9))), lick = (hash(k + tick * 7, 31) - 0.5) * 1.2 * (0.3 + u);
+        block(x, y + lick, w + (hash(k + tick * 11, 67) < 0.15 ? 1 : 0), u < 0.55 ? '#f97316' : '#dc2626');
+        if (w >= 3) block(x, y + lick * 0.5, w - 2, u < 0.5 ? '#fde047' : '#fb923c');
+      }
+      const [bx, by] = P(m.ball.X, m.ball.Z, Math.max(0.6, m.ball.Y));     // a round glow behind the ball
+      [[7, 3, '#fb923c'], [5, 5, '#fb923c'], [5, 3, '#fde047']].forEach(([w, h, c]) => { g.fillStyle = c; g.fillRect(bx - (w >> 1), by - (h >> 1), w, h); });
+    }
+    const age = t - FIRE.end;
+    if (age >= 0 && age < FIRE_SPARKS) {                                  // the sparks where it ends
+      const a = ballAt(FIRE.end); if (!a) return;
+      const [x, y] = P(toX(a.x, film().dir), toZ(a.y, film().dir), Math.max(0.6, a.z)), k = age / FIRE_SPARKS;
+      for (let i = 0; i < 6; i++) {
+        const ang = hash(i, 47) * Math.PI * 2, r = 2 + k * (6 + hash(i, 53) * 5);
+        g.fillStyle = FLAME[Math.min(FLAME.length - 1, Math.floor(k * 5 + hash(i, 59) * 2))];
+        const sz = 1;
+        g.fillRect(Math.round(x + Math.cos(ang) * r), Math.round(y + Math.sin(ang) * r * 0.7 + k * k * 4), sz, sz);
+      }
+    }
   }
   function plot(g, a, b, w, col) {                                   // a pixel line, a w x w brush
     const n = Math.max(1, Math.abs(b[0] - a[0]), Math.abs(b[1] - a[1]));
@@ -1801,40 +2245,282 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // power-up events yet, so those are placed by hand on chosen plays and flagged on screen while they run.
   const DEMO = (() => { try { return JSON.parse(document.getElementById('demo').textContent) || {}; } catch (e) { return {}; } })();
   let FXL = [], GL = [], POW = null, CROWD = [];
+  // ⚠️ THE HIT LANDS (owner, 2026-11-25, the arcade juice: *"screen shake + hit-stop"* on big hits, sacks and picks). At the
+  // moment of impact the film's clock holds for a beat (`stop`, hit-stop) and the field and its labels shake, two ways in
+  // stepped pixels, dying away over `JOLT_SHAKE_SECS` of real time (so it runs through the hold). What jolts is read off the
+  // tape: every sack, every interception, a forced fumble, and a tackle the tackler hit at `BIG_HIT_YPS` or more of
+  // closing speed (his speed toward the carrier, less the carrier's away from him, while within `BIG_HIT_NEAR` yards in the
+  // last `BIG_HIT_LOOK` seconds before the whistle). Measured on three filmed games, closing speed at the tackle: median 6.4
+  // yd/s, p90 11.9; at 12, 6-10 tackles a game are big hits, and they also take the big-hit burst. Only while playing: a
+  // still or a scrub never holds.
+  // ⚠️ THE HOLD HAS TO BE SEEN (owner, 2026-11-26: *"i'm not seeing the hold on the interception or the fumble"*). It fired at
+  // 0.08-0.12 s, which a moving shake hides and a 20 fps clip draws as a frame or two; a quarter second is a beat you see.
+  const HOLD = { sack: 0.24, pick: 0.26, fumble: 0.22, hit: 0.15 };
+  const BIG_HIT_YPS = 12, BIG_HIT_NEAR = 2.5, BIG_HIT_LOOK = 0.9, JOLT_SHAKE_PX = 4, JOLT_SHAKE_SECS = 0.3;
+  let JOLTS = [], joltFired = new Set(), joltHold = 0, joltShake = null, joltLog = [];
+  // ⚠️ ONLY THE PLAY FREEZES, NOT WHAT IS DRAWN OVER IT (owner, 2026-11-26: *"the picked off and fumble banners need to still
+  // pop up, they are also delayed. it feels like the viewer stuttering instead of purposely freezing"*). The bursts, the
+  // alerts and the call-outs keep their own age, which runs on through every hold since they began (`joltLog`, each fired
+  // jolt and how long it has held), so PICKED OFF pops while the world is stopped and is not late when it starts again.
+  function fxAge(t0, T) {
+    let a = T - t0;
+    if (a < 0) return a;
+    for (const j of joltLog) if (j.t >= t0 - 1e-6 && j.t <= T + 1e-6) a += j.held;
+    return a;
+  }
+  function closingSpeed(f, e) {
+    const fr = f.frames, j = Math.min(e.f, fr.length - 1), t = fr[j][2], k = e.who, b = e.by;
+    let best = 0;
+    for (let a = j; a > 0 && fr[a][2] >= t - BIG_HIT_LOOK; a--) {
+      const c = fr[a][0], q = fr[a - 1][0], dt = fr[a][2] - fr[a - 1][2];
+      if (dt <= 0) continue;
+      const dx = (c[5 * k] - c[5 * b]) / 10, dy = (c[5 * k + 1] - c[5 * b + 1]) / 10, d = Math.hypot(dx, dy);
+      if (d > BIG_HIT_NEAR || d < 1e-6) continue;
+      const rvx = ((c[5 * b] - q[5 * b]) - (c[5 * k] - q[5 * k])) / 10 / dt, rvy = ((c[5 * b + 1] - q[5 * b + 1]) - (c[5 * k + 1] - q[5 * k + 1])) / 10 / dt;
+      best = Math.max(best, (rvx * dx + rvy * dy) / d);
+    }
+    return best;
+  }
+  // ── banners and toasts over the field (owner, 2026-11-26: the arcade juice) ──────────────────────────────────────
+  const CRESTS = (() => { try { return JSON.parse(document.getElementById('crests').textContent) || {}; } catch (e) { return {}; } })();
+  const upName = n => String(surname(n)).toUpperCase();          // his surname, as the plates show it, for banners and toasts
+  const sideOf = ab => (R.home.abbr === ab ? 0 : 1);
+  const posOf = (ab, nm) => ((teams[sideOf(ab)].roster || []).find(r => r.name === nm) || {}).pos || '';
+  // ⚠️ +FP IS THE ENGINE'S OWN FANTASY SCORING (owner, 2026-11-26: *"a notification when players receive fantasy points"*):
+  // each play's stat lines carry every player's fantasy total after it (capture.py, index 19), and a toast is the change
+  // across the play. A reel filmed before that falls back to the box-score rules (`stat_tracker`: 1 per 25 passing yards,
+  // 4 a passing TD, -2 a pick, 1 per 10 rushing or receiving yards, 6 a TD).
+  const FPI = 19;
+  const fpOf = v => v.length > FPI ? v[FPI] : Math.floor(v[2] / 25) + 4 * v[3] - 2 * v[4] + Math.floor(v[6] / 10) + 6 * v[7] + Math.floor(v[10] / 10) + 6 * v[11];
+  function fpGains(i) {
+    const cur = R.plays[i] && R.plays[i].stats;
+    if (!cur) return [];
+    let j = i - 1; while (j >= 0 && !R.plays[j].stats) j--;
+    const prev = j >= 0 ? R.plays[j].stats : {}, out = [];
+    for (const ab in cur) for (const nm in cur[ab]) {
+      const was = prev[ab] && prev[ab][nm] ? fpOf(prev[ab][nm]) : 0, d = Math.round((fpOf(cur[ab][nm]) - was) * 10) / 10;
+      if (d) out.push({ ab, nm, d });
+    }
+    return out.sort((a, b) => b.d - a.d).slice(0, 4);
+  }
+  // ⚠️ STREAKS, counted from the game so far the way a broadcast would (owner, 2026-11-26). After each play, the streak it
+  // grew, if it reached a rung: a drive's first downs (3/5/7), a passer's straight completions (4/6/8), a runner's straight
+  // carries of 5+ yards (3/4/5), a defense's three-and-outs in a row (2/3/4), a kicker's field goals in a row (3/4/5). The
+  // tier is how many rungs: grey, then the club's colour, then gold with the flame. One a play, the highest tier first.
+  const RUNGS = { drive: [3, 5, 7], comp: [4, 6, 8], run: [3, 4, 5], stop: [2, 3, 4], fg: [3, 4, 5] };
+  const tierOf = (kind, n) => RUNGS[kind].filter(r => n >= r).length;
+  // ...shown on reaching a rung, and every second one past the top: on every step of a streak it was a banner after most
+  // completions (a QB at 65% strings four together often), which is noise, not news
+  const onRung = (kind, n) => { const r = RUNGS[kind], top = r[r.length - 1]; return r.includes(n) || (n > top && (n - top) % 2 === 0); };
+  // ⚠️ AND MILESTONES (owner, 2026-11-26: *"I'd also like it to track yardage and TD milestones. so every 50 yards theres a
+  // streak callout, every TD past 1 there's a callout"*): a player's game total crossing a mark, off his stat line. Rushing
+  // and receiving every 50 yards; passing every 100 (a passer at 50 would be a banner every other drive); touchdowns from
+  // the second, run or caught, and TD passes from the second. Tier by size: 50/100/150, 100/200/300, 2/3.
+  const yt = (n, a, b) => n >= b ? 3 : n >= a ? 2 : 1;
+  const MILESTONES = [
+    { of: v => v[6], step: 50, first: 50, tier: n => yt(n, 100, 150), badge: n => n, text: n => n + ' RUSHING YARDS' },
+    { of: v => v[10], step: 50, first: 50, tier: n => yt(n, 100, 150), badge: n => n, text: n => n + ' RECEIVING YARDS' },
+    { of: v => v[2], step: 100, first: 100, tier: n => yt(n, 200, 300), badge: n => n, text: n => n + ' PASSING YARDS' },
+    { of: v => v[7] + v[11], step: 0, first: 2, tier: n => (n >= 3 ? 3 : 2), badge: n => 'x' + n, text: n => n + ' TOUCHDOWNS' },
+    { of: v => v[3], step: 0, first: 2, tier: n => (n >= 3 ? 3 : 2), badge: n => 'x' + n, text: n => n + ' TD PASSES' },
+  ];
+  let STREAKS = null;
+  function findStreaks() {
+    const out = new Array(R.plays.length).fill(null), comp = {}, run = {}, fg = {}, stops = {};
+    let prev = {}, drive = { ab: null, fd: 0, n: 0 };
+    const scrim = p => p.playType === 'Run' || p.playType === 'Pass';
+    R.plays.forEach((p, i) => {
+      const got = [];
+      const st = p.stats || prev;
+      for (const ab in st) for (const nm in st[ab]) {
+        const v = st[ab][nm], o = (prev[ab] && prev[ab][nm]) || v.map(() => 0);
+        if (v[1] > o[1]) { comp[nm] = v[0] > o[0] ? (comp[nm] || 0) + 1 : 0; if (tierOf('comp', comp[nm])) got.push({ kind: 'comp', n: comp[nm], ab, text: upName(nm) + ': ' + comp[nm] + ' STRAIGHT COMPLETIONS' }); }
+        if (v[5] > o[5]) { run[nm] = v[6] - o[6] >= 5 ? (run[nm] || 0) + 1 : 0; if (tierOf('run', run[nm])) got.push({ kind: 'run', n: run[nm], ab, text: upName(nm) + ': ' + run[nm] + ' STRAIGHT 5+ YD RUNS' }); }
+        if (v[16] > o[16]) { fg[nm] = v[15] > o[15] ? (fg[nm] || 0) + 1 : 0; if (tierOf('fg', fg[nm])) got.push({ kind: 'fg', n: fg[nm], ab, text: upName(nm) + ': ' + fg[nm] + ' FIELD GOALS IN A ROW' }); }
+        // milestones: crossed, not strung together, so they always show (`MILESTONES`)
+        for (const ms of MILESTONES) {
+          const a = ms.of(o), b = ms.of(v);
+          if (b <= a || b < ms.first) continue;
+          const n = ms.step ? Math.floor(b / ms.step) * ms.step : b;
+          if (ms.step && Math.floor(a / ms.step) === Math.floor(b / ms.step)) continue;
+          got.push({ kind: 'mile', n, ab, tier: ms.tier(n), badge: ms.badge(n), text: upName(nm) + ': ' + ms.text(n) });
+        }
+      }
+      if (scrim(p)) {
+        if (drive.ab !== p.offense) drive = { ab: p.offense, fd: 0, n: 0 };
+        drive.n++;
+        if (p.playResult === '1st Down' || p.playResult === 'Touchdown') { drive.fd += p.playResult === '1st Down' ? 1 : 0; const def = R.home.abbr === p.offense ? R.away.abbr : R.home.abbr; stops[def] = 0; }
+        if (p.playResult === '1st Down' && tierOf('drive', drive.fd)) got.push({ kind: 'drive', n: drive.fd, ab: p.offense, text: p.offense + ' DRIVE: ' + drive.fd + ' FIRST DOWNS' });
+      } else if (p.playType === 'Punt' && drive.ab === p.offense && drive.fd === 0 && drive.n <= 3) {
+        const def = R.home.abbr === p.offense ? R.away.abbr : R.home.abbr;
+        stops[def] = (stops[def] || 0) + 1;
+        if (tierOf('stop', stops[def])) got.push({ kind: 'stop', n: stops[def], ab: def, text: def + ' D: ' + stops[def] + ' THREE-AND-OUTS IN A ROW' });
+        drive = { ab: null, fd: 0, n: 0 };
+      } else if (p.playType !== 'Run' && p.playType !== 'Pass') drive = { ab: null, fd: 0, n: 0 };
+      const shown = got.filter(g => g.kind === 'mile' || onRung(g.kind, g.n));
+      if (shown.length) {
+        shown.forEach(g => { if (g.kind !== 'mile') { g.tier = tierOf(g.kind, g.n); g.badge = 'x' + g.n; } });
+        shown.sort((a, b) => b.tier - a.tier || (b.kind === 'mile') - (a.kind === 'mile') || b.n - a.n);
+        out[i] = shown.slice(0, 2);                                              // two at most, one after the other
+      }
+      if (p.stats) prev = p.stats;
+    });
+    return out;
+  }
+  let bannerKey = null, toastIdx = null;
+  // ⚠️ A BREAK IN PLAY IS CALLED OUT (owner, 2026-11-27; the engine's `Game._filmMark`). A timeout, a quarter's end or
+  // halftime rides on the next play's item (`breaks`) and is called in the gap before it, the gap held `BREAK_SECS` a
+  // break longer to read it; live, the game's current break (`LIVE.brk`, off the poll) is called while the page waits
+  // through it, and is then not called again when the play after it comes in. The end of a live game is FINAL.
+  // ...after the play's own calls: TOUCHDOWN! and the rest live up to 2.6 s from the whistle, and a break card over one
+  // covered it
+  const BREAK_SECS = 2.6, BREAK_FROM = 2.6;
+  const brkKey = b => [b.kind, b.quarter, b.clock, b.team || ''].join(':');
+  const liveShown = new Set();
+  let brkShown = null;
+  // ⚠️ THE GAP AFTER A PLAY COMES FROM THE GAME (owner, 2026-11-28, `film_live.gapFor`): its timeouts, the huddle or no
+  // huddle, the clock at the snap and its length. Its timeouts are called from it -- at the whistle, the clock stopped
+  // there -- and not again off the next play's breaks; a reel or a game without it plays the gap as before.
+  const gapOf = i => (R.plays[i] || {}).gap || null;
+  const breakList = i => {
+    const g = gapOf(i), nb = (R.plays[i + 1] || {}).breaks || [];
+    return [...(g ? g.to || [] : []), ...(g ? nb.filter(b => b.kind !== 'timeout') : nb)].filter(b => !liveShown.has(brkKey(b)));
+  };
+  // the gap is held longer for a break: its card, and time for the walk it sends them on (to the sideline, off the field,
+  // to the other end of the field)
+  const BREAK_WALK = { timeout: 0.4, half: 4, final: 4, quarter: 6 };   // (a timeout's: about the game's own wait, `waitAfterTimeout`)
+  const breakGap = i => breakList(i).filter(b => !(gapOf(i) && b.kind === 'timeout'))   // (a gap's timeouts are in its `secs`)
+    .reduce((s, b) => s + BREAK_SECS + (b.kind === 'quarter' && b.ended !== 1 && b.ended !== 3 ? 0 : BREAK_WALK[b.kind] || 0), 0);
+  const gapLen = i => { const g = gapOf(i); return (g ? g.secs : state.pace) + breakGap(i); };
+  // a huddle's gap ends in a cut to the line-up; no huddle (or no gap from the game) is one walk, no cut
+  const cutting = i => { const g = gapOf(i); return !!g && !g.hurry; };
+  function breakCall() {
+    if (state.phase !== 'post' || state.wait < BREAK_FROM) return null;
+    const bl = breakList(state.idx), b = bl[Math.floor((state.wait - BREAK_FROM) / BREAK_SECS)];
+    if (b || state.idx < R.plays.length - 1 || !LIVE) return b || null;
+    const p = R.plays[state.idx];
+    if (LIVE.over) return { kind: 'final', quarter: p.quarter, home: p.home, away: p.away };
+    if (LIVE.brk && !bl.some(x => brkKey(x) === brkKey(LIVE.brk))) { liveShown.add(brkKey(LIVE.brk)); return LIVE.brk; }
+    return null;
+  }
+  function breakHtml(b) {
+    // the score with both crests, the home club first as on the scorebug; no dot between (owner, 2026-11-27)
+    const crest = ab => CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '';
+    const score = [[R.home.abbr, b.home], [R.away.abbr, b.away]].map(([ab, n]) => `<span>${crest(ab)}${esc(ab)} <b>${n ?? 0}</b></span>`).join('');
+    if (b.kind === 'timeout') {
+      const left = b.left == null ? '' : b.left === 0 ? 'NONE LEFT' : `${b.left} LEFT`;
+      return { team: teams[sideOf(b.team)].color, html: `<span class="row1">${crest(b.team)}<span>TIMEOUT</span></span><small>${esc(b.team)}${left ? '&nbsp;&nbsp;' + left : ''}</small>` };
+    }
+    const word = b.kind === 'half' ? 'HALFTIME' : b.kind === 'final' ? (b.quarter > 4 ? 'FINAL / OT' : 'FINAL')
+      : b.ended >= 5 ? 'END OF OVERTIME' : b.ended === 4 ? 'END OF REGULATION' : `END OF Q${b.ended}`;
+    return { team: '#0b1220', html: `<span class="row1"><span>${word}</span></span><span class="sc">${score}</span>` };
+  }
+  function drawBreak() {
+    const b = breakCall(), k = b ? brkKey(b) : null, el = $('brk');
+    if (k === brkShown) return;
+    brkShown = k; el.hidden = true;
+    if (!b) return;
+    const h = breakHtml(b);
+    el.innerHTML = h.html; el.style.setProperty('--team', h.team); el.style.setProperty('--ink', h.team === '#0b1220' ? '#fde68a' : inkOn(h.team));
+    void el.offsetWidth; el.hidden = false;
+  }
+  function overlays() {
+    drawBreak();
+    if (!STREAKS) STREAKS = findStreaks();
+    const p = R.plays[state.idx], ban = $('banner'), box = $('toasts');
+    let want = null;
+    const list = state.phase === 'post' ? STREAKS[state.idx] : null;
+    const slot = list ? (state.wait >= 0.5 && state.wait < 3.0 ? 0 : state.wait >= 3.2 && state.wait < 5.7 ? 1 : -1) : -1;
+    if (slot >= 0 && list[slot]) {
+      const s = list[slot], c = teams[sideOf(s.ab)];
+      // ⚠️ EVERY RUNG IN THE CLUB'S COLOUR (owner, 2026-11-27: *"the streak callouts are sometimes in a gray background
+      // instead of the team color"*): the first rung was slate and the top one gold; the rung shows in the badge (`.t3 .x`)
+      want = { key: 's:' + state.idx + ':' + slot, cls: 't' + s.tier, team: c.color,
+               html: `<span class="x">${s.badge}</span><span>${s.text}${s.tier === 3 && s.kind !== 'mile' ? ' - ON FIRE' : ''}</span>` };
+    }
+    if (want && want.key !== bannerKey) {
+      bannerKey = want.key;
+      ban.className = 'banner ' + want.cls; ban.innerHTML = '<div class="bi">' + want.html + '</div>';
+      ban.style.setProperty('--team', want.team); ban.style.setProperty('--ink', inkOn(want.team));
+      void ban.offsetWidth; ban.classList.add('on');
+    } else if (!want && bannerKey) { bannerKey = null; ban.classList.remove('on'); }
+    // the toasts: built once at the whistle, counted up, and sent off when the next play begins
+    if (state.phase === 'post' && state.wait >= 0.2) {
+      if (toastIdx !== state.idx) {
+        toastIdx = state.idx; box.classList.remove('out'); box.replaceChildren();
+        fpGains(state.idx).forEach((g, j) => {
+          const c = teams[sideOf(g.ab)], el = document.createElement('div');
+          el.className = 'toast'; el.style.setProperty('--team', c.color); el.style.animationDelay = (j * 0.12) + 's';
+          el.innerHTML = (CRESTS[g.ab] ? `<img src="${CRESTS[g.ab]}" alt="">` : '') +
+            `<div class="who"><span class="nm">${upName(g.nm)}</span><span class="ps">${g.ab} ${posOf(g.ab, g.nm)}</span></div>` +
+            `<span class="fp ${g.d < 0 ? 'neg' : g.d >= 6 ? 'gold' : 'pos'}" data-d="${g.d}" data-at="${0.2 + j * 0.12}"></span>`;
+          box.appendChild(el);
+        });
+      }
+      box.querySelectorAll('.fp').forEach(e => {
+        const d = +e.dataset.d, k = Math.max(0, Math.min(1, (state.wait - +e.dataset.at - 0.15) / 0.5));
+        const v = d < 0 ? d : Math.max(1, Math.round(d * k));
+        e.innerHTML = (v > 0 ? '+' : '') + (Number.isInteger(v) ? v : v.toFixed(1)) + '<small> FP</small>';
+      });
+    } else if (toastIdx !== null && (state.phase === 'pre' || state.phase === 'live')) {
+      toastIdx = null; box.classList.add('out');
+      setTimeout(() => { if (toastIdx === null) box.replaceChildren(); }, 300);
+    }
+  }
+  function joltOffset(now) {
+    if (!joltShake) return null;
+    const age = (now - joltShake.at) / 1000;
+    if (age >= JOLT_SHAKE_SECS || age < 0) { joltShake = null; return null; }
+    const step = Math.floor(age / 0.033), amp = JOLT_SHAKE_PX * joltShake.power * (1 - age / JOLT_SHAKE_SECS);
+    return [Math.round((hash(step, 71) * 2 - 1) * amp), Math.round((hash(step, 73) * 2 - 1) * amp * 0.7)];
+  }
   const effectTime = () => state.phase === 'live' ? state.t : state.phase === 'post' ? duration() + state.wait : -1;
   const evTime = (f, e) => f.frames[Math.min(e.f, f.frames.length - 1)][2];
   function findEffects(f, p) {
-    FXL = [];
+    FXL = []; JOLTS = []; joltFired = new Set(); joltHold = 0; joltShake = null; joltLog = [];
     const offTeam = offOf(f);
     let turned = Infinity;
     for (const e of f.events) {
       const t = evTime(f, e);
       if (e.kind === 'catch' && e.who >= 0 && e.loose != null) continue;   // never secured: no catch flourish (`model`)
       if (e.kind === 'catch' && e.who >= 0) {
-        if (f.team[e.who] !== offTeam) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
+        if (f.team[e.who] !== offTeam) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); JOLTS.push({ t, stop: HOLD.pick, power: 0.7 }); }
         else {
           FXL.push({ kind: 'catch', t, who: e.who });
           if (e.great) FXL.push({ kind: 'great', t, who: e.who });     // one he had little chance to hold (`GREAT_CATCH_CHANCE`)
         }
-      } else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) { FXL.push({ kind: 'alert', t, who: e.who }); turned = Math.min(turned, t); }
-      else if (e.kind === 'recovery' && e.who >= 0) FXL.push({ kind: 'alert', t, who: e.who });
+      } else if (e.kind === 'fumble' && e.who >= 0 && /fumble/i.test(p.text || '')) {
+        const rec = f.events.find(r => r.kind === 'recovery' && r.who >= 0 && r.f >= e.f);   // gone once somebody has it (`labels`)
+        FXL.push({ kind: 'alert', t, who: e.who, life: rec ? Math.max(0.4, evTime(f, rec) - t) : 2.2 }); turned = Math.min(turned, t);
+        if (!JOLTS.some(j => Math.abs(j.t - t) < 0.3)) JOLTS.push({ t, stop: HOLD.fumble, power: 0.7 });   // the ball knocked loose
+      }
       else if (e.kind === 'whistle' && e.who >= 0) {
-        if (e.how === 'sacked') FXL.push({ kind: 'bighit', t, who: e.who, by: e.by });
-        else if (e.how === 'tackled') FXL.push({ kind: 'hit', t, who: e.who, by: e.by });
+        if (e.how === 'sacked') { FXL.push({ kind: 'bighit', t, who: e.who, by: e.by }); JOLTS.push({ t, stop: HOLD.sack, power: 1 }); }
+        else if (e.how === 'tackled') {
+          const v = e.by >= 0 ? closingSpeed(f, e) : 0;
+          if (v >= BIG_HIT_YPS) { FXL.push({ kind: 'bighit', t, who: e.who, by: e.by }); JOLTS.push({ t, stop: HOLD.hit, power: Math.min(1, 0.55 + (v - BIG_HIT_YPS) / 8) }); }
+          else FXL.push({ kind: 'hit', t, who: e.who, by: e.by });
+        }
         else if (e.how === 'touchdown') FXL.push({ kind: 'td', t, who: e.who });
       }
     }
     // the first down: the moment the offense's carrier reaches the line to gain
-    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p)) {
+    // ⚠️ ...ON A PLAY THAT MADE ONE (owner, 2026-11-28: *"the players first down celebration animation is happening on non
+    // first down converting plays"*). His body crossing the line is the moment, not the proof: driven back, or spotted where
+    // the ball was rather than where his feet got to, he is short. The play's own result says (`playResult` '1st Down', the
+    // offense keeping it); a reel without it compares the yards with the distance.
+    const madeIt = p.playResult != null ? p.playResult === '1st Down' && !p.isTurnover
+      : typeof p.yardsGained === 'number' && p.yardsGained >= togo(p);
+    if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p) && madeIt) {
       const line = toX(f.los / 10 + togo(p), f.dir);
       for (const fr of f.frames) {
         if (fr[2] >= turned) break;
-        let hit = false;
+        let hit = -1;
         for (let k = 0; k < f.team.length; k++) {
           if (!(fr[0][5 * k + 3] & 16) || f.team[k] !== offTeam) continue;
-          if (f.dir * (toX(fr[0][5 * k] / 10, f.dir) - line) >= 0) hit = true;
+          if (f.dir * (toX(fr[0][5 * k] / 10, f.dir) - line) >= 0) hit = k;
         }
-        if (hit) { FXL.push({ kind: 'first', t: fr[2], X: line }); break; }
+        if (hit >= 0) { FXL.push({ kind: 'first', t: fr[2], X: line, who: hit }); break; }
       }
     }
     // ⚠️ THE CROWD (owner, 2026-10-23: *"crowd reactions to big plays"*). Who is cheering and how hard, from what the play
@@ -1868,9 +2554,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function drawEffects(m, px, py, fy0, fy1, T) {
     if (!FXI || T < 0) return;
     const g = pg;
-    let shake = 0;
     for (const e of FXL) {
-      const age = T - e.t;
+      const age = fxAge(e.t, T);
       if (age < 0) continue;
       const q = e.who >= 0 ? m.P[e.who] : null;
       if (e.kind === 'catch' && age < 0.21 && q) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20);
@@ -1890,8 +2575,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       } else if (e.kind === 'bighit' && age < 0.56 && q) {
         const k = fxStep('bighit', age), o = e.by >= 0 ? m.P[e.by] : q;
         fx('bighit', k, (px(q.X) + px(o.X)) / 2, (py(q.Z) + py(o.Z)) / 2 - 14);
-        shake = shake || ({ 0: 3, 1: -2, 2: 1 })[k] || 0;
-      } else if (e.kind === 'alert' && age < 2.2 && q) {
+      } else if (e.kind === 'alert' && age < 2.2 && T - e.t < Math.min(2.2, e.life ?? 2.2) && q) {
         const k = fxStep('alert', age);
         fx('alert', k < 3 ? k : 3 + Math.floor((k - 3) / 3) % 4, px(q.X), py(q.Z) - 32);
       } else if (e.kind === 'td' && age < 3.9 && q) {
@@ -1926,7 +2610,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         g.fillRect(Math.round(x0 + dx * d), Math.round(y0 + dy * d - h), j < 4 ? 2 : 1, j < 4 ? 2 : 1);
       }
     }
-    pix.style.transform = shake ? `translateX(${Math.round(shake * DS) / DPR}px)` : '';
     // the power-up's trail: a sparkle dropped every 0.14 s, each living seven frames where it fell
     if (POW && state.phase === 'live') {
       for (let j = Math.max(0, Math.floor((T - POW.t - 0.49) / 0.14)); POW.t + j * 0.14 <= T; j++) {
@@ -2057,7 +2740,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // field goal's film ends as the ball reaches the posts, so the view cut away at the moment it was for. It stays
   // `KC_LINGER` seconds into the whistle, the ball carrying on (`kickAfter`) and the call-out up, then cuts back.
   const KC_LINGER = 2.5;
-  const kickCamOn = () => state.view === 'over' && film().kind === 'kick' &&
+  const kickCamOn = () => film().kind === 'kick' &&
     (state.phase === 'live' || (state.phase === 'post' && state.wait < KC_LINGER));
   // the ball after the film: on from its last recorded velocity under gravity until it comes down (no drag: a second
   // or two past the posts, it does not need it), and the trail it leaves
@@ -2296,10 +2979,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     drawPlates(g, m, k => { const p = kcProj(c, m.P[k].X, m.P[k].Z, 0); return [Math.round(p.x), Math.round(p.y)]; });
     items.sort((p, q) => q.d - p.d).forEach(it => it.draw());
     const kt = state.phase === 'live' ? state.t : duration() + state.wait;
-    if (FXI && kickCall && kt >= kickCall.t && kickCall.word !== 'BLOCKED') {
-      const name = kickCall.word === 'GOOD!' ? 'good' : 'nogood', k = fxStep(name, kt - kickCall.t);
-      fx(name, k < 16 ? k : 4 + (k - 4) % 12, rx(0), ry(Xp) - Math.round(POST_TOP * HB) - 42);
-    }
   }
   function projKick(X, Z, h) {
     const p = kcProj(kcCam(), X, Z, 0), s = pix.clientWidth / PW;
@@ -2311,132 +2990,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     return { x: sn(ox(X)) * s, y: (sn(oy(Z) - h) - camY) * s, behind: false };
   }
 
-  // ── broadcast: the sideline camera, now framing sideline to sideline ────────
-  let B = null;
-  function initBroadcast() {
-    if (B || typeof THREE === 'undefined') return B;
-    const canvas = $('view');
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    renderer.outputEncoding = THREE.sRGBEncoding;
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color('#0b1220');
-    // a high camera far back on the near side, aimed so both sidelines (plus a margin) always fit
-    const CH = 45, CZ = HALF + 50, a1 = Math.atan2(CH, CZ - (HALF + 7)), a2 = Math.atan2(CH, CZ + (HALF + 3));
-    const mid = (a1 + a2) / 2, LOOKZ = CZ - CH / Math.tan(mid), FOV = (a1 - a2) * 180 / Math.PI + 1.2;
-    const camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 1, 700);
-    scene.add(new THREE.HemisphereLight('#e0f2fe', '#1f3d1f', 0.8));
-    const sun = new THREE.DirectionalLight('#fff7e6', 0.75); sun.position.set(40, 80, 40); scene.add(sun);
-    const lin = c => new THREE.Color(c).convertSRGBToLinear();
-    const tex = (w, h, paint) => { const c = document.createElement('canvas'); c.width = w; c.height = h; paint(c.getContext('2d'), w, h);
-      const t = new THREE.CanvasTexture(c); t.encoding = THREE.sRGBEncoding; return t; };
-    const P = 20, FWp = 120 * P, FHp = Math.round(53.333 * P);
-    const fieldTex = tex(FWp, FHp, g => {
-      const Y = z => (z + HALF) * P;
-      for (let yd = 10; yd < 110; yd += 5) { g.fillStyle = ((yd / 5) % 2) ? '#2c6a2e' : '#286128'; g.fillRect(yd * P, 0, 5 * P, FHp); }
-      [[0, R.home], [110, R.away]].forEach(([x0, t]) => {
-        g.fillStyle = t.color; g.globalAlpha = 0.8; g.fillRect(x0 * P, 0, 10 * P, FHp); g.globalAlpha = 1;
-        g.save(); g.translate((x0 + 5) * P, FHp / 2); g.rotate(x0 === 0 ? -Math.PI / 2 : Math.PI / 2);
-        g.fillStyle = 'rgba(255,255,255,0.92)'; g.font = `${5.2 * P}px Graduate, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-        g.fillText(t.name.toUpperCase(), 0, 0); g.restore();
-      });
-      g.strokeStyle = '#f8fafc';
-      const vline = (x, w) => { g.lineWidth = w; g.beginPath(); g.moveTo(x * P, 0); g.lineTo(x * P, FHp); g.stroke(); };
-      vline(10, 7); vline(110, 7); for (let yd = 15; yd <= 105; yd += 5) vline(yd, 4);
-      g.lineWidth = 8; g.strokeRect(0, 0, FWp, FHp); g.lineWidth = 3;
-      for (let yd = 11; yd < 110; yd++) { if (yd % 5 === 0) continue;
-        [[-HALF + 0.3, -HALF + 1], [-3.41, -2.75], [2.75, 3.41], [HALF - 1, HALF - 0.3]].forEach(([a, b]) => { g.beginPath(); g.moveTo(yd * P, Y(a)); g.lineTo(yd * P, Y(b)); g.stroke(); }); }
-      g.fillStyle = 'rgba(248,250,252,0.9)'; g.font = `${2 * P}px Graduate, Georgia, serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
-      [[20, '10'], [30, '20'], [40, '30'], [50, '40'], [60, '50'], [70, '40'], [80, '30'], [90, '20'], [100, '10']].forEach(([x, s]) => {
-        g.fillText(s, x * P, Y(HALF - 12)); g.save(); g.translate(x * P, Y(-HALF + 12)); g.rotate(Math.PI); g.fillText(s, 0, 0); g.restore(); });
-    });
-    fieldTex.anisotropy = renderer.capabilities.getMaxAnisotropy();
-    const apron = new THREE.Mesh(new THREE.PlaneGeometry(220, 160), new THREE.MeshLambertMaterial({ color: lin('#16361a') }));
-    apron.rotation.x = -Math.PI / 2; apron.position.set(60, -0.02, 0); scene.add(apron);
-    const field = new THREE.Mesh(new THREE.PlaneGeometry(120, 53.333), new THREE.MeshLambertMaterial({ map: fieldTex }));
-    field.rotation.x = -Math.PI / 2; field.position.set(60, 0, 0); scene.add(field);
-    const flatM = (geo, color, opacity) => { const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: lin(color), transparent: true, opacity, depthWrite: false }));
-      m.rotation.x = -Math.PI / 2; scene.add(m); return m; };
-    const los = flatM(new THREE.PlaneGeometry(0.3, 53.333), '#38bdf8', 0.9), fd = flatM(new THREE.PlaneGeometry(0.34, 53.333), '#fde047', 0.9);
-    los.position.y = fd.position.y = 0.02;
-    const cache = {};
-    const ctex = (key, w, h, paint) => cache[key] || (cache[key] = tex(w, h, paint));
-    const chipTex = (team, label) => ctex('c' + team + label, 128, 128, g => {
-      const t = teams[team];
-      g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.fillStyle = team === 0 ? t.color : '#f8fafc'; g.fill();
-      g.lineWidth = 12; g.strokeStyle = team === 0 ? '#0f172a' : t.color; g.stroke();
-      if (label) { g.fillStyle = team === 0 ? '#0f172a' : '#' + new THREE.Color(t.color).multiplyScalar(0.55).getHexString();
-        g.font = '800 46px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(label, 64, 67); }
-    });
-    const spriteM = (map, size) => { const s = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false })); s.scale.set(size, size, 1); scene.add(s); return s; };
-    const ringT = ctex('ring', 128, 128, g => { g.beginPath(); g.arc(64, 64, 54, 0, Math.PI * 2); g.lineWidth = 10; g.strokeStyle = '#fbbf24'; g.stroke(); });
-    const dotT = ctex('dot', 32, 32, g => { g.beginPath(); g.arc(16, 16, 12, 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill(); });
-    const ballT = ctex('ball', 96, 64, g => { g.beginPath(); g.ellipse(48, 32, 40, 24, 0, 0, Math.PI * 2); g.fillStyle = '#8a4a1f'; g.fill(); g.lineWidth = 5; g.strokeStyle = '#f8fafc'; g.stroke(); });
-    const burstT = ctex('burst', 128, 128, g => { g.translate(64, 64); g.fillStyle = '#fde68a'; g.beginPath();
-      for (let i = 0; i < 20; i++) { const r = i % 2 ? 22 : 58, a = i / 20 * Math.PI * 2; g.lineTo(Math.cos(a) * r, Math.sin(a) * r); } g.closePath(); g.fill(); });
-    const CHIP = 1.6, CY = 0.85;
-    const ring = spriteM(ringT, 2.15), ballS = spriteM(ballT, 0.9); ballS.material.depthTest = false;
-    const shadow = flatM(new THREE.CircleGeometry(0.24, 16), '#000000', 0.45);
-    const dots = Array.from({ length: 44 }, () => spriteM(dotT, 0.28));
-    const trail = Array.from({ length: 16 }, () => flatM(new THREE.CircleGeometry(0.22, 12), '#fbbf24', 0.8));
-    const aimG = new THREE.Group(); [Math.PI / 4, -Math.PI / 4].forEach(a => { const m = flatM(new THREE.PlaneGeometry(1.6, 0.24), '#fbbf24', 0.95);
-      scene.remove(m); m.rotation.z = a; m.position.y = 0.04; aimG.add(m); }); scene.add(aimG);
-    const bursts = Array.from({ length: 6 }, () => { const s = spriteM(burstT, 1); s.material.depthTest = false; return s; });
-    const pulses = Array.from({ length: 3 }, () => { const s = spriteM(ringT, 1); s.material.depthTest = false; return s; });
-    let chips = [];
-    function reload() {
-      chips.forEach(c => scene.remove(c));
-      const f = film();
-      chips = f.team.map((t, k) => {
-        const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: chipTex(t, SKILL.has(f.pos[k]) ? f.pos[k] : ''), alphaTest: 0.4 }));
-        s.scale.set(CHIP, CHIP, 1); scene.add(s); return s;
-      });
-      const p = R.plays[state.idx];
-      los.visible = f.kind !== 'kickoff'; los.position.x = toX(f.los / 10, f.dir);
-      fd.visible = (f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p);
-      fd.position.x = toX(f.los / 10 + togo(p), f.dir);
-    }
-    function resize() {
-      const w = screen.clientWidth, h = screen.clientHeight;
-      renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
-    }
-    function draw(m) {
-      m.P.forEach((q, k) => {
-        const down = q.flags & 4;
-        chips[k].position.set(q.X, down ? 0.3 : CY, q.Z);
-        chips[k].material.opacity = down ? 0.6 : 1;
-      });
-      ring.visible = m.carrier >= 0;
-      if (ring.visible) ring.position.copy(chips[m.carrier].position);
-      trail.forEach((d, i) => { const q = m.trail[i]; d.visible = !!q; if (q) { d.position.set(q.X, 0.035, q.Z); d.material.opacity = 0.85 * q.a; } });
-      dots.forEach((d, i) => { const q = m.flight[i]; d.visible = !!q; if (q) d.position.set(q.X, q.Y + 0.2, q.Z); });
-      if (m.ball) {
-        ballS.visible = true; ballS.position.set(m.ball.X, Math.max(0.3, m.ball.Y) + 0.2, m.ball.Z);
-        shadow.visible = m.ball.Y > 0.6; shadow.position.set(m.ball.X, 0.04, m.ball.Z);
-        aimG.visible = m.ball.Y > 1.2 && m.ball.tX != null; if (aimG.visible) aimG.position.set(m.ball.tX, 0, m.ball.tZ);
-      } else {
-        shadow.visible = false; aimG.visible = false;
-        ballS.visible = m.carrier >= 0; if (ballS.visible) ballS.position.set(m.P[m.carrier].X, CY - 0.05, m.P[m.carrier].Z);
-      }
-      bursts.forEach((s, i) => { const b = m.bursts[i]; s.visible = !!b; if (b) { s.position.set(b.X, 1.0, b.Z); s.scale.set(0.8 + b.k * 1.9, 0.8 + b.k * 1.9, 1); s.material.opacity = 1 - b.k; } });
-      pulses.forEach((s, i) => { const b = m.pulses[i]; s.visible = !!b; if (b) { s.position.set(b.X, CY, b.Z); s.scale.set(1.3 + b.k * 2.4, 1.3 + b.k * 2.4, 1); s.material.opacity = 1 - b.k; } });
-      camera.position.set(camX.v, CH, CZ); camera.lookAt(camX.v, 0, LOOKZ);
-      renderer.render(scene, camera);
-    }
-    const v = new THREE.Vector3();
-    function project(X, Z, h) {
-      v.set(X, h, Z).project(camera);
-      return { x: (v.x + 1) / 2 * screen.clientWidth, y: (1 - v.y) / 2 * screen.clientHeight, behind: v.z > 1 };
-    }
-    const ray = new THREE.Raycaster(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), hit = new THREE.Vector3();
-    function window4() {
-      return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => { ray.setFromCamera({ x, y }, camera); return ray.ray.intersectPlane(ground, hit) ? [hit.x, hit.z] : null; });
-    }
-    B = { reload, resize, draw, project, window4 };
-    resize(); reload();
-    return B;
-  }
-  window.addEventListener('resize', () => { if (fitPix() && still) still(); if (B) B.resize(); });
+  window.addEventListener('resize', () => { if (fitPix() && still) still(); });
 
   // ── names and call-outs, over whichever camera is on ────────────────────────
   const CALL = { 'catch': 'CATCH', 'tackle': 'TACKLE', 'interception': 'PICKED OFF', 'sack': 'SACK', 'recovery': 'RECOVERED',
@@ -2445,15 +2999,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   function findKickCall(f, p) {
     kickCall = null;
     if (f.kind !== 'kick') return;
-    const word = /blocked/i.test(p.text) ? 'BLOCKED' : /no good|misses/i.test(p.text) ? 'NO GOOD' : /is good|converts/i.test(p.text) ? 'GOOD!' : null;
+    const word = /blocked/i.test(p.text) ? 'BLOCKED' : /no good|misses/i.test(p.text) ? 'NO GOOD' : /is good|converts/i.test(p.text) ? "IT'S GOOD!" : null;
     if (!word) return;
     const fr = f.frames.filter(r => r[1]);
     const at = fr.find(r => r[1][0] >= 1100) || fr[fr.length - 1];
     if (at) kickCall = { t: at[2], word };
   }
-  function project(X, Z, hOver, hBroad) {
-    if (kickCamOn()) return projKick(X, Z, hOver);
-    return state.view === 'over' ? projOver(X, Z, hOver) : B.project(X, Z, hBroad);
+  function project(X, Z, h) {
+    return kickCamOn() ? projKick(X, Z, h) : projOver(X, Z, h);
   }
   // the plates at the feet: how far under his feet (pix px, past the ring), his surname (the last word that is not a
   // generation: "Freed Marinara Jr." is Marinara Jr.), and where they go once all are placed
@@ -2464,34 +3017,12 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if (w.length < 2) return nm;
     return GEN.test(w[w.length - 1]) && w.length > 2 ? w[w.length - 2] + ' ' + w[w.length - 1] : w[w.length - 1];
   }
-  // ⚠️ A PLATE KEEPS OFF THE PLAYERS AND OFF THE OTHER PLATES. Top to bottom, a plate that would sit on one already placed
-  // moves down below it (a few at most: past that it stays and the two overlap, see-through); then a plate over any other
-  // man's body -- feet to helmet, the sprite's box on screen -- fades (`.under`) so he shows through it.
-  function settlePlates(m, plates) {
-    const s = pix.clientWidth / PW, bodyH = 26, bodyW = 7;
-    const bodies = m.P.map((q, k) => { const f = project(q.X, q.Z, 0, 0), h = project(q.X, q.Z, bodyH, 1.9); return { k, x0: f.x - bodyW * s, x1: f.x + bodyW * s, y0: h.y, y1: f.y }; });
-    plates.forEach(p => { p.w = p.e.offsetWidth; p.h = p.e.offsetHeight; });
-    plates.sort((a, b) => a.y - b.y);
-    const placed = [];
-    for (const p of plates) {
-      for (let n = 0; n < 3; n++) {
-        const o = placed.find(q => Math.abs(q.x - p.x) < (q.w + p.w) / 2 && p.y < q.y + q.h && p.y + p.h > q.y);
-        if (!o) break;
-        p.y = o.y + o.h + 1;
-      }
-      p.e.style.top = p.y + 'px';
-      placed.push(p);
-      const x0 = p.x - p.w / 2, x1 = p.x + p.w / 2;
-      const over = bodies.some(b => b.k !== p.k && x0 < b.x1 && x1 > b.x0 && p.y < b.y1 && p.y + p.h > b.y0);
-      p.e.classList.toggle('under', over && p.k !== m.carrier);
-    }
-  }
   // ⚠️ THE PLATES ARE ON THE GRASS, UNDER EVERY MAN (owner, 2026-11-23: *"the nameplates are still pretty intrusive. can we
   // make it so that they always appear behind other players and never on top?"*). As page tags over the canvas they sat on
   // top of whoever stood below a man's feet, faded or not. Now each view draws them itself, after the ground, the shadows
   // and the carrier's ring and before any man, the ball or an effect, so everything on the field covers them. Plates
-  // that would sit on each other still stack down (a few at most). The broadcast camera and the old plate over the head
-  // keep the page tags (`labels`).
+  // that would sit on each other still stack down (a few at most). The old plate over the head is a page tag (`labels`).
+  // The broadcast camera is gone (owner, 2026-11-25: *"I think we can get rid of the broadcast view altogether"*).
   // ⚠️ WHO IS ON THE FIELD, THEN WHO IS IN THE PLAY (owner, 2026-11-24: *"at the start of the play, we showed all the players
   // in larger name plates so viewers can see where everyone is. then when the play starts, reduce the size and only show
   // them on players involved in the play. so whoever possesses the ball, defenders around the ball carrier, the
@@ -2578,6 +3109,32 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     g.restore();
   }
+  // ⚠️ A SCORE IS CALLED WITH THE SCORE (owner, 2026-11-28: *"we need to have the touchdown callout show the new score (and
+  // maybe an animation that first shows the scoring teams old score and then updates to the new score in an arcadey
+  // fashion). field goals also need this same scoring callout but instead of touchdown it says field goal (safeties too)"*).
+  // One card for all three: the scoring club's chip with its crest and the word, the man who scored, and both clubs'
+  // scores under them, home first as on the scorebug. The scorer's number shows the score before for `SCORE_FROM`
+  // seconds, then counts up a point a tick and pops when it lands.
+  const SCORE_FROM = 0.8, SCORE_TICK = 0.07, SCORE_POP = 0.3;
+  function scoredSide(p) {
+    const b = p.before || [p.home, p.away], a = [p.home ?? b[0], p.away ?? b[1]];
+    return a[0] - b[0] > a[1] - b[1] ? 0 : a[1] - b[1] > 0 ? 1 : -1;
+  }
+  function scoreLine(p, side, age) {
+    const b = p.before || [p.home, p.away], a = [p.home ?? b[0], p.away ?? b[1]], d = Math.round(a[side] - b[side]);
+    const k = age < SCORE_FROM ? 0 : Math.min(d, Math.floor((age - SCORE_FROM) / SCORE_TICK) + 1);
+    const landed = SCORE_FROM + (d - 1) * SCORE_TICK, pop = k === d && age - landed < SCORE_POP;
+    return '<span class="tdscore">' + [0, 1].map(t => {
+      const ab = teams[t].abbr, n = t === side ? (k === d ? a[t] : b[t] + k) : a[t];
+      return `<span class="${t === side ? 'up' : ''}">${CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : ''}${esc(ab)}<b${pop ? ' class="pop"' : ''}>${n}</b></span>`;
+    }).join('') + '</span>';
+  }
+  function scoreCard(word, side, name, p, age) {
+    const ab = teams[side].abbr;
+    return `<span class="tdrow">${CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : ''}<span>${word}</span></span>` +
+           (name ? `<span class="tdname">${esc(String(name).toUpperCase())}</span>` : '') + scoreLine(p, side, age);
+  }
+  const SCORE_LIFE = 3.2;
   function labels(m) {
     const f = film(), mode = $('names').value, t = state.t;
     const cn = m.carrier >= 0 ? f.names[String(m.carrier)] : null, ct = m.carrier >= 0 ? f.team[m.carrier] : -1;
@@ -2586,30 +3143,32 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       litRow.el = (cn && ROWS[ct] && ROWS[ct][cn]) || null; litRow.name = cn; litRow.team = ct;
       if (litRow.el) litRow.el.classList.add('carrier');
     }
-    const foot = mode !== 'heads', plates = [], onCanvas = foot && state.view === 'over';   // the pixel views draw their own (`drawPlates`)
-    const PW = foot && !onCanvas ? plateWeights(m) : null;
+    const heads = mode === 'heads';                                     // the plates at the feet are drawn on the field (`drawPlates`)
     labelEls.forEach((e, k) => {
       if (!e) return;
       const T = effectTime(), hitNow = FXL.some(x => (x.kind === 'hit' || x.kind === 'bighit') && x.who === k && T >= x.t && T < x.t + 0.6);
-      const show = foot ? mode !== 'none' && !!PW && PW.w[k] > 0.02 : !hitNow;   // over his head it steps aside for the hit
-      if (!show || onCanvas) { e.hidden = true; return; }
-      const p = foot ? project(m.P[k].X, m.P[k].Z, -FOOT_DROP, -0.35) : project(m.P[k].X, m.P[k].Z, 34, 1.9);
-      const nm = e.firstChild, want = foot ? e.dataset.short : e.dataset.full;
-      if (nm.textContent !== want) nm.textContent = want;
+      if (!heads || hitNow) { e.hidden = true; return; }                // over his head it steps aside for the hit
+      const p = project(m.P[k].X, m.P[k].Z, 34);
+      if (e.firstChild.textContent !== e.dataset.full) e.firstChild.textContent = e.dataset.full;
       e.hidden = p.behind; e.style.left = p.x + 'px'; e.style.top = p.y + 'px';
-      if (foot) e.style.setProperty('--w', PW.w[k].toFixed(2));
-      e.className = 'tag' + (foot ? ' foot' + (PW.size > 0.5 ? ' big' : '') : '') + (k === m.carrier ? ' ball' : (mode === 'heads' ? ' dim' : '')) + (POW && k === POW.who && effectTime() >= POW.t ? ' pow' : '');
-      if (foot && !p.behind) plates.push({ e, k, x: p.x, y: p.y });
+      e.className = 'tag' + (k === m.carrier ? ' ball' : ' dim') + (POW && k === POW.who && effectTime() >= POW.t ? ' pow' : '');
     });
-    if (plates.length) settlePlates(m, plates);
     const lab = $('labels');
-    lab.querySelectorAll('.call').forEach(e => e.remove());
+    lab.querySelectorAll('.call, .tick').forEach(e => e.remove());
     const kt = state.phase === 'live' ? t : (kickCamOn() ? duration() + state.wait : null);
-    if (!FXI && kickCall && kt != null && kt >= kickCall.t && kt <= kickCall.t + KC_LINGER + 0.5) {
-      const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14, POST_TOP + 1);
-      const e = document.createElement('div'); e.className = 'call'; e.textContent = kickCall.word;
-      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
+    if (kickCall && kt != null && kt >= kickCall.t && kt <= kickCall.t + KC_LINGER + 0.5) {
+      const p = project(toX(110, f.dir), 0, Math.round(POST_TOP * HB) + 14);
+      const good = kickCall.word !== 'NO GOOD' && kickCall.word !== 'BLOCKED';
+      callOut(lab, kickCall.word, 'kick ' + (good ? 'good' : 'nogood'), p, kt - kickCall.t, KC_LINGER + 0.5, !good);
     }
+    // the field goal's card, once the view has cut back from behind the kicker (`KC_LINGER`): its score, and the kicker
+    { const pp = R.plays[state.idx], side = scoredSide(pp);
+      if (state.phase === 'post' && f.kind === 'kick' && pp.playType === 'FieldGoal' && side >= 0 && !kickCamOn()) {
+        const age = state.wait - KC_LINGER, kk = f.pos.indexOf('K');
+        if (age >= 0 && age <= SCORE_LIFE)
+          callOut(lab, 'FIELD GOAL', 'team td', { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 }, age, SCORE_LIFE, false, teams[side].color,
+                  scoreCard('FIELD GOAL', side, kk >= 0 && f.names ? f.names[String(kk)] : null, pp, age));
+      } }
     // a call made at the whistle stays up past it: the film ends there, and SACK, TOUCHDOWN and SAFETY are whistle calls
     const tc = effectTime();
     if (tc < 0) return;
@@ -2627,11 +3186,156 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
       if (ev.who < 0 || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
-      if (tc < when || tc > when + 1.8) continue;
-      const p = project(m.P[ev.who].X, m.P[ev.who].Z, 46, 2.6);
-      const e = document.createElement('div'); e.className = 'call' + (ev.great ? ' great' : ''); e.textContent = word;
-      e.style.left = p.x + 'px'; e.style.top = p.y + 'px'; lab.appendChild(e);
+      // ⚠️ A RECOVERY SAYS WHOSE BALL IT IS (owner, 2026-11-25: *"its hard to tell who recovered fumbles"*). The man who falls
+      // on it is mostly an unnamed lineman at the bottom of a pile, and RECOVERED did not say for which side, so the call is
+      // the club's own chip, as on the scorebug: DET BALL! on Detroit's colour. FUMBLE gives way to it rather than stacking.
+      // Only a change of hands is emphatic (owner, the same day): the side that had it falling on it is BUF RECOVERS, in its
+      // colour, at a call's usual size. Who had it is the fumbler's side (the offense, or the returner's on a muffed punt).
+      let life = 1.8, cls = ev.great ? 'great' : '', team = null;
+      if (ev.kind === 'recovery') {
+        const side = f.team[ev.who], c = teams[side];
+        const fum = f.events.filter(r => r.kind === 'fumble' && r.who >= 0 && r.f <= ev.f).pop();
+        const had = fum ? f.team[fum.who] : offOf(f);
+        if (side === had) { word = c.abbr + ' RECOVERS'; cls = 'own'; } else { word = c.abbr + ' BALL!'; cls = 'team'; }
+        team = c.color;
+      }
+      // ⚠️ TOUCHDOWN IS THE SCORING CLUB'S OWN CHIP (owner, 2026-11-26: *"make the touchdown callout more prominent like the
+      // turnover callout"*), as BALL! is, a size up, and it stays a little longer
+      // ...and it is the screen's, not the scorer's: a splash in the middle of the field (owner, the same day: *"I'm looking for
+      // it to be in the center of the screen"*)
+      // ...and it is TOUCHDOWN!, with the scoring club's crest and the scorer's name (owner, 2026-11-27). A man the film has
+      // no name for (an unnamed lineman falling on a loose ball in the end zone) leaves the name off.
+      let centre = false, html = null, card = null;
+      if (word === 'TOUCHDOWN' && ev.kind === 'whistle') {
+        const side = f.team[ev.who], c = teams[side];
+        cls = 'team td'; team = c.color; life = SCORE_LIFE; centre = true; word = 'TOUCHDOWN!';
+        card = { side, name: f.names && f.names[String(ev.who)] };
+      }
+      // ...and a safety is the defense's score, on the same card (the man who made the tackle in the end zone is not named)
+      const pp = R.plays[state.idx];
+      if (word === 'SAFETY' && ev.kind === 'whistle' && scoredSide(pp) >= 0) {
+        const side = scoredSide(pp);
+        cls = 'team td'; team = teams[side].color; life = SCORE_LIFE; centre = true;
+        card = { side, name: null };
+      }
+      if (ev.kind === 'fumble') {
+        const rec = f.events.find(r => r.kind === 'recovery' && r.who >= 0 && r.f >= ev.f);
+        if (rec) life = Math.max(0.4, Math.min(life, f.frames[Math.min(rec.f, f.frames.length - 1)][2] - when));
+      }
+      // it animates on its own age but stays up as long in the play as before: FUMBLE still hands over to BALL! at the recovery
+      const age = fxAge(when, tc), span = life + (age - (tc - when));
+      if (age < 0 || age > span) continue;
+      if (card) html = scoreCard(word, card.side, card.name, pp, age);
+      callOut(lab, word, cls, centre ? { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 } : project(m.P[ev.who].X, m.P[ev.who].Z, 46), age, span, false, team, html);
     }
+    downCalls(lab, m, f, tc);
+    ticker(lab, m, f);
+  }
+  // ⚠️ FIRST DOWN AND FOURTH DOWN ARE CALLED (owner, 2026-11-26: *"I'd also like to see first down and fourth down
+  // callouts"*). FIRST DOWN pops over the man who carries it past the line to gain, the moment he does (the yellow-line
+  // flash's own moment); on fourth down it is 4TH DOWN CONVERSION!, bigger. A fourth down that comes up short is the
+  // defense's: TURNOVER ON DOWNS on its colour at the whistle. (A GOING FOR IT banner before the snap was tried and dropped,
+  // owner 2026-11-26.)
+  const goesForIt = p => p.down === 4 && (p.playType === 'Run' || p.playType === 'Pass') && !/^fake/i.test(p.text || '');   // a fake is not announced
+  function downCalls(lab, m, f, tc) {
+    const p = R.plays[state.idx];
+    const fd = FXL.find(x => x.kind === 'first');
+    if (fd && fd.who >= 0 && m.P[fd.who]) {
+      const age = fxAge(fd.t, tc), life = 1.6;
+      if (age >= 0 && age <= life) callOut(lab, p.down === 4 ? '4TH DOWN CONVERSION!' : 'FIRST DOWN', p.down === 4 ? 'great' : 'first',
+                                           project(m.P[fd.who].X, m.P[fd.who].Z, 64), age, life);
+    }
+    // ⚠️ 4TH DOWN IS COMING (owner, 2026-11-26: *"when the team doesnt convert on 3rd down, it calls out the fact that 4th down
+    // is coming up"*): a third down that falls short ends on 4TH DOWN, over the spot of the next snap (`END.gather`)
+    if (p.down === 3 && p.playResult === '4th Down' && !p.isTurnover && !/fumbles.*recover/i.test(p.text || '') && END && END.gather) {
+      const w = f.events.find(e => e.kind === 'whistle');
+      const at = w ? evTime(f, w) : duration(), age = fxAge(at, tc);
+      if (age >= 0 && age <= 2.4) callOut(lab, '4TH DOWN', 'fourth', project(END.gather.X, END.gather.Z, 70), age, 2.4);
+    }
+    if (goesForIt(p) && p.playResult === 'Turnover On Downs') {
+      const w = f.events.find(e => e.kind === 'whistle' && e.who >= 0) || f.events[f.events.length - 1];
+      const at = w ? evTime(f, w) : duration(), age = fxAge(at, tc), who = w && w.who >= 0 ? w.who : -1;
+      const def = teams[1 - offOf(f)];
+      if (who >= 0 && m.P[who] && age >= 0 && age <= 2.4) callOut(lab, 'TURNOVER ON DOWNS', 'team', project(m.P[who].X, m.P[who].Z, 64), age, 2.4, false, def.color);
+    }
+  }
+  // ⚠️ THE YARDAGE TICKER (owner, 2026-11-26, the arcade juice). A counter beside the ball carrier, his yards from the line
+  // read off his own position. ⚠️ ONLY ON A GAIN THAT IS ALREADY SOMETHING (owner, the same day: *"it should only appear on
+  // positive plays after about 5 yards, basically showing that its already a decent gain and its still going. on anything
+  // under 5 yards, just show it at the end of the play, including negative yards"*): it wakes at `TICK_FROM` yards and
+  // stays up to the whistle, then holds where he went down and fades; a play that never got there shows its yards only at
+  // the whistle (a loss and a sack too), where he went down. Its stages by length (*"yellow at first, then orange amber,
+  // then red, each larger"*): yellow, amber from `TICK_AMBER`, red from `TICK_RED` (flames were tried, behind it and in
+  // the digits, and dropped).
+  // Only the offense's runs and catches (and a scramble); nothing on an incompletion, a throwaway or a turnover.
+  const TICK_FROM = 5, TICK_AMBER = 15, TICK_RED = 30;
+  let tick = null;
+  function ticker(lab, m, f) {
+    const p = R.plays[state.idx];
+    if (!(f.kind === 'run' || f.kind === 'pass') || !(p.playType === 'Run' || p.playType === 'Pass')) return;
+    if (!tick || tick.idx !== state.idx) tick = { idx: state.idx, shown: false, gone: false, pos: null, gain: 0 };
+    const off = offOf(f), stage = g => g >= TICK_RED ? 'red' : g >= TICK_AMBER ? 'amber' : 'yellow';
+    let show = null;
+    if (state.phase === 'live') {
+      const k = m.carrier;
+      if (k >= 0 && f.team[k] !== off) tick.gone = true;                                    // a turnover takes it away
+      else if (k >= 0 && m.P[k] && !tick.gone) {
+        const gain = f.dir * (m.P[k].X - toX(f.los / 10, f.dir));
+        tick.pos = { X: m.P[k].X, Z: m.P[k].Z }; tick.gain = gain;
+        if (!tick.shown && gain >= TICK_FROM) tick.shown = true;
+        if (tick.shown) show = { n: Math.trunc(gain), X: m.P[k].X, Z: m.P[k].Z, cls: stage(gain), a: 1, pop: 1 };
+      }
+    } else if (state.phase === 'post' && !tick.gone && tick.pos) {
+      const official = typeof p.yardsGained === 'number' ? Math.round(p.yardsGained) : Math.trunc(tick.gain);
+      if (tick.shown) {                                                                     // it was up: hold, then fade
+        const a = 1 - (state.wait - 0.6) / 0.6;
+        if (a > 0) show = { n: official, X: tick.pos.X, Z: tick.pos.Z, cls: stage(official), a: Math.min(1, a), pop: 1 };
+      } else {
+        // never got going: the yards at the whistle, unless the ball was never caught or run (an incompletion, a throwaway)
+        const caught = f.events.some(e => e.kind === 'catch' && e.who >= 0 && f.team[e.who] === off && e.loose == null);
+        const sacked = f.events.some(e => e.kind === 'whistle' && e.how === 'sacked');
+        const ran = f.kind === 'run' || caught || sacked || tick.gain > 0.5;
+        const age = state.wait - 0.1, life = 1.8;
+        if (ran && age >= 0 && age <= life) {
+          const step = Math.floor(age / 0.05);
+          show = { n: official, X: tick.pos.X, Z: tick.pos.Z, cls: official < 0 ? 'loss' : '', a: Math.max(0, Math.min(1, (life - age) / 0.35)),
+                   pop: [0.5, 0.85, 1.2, 1.12, 1.04][step] ?? 1, end: true };
+        }
+      }
+    }
+    if (!show) return;
+    const q = project(show.X, show.Z, 22), e = document.createElement('div');
+    e.className = 'tick' + (show.cls ? ' ' + show.cls : '');
+    e.innerHTML = (show.n > 0 ? '+' : '') + show.n + '<small>YDS</small>';
+    e.style.left = (q.x + 14) + 'px'; e.style.top = q.y + 'px'; e.style.opacity = show.a.toFixed(2);
+    const big = show.cls === 'red' ? 1.5 : show.cls === 'amber' ? 1.22 : show.end ? 1.2 : 1;      // a short play's yards are read at a glance
+    if (big !== 1) e.style.fontSize = `calc(var(--fz, 1) * clamp(9px, 1.05vw, 14px) * ${big})`;
+    if (show.pop !== 1) { e.style.transform = `translate(0, -50%) scale(${show.pop})`; e.style.transformOrigin = '0 50%'; }
+    lab.appendChild(e);
+  }
+  // one call-out at `age` seconds of its `life`: it pops in past full size and settles (stepped, like the sprites), drifts
+  // up a little, a miss shakes side to side for its first half second, and it fades over its last 0.35 s
+  function callOut(lab, word, cls, p, age, life, shake, team, html) {
+    const step = Math.floor(age / 0.05);                                // 20 steps a second, the pixel art's cadence
+    const pop = [0.5, 0.85, 1.2, 1.12, 1.04][step] ?? 1;
+    const lift = Math.min(step, 24) * 0.5;                              // px up, over its first 1.2 s
+    const dx = shake && step < 10 ? [0, 3, -3, 2, -2, 1, -1][step % 7] : 0;
+    const e = document.createElement('div'); e.className = 'call' + (cls ? ' ' + cls : '');
+    if (html) e.innerHTML = html; else e.textContent = word;
+    e.style.left = (p.x + dx) + 'px'; e.style.top = (p.y - lift) + 'px';
+    e.style.transform = `translate(-50%, -100%) scale(${pop})`;
+    e.style.opacity = Math.max(0, Math.min(1, (life - age) / 0.35)).toFixed(2);
+    if (team) { const ink = inkOn(team); e.style.setProperty('--team', team); e.style.setProperty('--ink', ink); if (ink === '#ffffff') e.classList.add('dark'); }
+    lab.appendChild(e);
+    // ⚠️ KEPT ON THE SCREEN (owner, 2026-11-27: *"if a catch happens on the top sideline, all the callouts happen above where
+    // the viewer cuts off"*). A call stands over the man, and the far sideline is the top of the screen, so it went off the
+    // top; one at the end of the field went off the side. It is moved in until it fits, a few pixels from the edge.
+    // With no room over him it goes under him instead (a call stands some 50 rows over his feet), clear of the ticker
+    // and the plates beside him.
+    const EDGE = 6, w = e.offsetWidth * pop, h = e.offsetHeight * pop, W = lab.clientWidth, sc = pix.clientWidth / PW;
+    const over = p.y - lift, under = p.y + 80 * sc + h + lift;
+    const top = over - h >= EDGE ? over : Math.max(h + EDGE, under), left = Math.max(w / 2 + EDGE, Math.min(W - w / 2 - EDGE, p.x + dx));
+    e.style.left = left + 'px'; e.style.top = top + 'px';
   }
 
   // ── the all-22 inset ────────────────────────────────────────────────────────
@@ -2644,8 +3348,7 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     mg.strokeStyle = 'rgba(255,255,255,.25)'; mg.lineWidth = 1;
     for (let yd = 10; yd <= 110; yd += 10) { mg.beginPath(); mg.moveTo(yd * sx, 0); mg.lineTo(yd * sx, H); mg.stroke(); }
     let corners;
-    if (state.view === 'over') { const a = (camPx + 0) / S - 10, b = (camPx + PW) / S - 10; corners = [[a, -HALF], [b, -HALF], [b, HALF], [a, HALF]]; }
-    else corners = B.window4();
+    { const a = (camPx + 0) / S - 10, b = (camPx + PW) / S - 10; corners = [[a, -HALF], [b, -HALF], [b, HALF], [a, HALF]]; }
     if (corners.every(Boolean)) {
       mg.beginPath(); corners.forEach(([x, z], i) => { const px = x * sx, pz = (z + HALF) * sz; i ? mg.lineTo(px, pz) : mg.moveTo(px, pz); });
       mg.closePath(); mg.fillStyle = 'rgba(251,191,36,.10)'; mg.fill(); mg.strokeStyle = 'rgba(251,191,36,.8)'; mg.lineWidth = 2; mg.stroke();
@@ -2664,7 +3367,63 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // otherwise toward its own side of the spot. The next play opens with the offense breaking the huddle into formation.
   const hash = (k, salt) => { const x = Math.sin(k * 12.9898 + salt * 78.233 + state.idx * 3.7) * 43758.5453; return x - Math.floor(x); };
   const isScrimmage = f => f.kind === 'run' || f.kind === 'pass';
-  let END = null, CARRY = null, PRE_LEN = 1.6;
+  let END = null, CARRY = null, FROM = null, PRE_LEN = 1.6;
+  // ⚠️ NO CUT BETWEEN PLAYS (owner, 2026-11-28: *"instead of having the camera cut away after every play, everything happens
+  // live on the field"*). Where everyone is as the gap ends (`handOff`, CARRY) is where each man of the next play walks
+  // into his spot from (`preModel`, FROM): the same named man first -- every club's named men play both ways under the same
+  // name, so a change of possession keeps who is who -- then the same slot on the same club, then the nearest teammate
+  // left. The walk takes as long as its longest (`PRE_LEN`, 1.6-4 s, the gap counted from the snap); a walk of more than
+  // `CUT_YDS` (the half, or men leaving the field) is a cut, as on television. The field goal keeps its cut to the camera
+  // behind the kicker (owner: *"the kicker cut is what would actually happen"*).
+  const CUT_YDS = 30;
+  function matchCarry(carry, f) {
+    if (!carry) return null;
+    const fr0 = f.frames[0][0], used = new Set(), from = [];
+    const spots = f.team.map((t, k) => ({ k, team: t, X: toX(fr0[5 * k] / 10, f.dir), Z: toZ(fr0[5 * k + 1] / 10, f.dir),
+                                          name: f.names ? f.names[String(k)] || null : null, slot: (f.slots || [])[k] }));
+    const take = (sp, j) => { used.add(j); from[sp.k] = carry[j]; };
+    spots.forEach(sp => { if (!sp.name) return; const j = carry.findIndex((c, i) => !used.has(i) && c.team === sp.team && c.name === sp.name); if (j >= 0) take(sp, j); });
+    spots.forEach(sp => { if (from[sp.k]) return; const j = carry.findIndex((c, i) => !used.has(i) && c.team === sp.team && !c.name && c.slot === sp.slot); if (j >= 0) take(sp, j); });
+    const pairs = [];
+    spots.forEach(sp => { if (from[sp.k]) return; carry.forEach((c, i) => { if (!used.has(i) && c.team === sp.team && !c.name) pairs.push([Math.hypot(c.X - sp.X, c.Z - sp.Z), sp, i]); }); });
+    pairs.sort((a, b) => a[0] - b[0]).forEach(([, sp, i]) => { if (!from[sp.k] && !used.has(i)) take(sp, i); });
+    spots.forEach(sp => { if (from[sp.k]) return; carry.forEach((c, i) => { if (!from[sp.k] && !used.has(i) && c.team === sp.team) take(sp, i); }); });
+    let far = 0;
+    spots.forEach(sp => { const c = from[sp.k]; if (c) far = Math.max(far, Math.hypot(c.X - sp.X, c.Z - sp.Z)); });
+    return far > CUT_YDS ? null : { from, far };
+  }
+  const preLenFor = far => Math.max(1.6, Math.min(4.0, far / 6 + 0.9));
+  // ⚠️ THE CUT TO THE LINE-UP (owner, 2026-11-28: *"we show the teams huddling and then cut to when they're lining up
+  // again"*). After a huddle's gap the next play opens on the offense out of the huddle and walking up to the line
+  // (`CUT_UP` of the way from a huddle eight yards behind it) and the defense a step off its spots; the walk-on is at a
+  // walk (`cutPreLen`), and the huddle's time has come off the clock in the cut (`clockNow`). A kickoff is lined up already.
+  const CUT_UP = 0.6;
+  const cutPreLen = far => Math.max(2.6, Math.min(4.2, far / 3.2 + 1.0));
+  function cutCarry(nf) {
+    if (!nf || nf.kind === 'kickoff') return null;
+    const fr0 = nf.frames[0][0], dir = nf.dir, losX = toX(nf.los / 10, dir), off = offOf(nf);
+    return nf.team.map((team, k) => {
+      const X = toX(fr0[5 * k] / 10, dir), Z = toZ(fr0[5 * k + 1] / 10, dir);
+      const name = nf.names ? nf.names[String(k)] || null : null, slot = (nf.slots || [])[k];
+      if (team !== off) return { X: X + dir * (1.2 + hash(k, 41) * 1.6), Z: Z + (hash(k, 42) - 0.5) * 2, team, name, slot };
+      const a = hash(k, 43) * Math.PI * 2, r = 1.6 + hash(k, 44) * 1.4;
+      const hx = losX - dir * 8 + Math.cos(a) * r, hz = Math.sin(a) * r * 1.3;
+      return { X: hx + (X - hx) * CUT_UP, Z: hz + (Z - hz) * CUT_UP, team, name, slot };
+    });
+  }
+  const CELEB_GROUP = { stoic: 'stoic', chill: 'stoic', cool: 'stoic', melancholy: 'stoic', perfectionist: 'stoic', paranoid: 'stoic',
+                        cursed: 'stoic', alien: 'stoic', android: 'stoic', fossil: 'stoic', ghost: 'stoic', mystic: 'stoic', poetic: 'stoic',
+                        prophet: 'stoic', sleepwalker: 'stoic', time_traveler: 'stoic',
+                        lively: 'show', goofy: 'show', wholesome: 'show', vain: 'show', dramatic: 'show', prankster: 'show',
+                        superstitious: 'show', oblivious: 'show', knight: 'show',
+                        fiery: 'fiery', unhinged: 'fiery', trash_talker: 'fiery' };
+  const DANCES = ['robot', 'chicken', 'shuffle'], DANCE_FPS = { robot: 4, chicken: 5, shuffle: 5 };
+  const HIGH_STEP_DISCIPLINE = 75;      // below it a fiery man high-steps an uncontested run in (league discipline: mean 77, 41-100)
+  const UNCONTESTED_YDS = 5;            // nobody on the other side this near him at the whistle
+  const CELEB_SECS = 1.3;               // a first down, a sack or a takeaway celebrated before he walks back
+  const PERSONA = (() => { const o = {}; [R.home, R.away].forEach(t => (t.roster || []).forEach(p => {
+    o[p.name] = { group: CELEB_GROUP[p.personality] || null, disc: p.discipline != null ? p.discipline : 80 }; })); return o; })();
+  const personaOf = k => { const nm = film().names && film().names[String(k)]; return nm ? PERSONA[nm] || null : null; };
   const SPOT_DRIVEN_BACK = 10;           // yards: how far ahead of a man driven back his forward-progress spot is trusted (`endOf`)
   const FALL_ON = 0.45;                  // yards a tackled man goes on past where he was brought down (`endOf`)
   const SLIDE_ON = 1.5;                  // ...and a man sliding feet first, on the seat of his pants
@@ -2687,7 +3446,8 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     const nx = R.plays[state.idx + 1];
     // a reel skips plays, so the next item is not always the next play: f.next is where the game really snapped next
     // (null when that was a kick). A reel built before it existed trusts the next item, as it always did.
-    const follows = !!nx && (!('next' in f) || (!!f.next && nx.film.los === f.next.los && nx.film.dir === f.next.dir));
+    // (the game's own guess, live, can be a few tenths off the line the next tape draws: within half a yard is the same snap)
+    const follows = !!nx && (!('next' in f) || (!!f.next && Math.abs(nx.film.los - f.next.los) <= 10 && nx.film.dir === f.next.dir));
     // where the men gather: a tackled carrier's spot is the next snap, but a dead ball is not (a touchback, an
     // incompletion, a kick through the uprights), so with no carrier they gather at the next snap, beside the man
     // holding the ball when the next item is that play; with no next snap known, back at this play's line
@@ -2703,17 +3463,39 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     const flows = follows && isScrimmage(f) && isScrimmage(nx.film) && nx.offense === p.offense;
     const offTeam = p.offense === R.home.abbr ? 0 : 1;
+    // ⚠️ THE OFFENSE HUDDLES AFTER EVERY PLAY THAT KEEPS THE BALL (owner, 2026-11-27: *"after each non scoring or turnover
+    // play, the offense should all congregate into a huddle"*). It used to need the next play in hand, and live it never is
+    // at the whistle, so on the site nobody huddled. Where the next snap is comes with the play (`f.next`, the game's own
+    // guess live, `Game._filmNextSnap`), with the side that will have the ball; the next item's own line when it is here.
+    // At the end of the first or third quarter that line is at the other end (owner: *"teams need to move to the new
+    // yardline at the other end of the field"*), and the huddle walks there.
+    const nextSnap = f.next ? f.next : flows ? { los: nx.film.los, dir: nx.film.dir, offense: nx.offense } : null;
+    const huddle = !!nextSnap && isScrimmage(f) && !p.isTouchdown && !p.isTurnover &&
+      (nextSnap.offense ? nextSnap.offense === p.offense : flows);
+    if (huddle && carrier < 0) gather = { X: toX(nextSnap.los / 10, nextSnap.dir), Z: gather.Z };
+    else if (huddle && Math.abs(toX(nextSnap.los / 10, nextSnap.dir) - gather.X) > 15) gather = { X: toX(nextSnap.los / 10, nextSnap.dir), Z: 0 };
+    // ⚠️ AFTER A FIELD GOAL OR A TRY, EVERYBODY GOES TO HIS SIDELINE (owner, 2026-11-27): the kickoff comes next, by other men
+    const kickOff = f.kind === 'kick';
     // where each man walks to
+    const hurry = !!(gapOf(state.idx) || {}).hurry;
     const goals = out.map((e, k) => {
       const team = f.team[k], slot = (f.slots || [])[k];
-      if (flows) {
-        const g = nx.film, j = (g.slots || []).indexOf(slot);
-        const losX = toX(g.los / 10, g.dir);
+      if (kickOff) return sidelineSpot(k, team);
+      if (huddle) {
+        const g = flows ? nx.film : null, j = g ? (g.slots || []).indexOf(slot) : -1, dir = nextSnap.dir;
+        const losX = toX(nextSnap.los / 10, dir);
+        // ⚠️ NO HUDDLE (the game's gap, `gapOf`): the offense goes straight to the line -- to his spot in the next play
+        // when it is here, else a step or two behind the ball, across the field about where he is -- and the walk-on sets it
+        if (team === offTeam && hurry) {
+          if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) - g.dir * 0.5, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+          return { X: losX - dir * (1 + hash(k, 7) * 4), Z: Math.max(-HALF + 3, Math.min(HALF - 3, e.Z * 0.6)) };
+        }
         if (team === offTeam) {                                           // the huddle, eight yards behind the next line
           const a = hash(k, 5) * Math.PI * 2, r = 1.6 + hash(k, 6) * 1.4;
-          return { X: losX - g.dir * 8 + Math.cos(a) * r, Z: Math.sin(a) * r * 1.3 };
+          return { X: losX - dir * 8 + Math.cos(a) * r, Z: Math.sin(a) * r * 1.3 };
         }
         if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * 2, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+        return { X: losX + dir * (3 + hash(k, 7) * 7), Z: (hash(k, 8) - 0.5) * 26 };   // the defense, waiting on its side of the ball
       }
       const side = team === offTeam ? -1 : 1, dirOff = f.dir;
       return { X: gather.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + gather.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
@@ -2815,10 +3597,180 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
         tacklers.forEach(t => { if (t.wrapped || hash(t.k, 11) < 0.5) { out[t.k].down = true; out[t.k].falling = true; out[t.k].dx = c.X - out[t.k].X || out[t.k].dx; } });
       }
     }
-    return { men: out, carrier, spot, gather, goals, flows, scorer, runIn, incomplete: carrier < 0 && !!b, mark };
+    const celeb = celebrationsFor(f, out, carrier, scorer, w, offTeam, runIn);
+    return { men: out, carrier, spot, gather, goals, flows, huddle, nextSnap, scorer, runIn, incomplete: carrier < 0 && !!b, mark, celeb };
   }
+  // ⚠️ THE CELEBRATIONS, BY PERSONALITY (owner, 2026-11-25: *"personality celebrations"*; the moves chosen 2026-11-27). Only a
+  // named man has a personality (`roster.rosterOf`), and it falls in one of three groups (`CELEB_GROUP`):
+  //   - stoic: a touchdown is handed to the official (he walks it over to the back judge) or dropped where he stands;
+  //     nothing else is celebrated.
+  //   - showman: a touchdown is spiked (the ball flies off the turf) and then danced, the robot, the chicken or the
+  //     shuffle at random (owner: *"all three, randomly selected"*); a first down or a great catch is pointed out; a sack or
+  //     a takeaway is danced.
+  //   - fiery: everything is flexed, and a low-discipline man (`HIGH_STEP_DISCIPLINE`) high-steps the last yards of an
+  //     uncontested run to the end zone.
+  // Each choice is the play's own (`hash`), so a replay celebrates the same way.
+  function celebrationsFor(f, out, carrier, scorer, w, offTeam, runIn) {
+    const res = { scorer: null, men: [] };
+    if (scorer >= 0 && runIn) {
+      const who = personaOf(scorer), dirX = runIn.x1 > 60 ? 1 : -1;
+      if (who && who.group) {
+        if (who.group === 'stoic') {
+          if (hash(scorer, 21) < 0.5) {
+            const refX = Math.max(0.6, Math.min(119.4, runIn.x1 + dirX * 4)), refZ = Math.max(-HALF + 2, Math.min(HALF - 2, runIn.z1 + (hash(scorer, 22) - 0.5) * 4));
+            res.scorer = { kind: 'ref', refX, refZ };
+          } else res.scorer = { kind: 'drop' };
+        } else if (who.group === 'show') res.scorer = { kind: 'spike', dance: DANCES[Math.floor(hash(scorer, 23) * DANCES.length)] };
+        else res.scorer = { kind: 'flex', highStep: who.disc < HIGH_STEP_DISCIPLINE &&
+          out.every((o, j) => f.team[j] === f.team[scorer] || Math.hypot(o.X - out[scorer].X, o.Z - out[scorer].Z) >= UNCONTESTED_YDS) };
+        res.scorer.dirX = dirX;
+      }
+      return res;
+    }
+    // a first down or a great catch: the carrier; a sack: the man who made it; a takeaway: the man who has it
+    const fd = FXL.find(x => x.kind === 'first'), great = f.events.some(e => e.kind === 'catch' && e.great);
+    const add = (k, moment) => {
+      if (k < 0 || res.men.some(x => x.k === k)) return;
+      const who = personaOf(k);
+      if (!who || !who.group || who.group === 'stoic') return;
+      res.men.push({ k, kind: who.group === 'fiery' ? 'flex' : moment === 'first' ? 'point' : 'dance',
+                     dance: DANCES[Math.floor(hash(k, 23) * DANCES.length)], face: f.team[k] === offTeam ? f.dir : -f.dir });
+    };
+    if (w && w.how === 'sacked' && w.by >= 0) add(w.by, 'sack');
+    if (carrier >= 0 && isScrimmage(f) && f.team[carrier] !== offTeam) add(carrier, 'takeaway');
+    if (carrier >= 0 && isScrimmage(f) && f.team[carrier] === offTeam && (fd || great)) add(carrier, 'first');
+    return res;
+  }
+  // the scorer after he has stopped in the end zone, `s` seconds on: where he is, what he is doing, and where the ball is
+  // (null while it is in his frame: the spike's wind-up, the drop's hold, the walk over to the official)
+  function scorerCeleb(cs, s, ri) {
+    const X1 = ri.x1, Z1 = ri.z1, dx = cs.dirX;
+    const walk = (fromX, fromZ, toX, toZ, t0, sp) => {
+      const d = Math.hypot(toX - fromX, toZ - fromZ), go = Math.max(0, Math.min(d, (s - t0) * sp));
+      return { X: fromX + (d ? (toX - fromX) / d * go : 0), Z: fromZ + (d ? (toZ - fromZ) / d * go : 0), moving: go < d - 0.05, dx: toX - fromX, dz: toZ - fromZ, T: d / sp };
+    };
+    if (cs.kind === 'spike') {
+      const out = { X: X1, Z: Z1, dx, ball: null };
+      if (s < 0.35) Object.assign(out, { pose: 'spike', frame: 0 });
+      else if (s < 0.75) Object.assign(out, { pose: 'spike', frame: 1 });
+      else { const d = DANCE_FPS[cs.dance]; Object.assign(out, { pose: cs.dance, frame: Math.floor((s - 0.75) * d) % animCount(cs.dance) }); }
+      if (s >= 0.45) out.ball = spikeBall(X1 + dx * 0.7, Z1, dx, s - 0.45);
+      return out;
+    }
+    if (cs.kind === 'flex') return { X: X1, Z: Z1, dx, pose: 'flex', frame: Math.floor(s * 2.6) % 2, ball: { X: X1 + dx * 0.6, Z: Z1 + 0.3, Y: 0, rest: true } };
+    if (cs.kind === 'drop') {
+      if (s < 0.5) return { X: X1, Z: Z1, dx, pose: 'handBall', frame: 0, ball: null };
+      const ball = dropBall(X1 + dx * 0.5, Z1, dx, s - 0.5);
+      if (s < 0.9) return { X: X1, Z: Z1, dx, pose: 'stand', ball };
+      const m = walk(X1, Z1, X1 - dx * 8, Z1, 0.9, 1.4);
+      return { X: m.X, Z: m.Z, dx: m.moving ? m.dx : dx, pose: m.moving ? 'walk' : 'stand', speed: m.moving ? 1.4 : 0, ball };
+    }
+    // to the official: walk it over, hold it out, hand it to him, walk back to the field
+    const tx = cs.refX - dx * 1.1, tz = cs.refZ, go = walk(X1, Z1, tx, tz, 0, 1.6), at = go.T;
+    const held = { X: cs.refX - dx * 0.35, Z: cs.refZ + 0.05, Y: 1.0, rest: false, held: true };
+    if (s < at) return { X: go.X, Z: go.Z, dx: go.dx || dx, pose: 'walkCarry', frame: Math.floor(s * 8) % animCount('walkCarry'), ball: null };
+    if (s < at + 0.35) return { X: tx, Z: tz, dx, pose: 'handBall', frame: 0, ball: null };
+    if (s < at + 0.8) return { X: tx, Z: tz, dx, pose: 'handBall', frame: 1, ball: s < at + 0.6 ? null : held };
+    const back = walk(tx, tz, tx - dx * 7, tz, at + 0.8, 1.4);
+    return { X: back.X, Z: back.Z, dx: back.moving ? back.dx : dx, pose: back.moving ? 'walk' : 'stand', speed: back.moving ? 1.4 : 0, ball: held };
+  }
+  // the spiked ball: into the turf in front of him, then off it high and away, each bounce lower, rolling to a stop
+  function spikeBall(X0, Z0, dx, t) {
+    const hops = [[0.8, 2.0, 4.5], [0.5, 0.8, 3.0], [0.3, 0.3, 2.0]];   // [seconds, height yd, yd/s along]
+    let X = X0, u = t;
+    for (const [T, h, v] of hops) {
+      if (u < T) { const k = u / T; return { X: X + dx * v * u, Z: Z0, Y: 4 * h * k * (1 - k), rest: false }; }
+      X += dx * v * T; u -= T;
+    }
+    return { X: X + dx * Math.min(1.2, u * 1.5), Z: Z0, Y: 0, rest: true };
+  }
+  // the dropped ball: out of his hands to the turf, a small bounce, still
+  function dropBall(X0, Z0, dx, t) {
+    if (t < 0.25) return { X: X0, Z: Z0, Y: 1.0 * (1 - t / 0.25), rest: false };
+    if (t < 0.6) { const k = (t - 0.25) / 0.35; return { X: X0 + dx * 0.4 * k, Z: Z0, Y: 0.4 * 4 * k * (1 - k), rest: false }; }
+    return { X: X0 + dx * 0.4, Z: Z0, Y: 0, rest: true };
+  }
+  // ── a break in the gap: a timeout sends everybody to his sideline, halftime and the final whistle off the field ──
+  // (owner, 2026-11-27: *"at half time, teams need to leave the field"*, *"on a timeout, teams need to go to thier
+  // sideline"*). The break is the next play's (`breakList`) or, live, the game's current one (`LIVE.brk`), which can
+  // arrive part way through the gap, so the men set off from wherever the gap's own walk has them at that moment.
+  function sidelineSpot(k, team) {                                       // in front of his club's area (`AREAS`), far side
+    const a = AREAS[team];
+    return { X: a.x0 + 2 + hash(k, 31) * (a.x1 - a.x0 - 4), Z: -HALF - 0.5 - hash(k, 32) * 0.9 };
+  }
+  // ...and the end of the first or third quarter takes the next snap to the other end: its line is the same yards from
+  // that side's own goal, the way it now attacks (the game can know only after the next huddle has run the clock out)
+  function breakMode() {
+    if (state.phase !== 'post') return null;
+    const bs = state.idx < R.plays.length - 1 ? breakList(state.idx)
+      : LIVE ? (LIVE.over ? [{ kind: 'final' }] : LIVE.brk ? [LIVE.brk] : []) : [];
+    if (bs.some(b => b.kind === 'final')) return 'final';
+    if (bs.some(b => b.kind === 'half')) return 'leave';
+    const q = bs.find(b => b.kind === 'quarter' && (b.ended === 1 || b.ended === 3));
+    if (q && END.nextSnap && END.nextSnap.offense && END.huddle) return 'ends' + q.ended;
+    return bs.some(b => b.kind === 'timeout') ? 'sideline' : null;
+  }
+  const LEG_FROM = 1.2;                                                  // a break's walk starts no sooner than this into the gap
   function postModel(tau) {
+    const E = END, mode = breakMode();
+    if (mode !== E.mode) {
+      E.mode = mode; E.legAt = mode ? Math.max(tau, LEG_FROM) : null;
+      E.legFrom = mode ? postGap(E.legAt).P.map(q => ({ X: q.X, Z: q.Z })) : null;
+    }
+    const m = postGap(tau);
+    E.camX = null;
+    if (!mode || tau < E.legAt) return m;
+    const f = film(), endX = E.gather.X < 60 ? -18 : 138;                  // off the field: out past the nearer end
+    // ⚠️ THE FINAL WHISTLE (owner, 2026-11-28: *"when the game ends. the losing team should start slowly wandering off toward
+    // the direction of their bench and the winning team should congregate together and celebrate"*): the winners gather
+    // near where the last play ended and celebrate in a knot; the losers walk off toward their area on the far sideline
+    // (`AREAS`), slowly and not together. A tie sends both teams off.
+    let fin = null;
+    if (mode === 'final') {
+      const lp = R.plays[state.idx], h = lp.home ?? 0, a = lp.away ?? 0;
+      fin = { win: h > a ? 0 : a > h ? 1 : -1, X: Math.max(15, Math.min(105, E.spot.X)), Z: Math.max(-HALF + 6, Math.min(HALF - 6, E.spot.Z)) };
+      E.camX = null;
+    }
+    let ends = null;
+    if (mode.startsWith('ends')) {
+      const ns = E.nextSnap, off = ns.offense === R.home.abbr ? 0 : 1, q2 = +mode.slice(4) + 1;
+      const dir = (off === 0 ? 1 : -1) * (q2 % 2 ? 1 : -1), losX = toX(ns.los / 10, dir);
+      ends = { off, dir, losX }; E.camX = losX;
+    }
+    m.P.forEach((q, k) => {
+      const F = E.legFrom[k];
+      let G;
+      if (fin) {
+        const won = q.team === fin.win, a = hash(k, 5) * Math.PI * 2, r = 1.2 + hash(k, 6) * 2.2;
+        G = won ? { X: fin.X + Math.cos(a) * r, Z: fin.Z + Math.sin(a) * r * 0.8 } : sidelineSpot(k, q.team);
+        const sp = won ? 4.5 + hash(k, 4) * 1.5 : 1.1 + hash(k, 3) * 0.5, start = E.legAt + hash(k, 2) * (won ? 0.6 : 2.5);
+        const wx = G.X - F.X, wz = G.Z - F.Z, d = Math.hypot(wx, wz), go = Math.max(0, Math.min(d, (tau - start) * sp));
+        if (tau < start) return;
+        Object.assign(q, { X: F.X + (d ? wx / d * go : 0), Z: F.Z + (d ? wz / d * go : 0), frame: null });
+        if (go < d - 0.05) Object.assign(q, { pose: sp > 2.8 ? 'run' : 'walk', speed: sp, dx: wx || q.dx, lat: f.dir * wz });
+        else if (won) Object.assign(q, { pose: 'celebrate', frame: Math.floor((tau + hash(k, 7)) * 3) % 2, speed: 0, lat: null, dx: fin.X - q.X || q.dx });
+        else Object.assign(q, { pose: 'stand', speed: 0, lat: null });
+        return;
+      }
+      if (ends) {
+        const a = hash(k, 5) * Math.PI * 2, r = 1.6 + hash(k, 6) * 1.4;
+        G = q.team === ends.off ? { X: ends.losX - ends.dir * 8 + Math.cos(a) * r, Z: Math.sin(a) * r * 1.3 }
+                                : { X: ends.losX + ends.dir * (3 + hash(k, 7) * 7), Z: (hash(k, 8) - 0.5) * 26 };
+      } else G = mode === 'sideline' ? sidelineSpot(k, q.team) : { X: endX, Z: (hash(k, 33) - 0.5) * 20 };
+      const sp = (ends ? 6 : mode === 'leave' ? 4.2 : 3.4) * (0.85 + hash(k, 3) * 0.3), start = E.legAt + hash(k, 2) * 0.8;
+      const wx = G.X - F.X, wz = G.Z - F.Z, d = Math.hypot(wx, wz), go = Math.max(0, Math.min(d, (tau - start) * sp));
+      if (tau < start || d < 0.25) return;
+      Object.assign(q, { X: F.X + wx / d * go, Z: F.Z + wz / d * go, frame: null });
+      if (go < d - 0.05) Object.assign(q, { pose: sp > 2.8 ? 'run' : 'walk', speed: sp, dx: wx || q.dx, lat: f.dir * wz });
+      else Object.assign(q, { pose: 'stand', speed: 0, lat: null, dx: (ends ? ends.losX : E.gather.X) - q.X || q.dx });
+    });
+    m.carrier = -1; m.official = null;
+    if (!m.ball || !m.ball.rest) m.ball = { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
+    return m;
+  }
+  function postGap(tau) {
     const f = film(), E = END, P = [], ri = E.runIn;
+    let scorerBall, official = null;                                      // the scorer's celebration: the ball, the back judge
     const scoringTeam = E.scorer >= 0 ? f.team[E.scorer] : -1;
     for (let k = 0; k < E.men.length; k++) {
       const e = E.men[k], tc = Math.min(tau, 0.7), c = tc - tc * tc / 1.4, team = f.team[k];
@@ -2831,12 +3783,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
       const travel = (G, start, fast) => {
         const wx = G.X - cX, wz = G.Z - cZ, d = Math.hypot(wx, wz);
-        const sp = fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
+        // (a gap that cuts to the line-up has no need to get there in time: nobody runs a long way back, `cutting`)
+        const sp = fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(cutting(state.idx) ? 5.0 : d > 30 ? 7.5 : 6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
         if (tau <= start || d < 0.25) return null;
         const go = Math.min(d, (tau - start) * sp);
         return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, dz: wz, moving: go < d - 0.05, sp };
       };
       let setFrame = null;                                                 // (not `frame`: that is the page's draw loop)
+      const mcFound = E.celeb ? E.celeb.men.find(x => x.k === k) : null;
+      const mc = mcFound && has(mcFound.kind === 'point' ? 'pointFwd' : mcFound.kind === 'flex' ? 'flex' : mcFound.dance) ? mcFound : null;
+      const mc0 = Math.max(0.35, up ? up + 0.45 : 0);
       if (e.sliding && tau < up) { pose = 'slide'; setFrame = tau < 0.12 ? 0 : 1; }   // onto the hip, then on along the turf
       else if (e.kneeling && tau < up) { pose = 'takeKnee'; setFrame = tau < 0.12 ? 0 : 1; }   // down on the knee, the ball kept
       else if (e.falling && tau < 0.2) pose = 'dive';                     // on his way down
@@ -2845,26 +3801,48 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else if (k === E.scorer) {                                          // on into the end zone, then the celebration
         const u = Math.min(1, tau / ri.T), ease = 1 - (1 - u) * (1 - u);
         X = ri.x0 + (ri.x1 - ri.x0) * ease; Z = ri.z0 + (ri.z1 - ri.z0) * ease; dx = ri.x1 - ri.x0;
+        const cs = E.celeb && E.celeb.scorer;
         pose = u < 1 ? 'run' : 'celebrate'; speed = u < 1 ? 6 : 0;
         if (u < 1) lat = f.dir * (ri.z1 - ri.z0);
+        if (cs && u < 1 && cs.highStep && has('highStep')) { pose = 'highStep'; setFrame = Math.floor(tau * 8) % 4; lat = null; }
+        else if (cs && u >= 1) {
+          const c = scorerCeleb(cs, tau - ri.T, ri);
+          X = c.X; Z = c.Z; dx = c.dx; pose = c.pose; speed = c.speed || 0; lat = null;
+          if (c.frame != null) setFrame = c.frame;
+          scorerBall = c.ball;
+          if (cs.kind === 'ref') official = { X: cs.refX, Z: cs.refZ, left: cs.dirX > 0 };
+        }
       } else if (scoringTeam >= 0 && team === scoringTeam) {              // his teammates come running to him
-        const a = hash(k, 5) * Math.PI * 2, r = 1.2 + hash(k, 6) * 1.5;
-        const G = { X: ri.x1 + Math.cos(a) * r, Z: ri.z1 + Math.sin(a) * r * 0.8 };
-        const m = travel(G, Math.max(0.3, up + 0.45) + hash(k, 2) * 0.6, true);
-        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'run' : 'celebrate'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
+        // ⚠️ THEY LEAVE HIM ROOM FOR HIS CELEBRATION (2026-11-27): running straight onto his spot, they buried the spike and
+        // the dance under the pile. With a celebration they stop in a wider ring and come once it has had its moment; a
+        // stoic scorer, walking it to the official or away from a dropped ball, is met on his way back out of the end zone.
+        const cs = E.celeb && E.celeb.scorer;
+        const walksOff = cs && (cs.kind === 'ref' || cs.kind === 'drop');
+        const cX0 = walksOff ? (cs.kind === 'ref' ? cs.refX : ri.x1) - cs.dirX * 8 : ri.x1, cZ0 = walksOff && cs.kind === 'ref' ? cs.refZ : ri.z1;
+        const a = hash(k, 5) * Math.PI * 2, r = cs && !walksOff ? 2.8 + hash(k, 6) * 1.4 : 1.2 + hash(k, 6) * 1.5;
+        const G = { X: cX0 + Math.cos(a) * r, Z: cZ0 + Math.sin(a) * r * 0.8 };
+        const wait = !cs ? 0 : cs.kind === 'spike' ? ri.T + 1.6 : cs.kind === 'flex' ? ri.T + 0.9 : ri.T + 0.6;
+        const m = travel(G, Math.max(0.3, up + 0.45) + hash(k, 2) * 0.6 + wait, true);
+        if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : cX0 - m.X; pose = m.moving ? 'run' : 'celebrate'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
       } else if (scoringTeam >= 0) {                                      // the other side: slows up and drifts off
         const back = ri.x1 > 60 ? -1 : 1;
         const m = travel({ X: cX + back * (2 + hash(k, 7) * 4), Z: cZ * 0.85 }, 1.0 + hash(k, 2) * 1.2, false);
         if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'walk' : 'stand'; speed = m.moving ? 1 : 0; lat = f.dir * (m.moving ? m.dz : ri.z1 - m.Z); }
         else pose = speed > 1.5 ? 'run' : 'stand';
+      } else if (mc && tau >= mc0 && tau < mc0 + CELEB_SECS) {             // his celebration, where he got up
+        X = cX; Z = cZ; dx = mc.face; speed = 0; lat = null;
+        const s = tau - mc0;
+        if (mc.kind === 'point') { pose = 'pointFwd'; setFrame = s < 0.25 ? 0 : 1; }
+        else if (mc.kind === 'flex') { pose = 'flex'; setFrame = Math.floor(s * 2.6) % 2; }
+        else { pose = mc.dance; setFrame = Math.floor(s * DANCE_FPS[mc.dance]) % animCount(mc.dance); }
       } else {                                                            // back to the huddle, or to his side of the ball
-        const start = Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9;
+        const start = Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9 + (mc ? CELEB_SECS : 0);
         const m = travel(E.goals[k], start, false);
         if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
         if (pose === 'stand') {
-          const away = E.flows && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
+          const away = E.huddle && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
           lat = away ? null : f.dir * (E.gather.Z - Z);                   // looking at the middle of the huddle, across the field or along it
           dx = away ? -dx : (E.gather.X - X) || dx;
         }
@@ -2873,15 +3851,16 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     }
     const carryT = E.scorer >= 0 ? ri.T : E.carrier >= 0 && E.men[E.carrier].kneeling ? E.men[E.carrier].kneeling : 0.7;
     const carrying = E.carrier >= 0 && tau < carryT;
-    const ball = carrying ? null : { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
-    return { P, carrier: carrying ? E.carrier : -1, ball, trail: [], flight: [], bursts: [], pulses: [], kick: false };
+    let ball = carrying ? null : { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
+    if (scorerBall !== undefined) ball = scorerBall;                     // the celebration has it (null: in his frame)
+    return { P, carrier: carrying ? E.carrier : -1, ball, trail: [], flight: [], bursts: [], pulses: [], kick: false, official };
   }
   function preModel(tau) {
     const f = film(), dir = f.dir, P = [], fr = f.frames[0][0];
     for (let k = 0; k < f.team.length; k++) {
       const FX = toX(fr[5 * k] / 10, dir), FZ = toZ(fr[5 * k + 1] / 10, dir), face = fr[5 * k + 2] * Math.PI / 180;
       let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand', lat = null;   // lat: his heading across the field while he comes out (see `postModel`)
-      const from = CARRY && CARRY[(f.slots || [])[k] + ':' + f.team[k]];
+      const from = FROM && FROM[k];
       let arrived = true;
       if (from) {
         const delay = 0.15 + hash(k, 9) * 0.35, wx = FX - from.X, wz = FZ - from.Z, d = Math.hypot(wx, wz);
@@ -2911,16 +3890,29 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   }
 
   // ── the drive, loading a play ───────────────────────────────────────────────
-  $('hAbbr').textContent = R.home.abbr; $('hAbbr').style.background = R.home.color;
-  $('aAbbr').textContent = R.away.abbr; $('aAbbr').style.background = R.away.color;
+  $('hAbbr').textContent = R.home.abbr; $('hAbbr').style.background = R.home.color; $('hAbbr').style.color = inkOn(R.home.color);
+  $('aAbbr').textContent = R.away.abbr; $('aAbbr').style.background = R.away.color; $('aAbbr').style.color = inkOn(R.away.color);
+  [['hCrest', R.home], ['aCrest', R.away]].forEach(([id, t]) => { if (CRESTS[t.abbr]) { $(id).src = CRESTS[t.abbr]; $(id).hidden = false; } });
+  if (BROADCAST) {                                                        // the stats, a panel on the screen (`body.broadcast #boxPanel`)
+    const bp = $('boxPanel'), btn = document.createElement('button');
+    screen.appendChild(bp); bp.querySelector('h2').firstChild.textContent = 'Player stats ';
+    btn.type = 'button'; btn.className = 'statsBtn'; btn.textContent = 'STATS'; btn.setAttribute('aria-pressed', 'false');
+    btn.addEventListener('click', () => {
+      const on = screen.classList.toggle('stats-on');
+      btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? 'HIDE STATS' : 'STATS';
+    });
+    screen.appendChild(btn);
+    document.title = `Live: ${R.away.abbr} at ${R.home.abbr}`;
+  }
   const list = $('plays');
-  R.plays.forEach((p, i) => {
+  R.plays.forEach((p, i) => addPlayRow(p, i));
+  function addPlayRow(p, i) {                                             // one row of the play list (live: as each play comes in)
     const b = document.createElement('button'); b.type = 'button'; b.className = 'row';
     const color = p.offense === R.home.abbr ? R.home.color : R.away.color;
     b.innerHTML = `<span class="bar" style="background:${color}"></span><span class="sit">${p.offense} · ${sit(p)} · ${esc(p.yardLine || '')} · Q${p.quarter} ${p.timeRemaining}</span><span class="txt">${esc(p.text)}</span>`;
     b.addEventListener('click', () => { CARRY = null; load(i); state.playing = true; syncPlay(); });
     list.appendChild(b);
-  });
+  }
   function fade() {
     const el = $('fade'); el.style.transition = 'none'; el.style.opacity = '1';
     requestAnimationFrame(() => requestAnimationFrame(() => { el.style.transition = 'opacity .45s ease'; el.style.opacity = '0'; }));
@@ -3047,12 +4039,14 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       DIVES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], sx: Math.sign(m.off[0]) };
     }
   }
-  function load(i) {
+  function load(i, cut) {
     state.idx = Math.max(0, Math.min(R.plays.length - 1, i));
-    state.t = 0; state.phase = 'pre'; state.wait = 0;
+    state.t = 0; state.phase = 'pre'; state.wait = 0; state.gapT = 0; state.rp = null; state.rpDone = false;
     const p = R.plays[state.idx], f = p.film;
-    PRE_LEN = CARRY ? 2.6 : 1.6;
-    if (!CARRY && camX.ready) fade();
+    const mc = matchCarry(CARRY, f);
+    FROM = mc ? mc.from : null;
+    PRE_LEN = mc ? (cut ? cutPreLen(mc.far) : preLenFor(mc.far)) : 1.6;
+    if ((cut || !FROM) && camX.ready) fade();
     hits = [];
     for (let j = 1; j < f.frames.length; j++) for (let k = 0; k < f.team.length; k++) {
       const now = f.frames[j][0][5 * k + 3], before = f.frames[j - 1][0][5 * k + 3];
@@ -3079,6 +4073,19 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     findEffects(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
+    FIRE = null;
+    if (rel) {
+      const i0 = f.frames.indexOf(rel), b = f.frames.slice(i0).find(r => r[1] && r[2] >= rel[2] + 0.25);
+      const v = b ? Math.hypot(b[1][0] - rel[1][0], b[1][1] - rel[1][1], b[1][2] - rel[1][2]) / 10 / (b[2] - rel[2]) : 0;
+      if (v >= FIRE_SPEED) {
+        const done = f.events.find(e => ['catch', 'dropped', 'broken up', 'interception'].includes(e.kind) && evTime(f, e) > release);
+        const down = f.frames.find(r => r[2] > release + 0.2 && (!r[1] || r[1][2] < 6));
+        const end = done ? evTime(f, done) : down ? down[2] : duration();
+        const at = f.frames.filter(r => r[1]).reduce((a, r) => Math.abs(r[2] - end) < Math.abs(a[2] - end) ? r : a);
+        const reach = Math.hypot(at[1][0] - rel[1][0], at[1][1] - rel[1][1]) / 10;
+        if (reach >= FIRE_REACH) FIRE = { speed: v, reach, end };
+      }
+    }
     // a field goal or a punt: the kick is the last moment the ball is low (held, or on the foot) before it climbs past 2.5 yd
     KICK = null;
     if (f.kind === 'kick' || f.kind === 'punt' || f.kind === 'kickoff') {
@@ -3130,24 +4137,68 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       const e = labelEls[k]; if (!e) return null;
       return { name: e.dataset.short, col: teams[t].color };   // the name alone: a rating made it obtrusive (owner, 2026-11-24)
     });
-    if (B) B.reload();
     scoreBug(true);
     $('hPoss').textContent = p.offense === R.home.abbr ? '◀' : ''; $('aPoss').textContent = p.offense === R.away.abbr ? '◀' : '';
-    $('clock').textContent = `Q${p.quarter} ${p.timeRemaining}`;
+    $('clock').innerHTML = `<span class="q">${p.quarter <= 4 ? 'Q' + p.quarter : 'OT'}</span> ${esc(p.timeRemaining || '')}`;
+    scoreBug.txt = null;                                                  // the live clock takes over on the next frame (`clockNow`)
     $('dd').textContent = sit(p);
     $('third').classList.remove('on');
     [...list.children].forEach((c, k) => c.setAttribute('aria-current', k === state.idx ? 'true' : 'false'));
     const row = list.children[state.idx];
-    if (row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop - list.offsetTop - 8;
-    if (!camX.ready || !CARRY) { camX.v = toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir); camX.ready = true; }
+    if (row && row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop - list.offsetTop - 8;
+    if (!camX.ready || !FROM || cut) { camX.v = toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir); camX.ready = true; frame.cut = true; }
     CARRY = null;
   }
   // where everyone is at the end of the gap, handed to the next play when it is the same offense's snap
-  function handOff() {
-    if (!END || !END.flows) { CARRY = null; return; }
+  function handOff(cut) {
+    CLOCK_IN = clockNow();                                               // the clock as the gap hands over (`clockNow`)
+    if (cut) { CARRY = cutCarry(R.plays[state.idx + 1].film); return; }
+    if (!END) { CARRY = null; return; }
     const m = postModel(state.wait), f = film();
-    CARRY = {};
-    m.P.forEach((q, k) => { CARRY[(f.slots || [])[k] + ':' + f.team[k]] = { X: q.X, Z: q.Z }; });
+    CARRY = m.P.map((q, k) => ({ X: q.X, Z: q.Z, team: f.team[k], name: f.names ? f.names[String(k)] || null : null, slot: (f.slots || [])[k] }));
+  }
+
+  // ── the replay (`RP_HALF`, `film_live.replayFor`) ─────────────────────────────────────────────────────────────────
+  // when in the gap it starts: once the whistle's call-outs are done -- a score's card (`SCORE_FROM` + `SCORE_LIFE`) first
+  function rpStartOf(p) { return (p.isTouchdown || p.playResult === 'Safety') ? 4.1 : 3.1; }
+  // where the replay is: {on: showing the replay's frames, t: the tape time, cover: the wipe, 0 off to 1 across, dir}
+  function rpView() {
+    const rp = state.rp; if (!rp) return null;
+    const r = rp.r, L = rpLen(r), el = rp.el;
+    const wipe = u => u < RP_COVER ? { k: u / RP_COVER, off: false } : u < RP_COVER + RP_HOLD ? { k: 1, off: false } : { k: (u - RP_COVER - RP_HOLD) / (RP_HALF - RP_COVER - RP_HOLD), off: true };
+    const cut = RP_COVER + RP_HOLD / 2;
+    let on, t, w = null;
+    if (el < RP_HALF) { on = el >= cut; t = r.t0; w = wipe(el); }
+    else if (el > L - RP_HALF) { const u = el - (L - RP_HALF); on = u < cut; t = r.t1; w = wipe(u); }
+    else { on = true; t = r.t0 + (el - RP_HALF) * r.rate; }
+    return { on, t: Math.min(t, duration()), w, r };
+  }
+  function drawWipe(RV) {
+    const el = $('wipe'), tag = $('rptag');
+    if (!RV || !RV.w) { if (el.style.visibility !== 'hidden') el.style.visibility = 'hidden'; }
+    else {
+      const team = teams[RV.r.side] || R.home, ab = team.abbr;
+      if (el.dataset.ab !== ab) {
+        el.dataset.ab = ab; el.style.background = team.color; el.style.color = inkOn(team.color);
+        el.style.setProperty('--wd', shadeHex(team.color, -0.45));
+        el.innerHTML = (CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '') + '<span>REPLAY</span>';
+      }
+      const ease = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+      const x = RV.w.off ? 130 * ease(RV.w.k) : -130 * (1 - ease(RV.w.k));
+      el.style.visibility = 'visible'; el.style.transform = `translateX(${x.toFixed(1)}%) skewX(-12deg)`;
+    }
+    if (RV && RV.on) {
+      const team = teams[RV.r.side] || R.home, ab = team.abbr;
+      if (tag.dataset.ab !== ab) {
+        tag.dataset.ab = ab; tag.style.setProperty('--rt', team.color);
+        tag.innerHTML = (CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '') + 'REPLAY <i>SLO-MO</i>';
+      }
+    }
+  }
+  function shadeHex(hex, k) {                                          // a darker (k < 0) or lighter shade of a #rrggbb
+    const n = parseInt(String(hex || '#333333').replace('#', '').padEnd(6, '0').slice(0, 6), 16);
+    const c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => Math.round(k < 0 ? v * (1 + k) : v + (255 - v) * k));
+    return '#' + c.map(v => v.toString(16).padStart(2, '0')).join('');
   }
 
   // ── the clock: the huddle breaking, the play, the whistle, the gap, the next snap ─────────────────────────────────
@@ -3158,32 +4209,66 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     updateBox();
     if (state.playing) {
       if (state.phase === 'pre') { state.wait += dt; if (state.wait >= PRE_LEN) { state.phase = 'live'; state.wait = 0; } }
+      else if (state.phase === 'live' && joltHold > 0) {                                     // the hit-stop (`JOLTS`)
+        const d = Math.min(joltHold, dt * state.speed);
+        joltHold -= d; if (joltLog.length) joltLog[joltLog.length - 1].held += d;
+      }
       else if (state.phase === 'live') {
-        state.t = Math.min(duration(), state.t + dt * state.speed);
-        if (state.t >= duration()) { state.phase = 'post'; state.wait = 0; $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
+        let nt = Math.min(duration(), state.t + dt * state.speed);
+        const j = JOLTS.find(x => !joltFired.has(x) && x.t > state.t && x.t <= nt);
+        if (j) { joltFired.add(j); nt = j.t; joltHold = j.stop; joltShake = { at: now, power: j.power }; joltLog.push({ t: j.t, held: 0 }); }
+        state.t = nt;
+        if (state.t >= duration()) { state.phase = 'post'; state.wait = 0; state.gapT = 0; $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
+      } else if (state.phase === 'post' && state.rp) {
+        state.rp.el += dt * state.speed;                                 // the replay: the gap's walk stands still...
+        state.gapT += dt * state.speed;                                  // ...and the game clock does not (`clockNow`)
+        if (state.rp.el >= rpLen(state.rp.r)) state.rp = null;
       } else if (state.phase === 'post') {
-        state.wait += dt * state.speed;
-        const more = state.idx < R.plays.length - 1, nextPre = END && END.flows ? 2.6 : 1.6;
-        const left = state.pace - nextPre - state.wait;
+        state.wait += dt * state.speed; state.gapT += dt * state.speed;
+        const more = state.idx < R.plays.length - 1, cut = cutting(state.idx), preKey = (state.idx + 1) + (cut ? 'c' : '');
+        if (more && END && END.preFor !== preKey) {                       // the next walk-on's length, once the next play is here
+          const f0 = film(), nf = R.plays[state.idx + 1].film;
+          const carry = cut ? cutCarry(nf) : END.goals.map((g, k) => ({ X: g.X, Z: g.Z, team: f0.team[k], name: f0.names ? f0.names[String(k)] || null : null, slot: (f0.slots || [])[k] }));
+          const mc = matchCarry(carry, nf);
+          END.preFor = preKey; END.nextPre = mc ? (cut ? cutPreLen(mc.far) : preLenFor(mc.far)) : 1.6;
+        }
+        const nextPre = more && END ? END.nextPre : 1.6;
+        const behind = LIVE && R.plays.length - 1 - state.idx >= 2;
+        const g0 = gapOf(state.idx), base = g0 ? g0.secs : state.pace;
+        const left = (behind ? Math.min(base, B_CATCHUP) : base) + breakGap(state.idx) - nextPre - state.wait;
+        const rpWant = g0 && g0.hurry ? null : R.plays[state.idx].replay;   // (no replay while they stay at the line)
+        if (rpWant && !state.rpDone && !behind && state.wait >= Math.min(rpStartOf(R.plays[state.idx]), state.wait + left - 0.1)) {
+          state.rpDone = true; state.rp = { r: rpWant, el: 0 };
+        }
         $('next').hidden = !more;
         if (more) $('next').textContent = `Next snap ${Math.max(0, Math.ceil(left + nextPre))}`;
         if (left <= 0) {
           $('next').hidden = true;
-          if (more) { handOff(); load(state.idx + 1); } else { state.playing = false; syncPlay(); }
+          if (more) { handOff(cut); load(state.idx + 1, cut); }
+          else if (LIVE && !LIVE.over) { $('next').hidden = false; $('next').textContent = 'Live · next snap coming'; }   // live: hold here for the next snap
+          else { state.playing = false; syncPlay(); }
         }
       }
     }
+    const RV = rpView(), saved = RV && RV.on ? { phase: state.phase, t: state.t } : null;
+    if (saved) { state.phase = 'live'; state.t = RV.t; }                 // the replay draws the play's own frames
+    document.body.classList.toggle('replaying', !!saved);
+    const snapCam = !!saved !== !!frame.rpOn || !!frame.cut; frame.rpOn = !!saved; frame.cut = false;   // a cut: the camera jumps, it does not pan
     const m = currentModel();
     let target;
-    if (state.phase === 'post') target = END.gather.X;
+    if (state.phase === 'post') target = END.camX != null ? END.camX : END.gather.X;   // the other end, at a quarter's end
     else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
     else target = aimX(m);
-    const fitOn = prepareView(m, dt, target);
+    const fitOn = prepareView(m, snapCam ? null : dt, target);
     const kc = kickCamOn();                                              // a cut, both ways
     if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; if (kc) KCAM.y = -KC_HOLD_Y; }
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
-    if (state.view === 'over') (kc ? drawKick(m) : drawOver(m, fitOn)); else if (B) B.draw(m);
-    labels(m);
+    if (kc) drawKickView(m, fitOn); else drawOver(m, fitOn);
+    if (!saved) { labels(m); overlays(); }
+    if (saved) { state.phase = saved.phase; state.t = saved.t; }
+    drawWipe(RV);
+    const jo = joltOffset(now), jt = jo ? `translate(${Math.round(jo[0] * DS) / DPR}px, ${Math.round(jo[1] * DS) / DPR}px)` : '';
+    if (pix.style.transform !== jt) { pix.style.transform = jt; $('labels').style.transform = jt; }
     scoreBug();
     drawMini(m);
     $('scrub').value = state.phase === 'live' ? Math.round(1000 * state.t / Math.max(0.01, duration())) : (state.phase === 'post' ? 1000 : 0);
@@ -3192,8 +4277,50 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   // ⚠️ THE POINTS GO UP WHEN THEY ARE SCORED (owner, 2026-10-23, the MON/SEA film, Q2 3:00: a sack in the end zone *"doesnt
   // look like a safety was scored"*). The reel's score is the one after the play, so the bug showed it from the snap and
   // nothing moved when the safety (or the touchdown) happened; it shows the score before until the whistle, then after.
+  // ⚠️ THE CLOCK RUNS (owner, 2026-11-28: *"now that we're showing the game live, the clock also needs to tick down"*). The
+  // game sends each play's clock at the snap (`clockSnap`), at its end (`clockEnd`) and whether it runs on (`clockRuns`).
+  // Through the play it runs from the one to the other with the action; between plays a running clock runs down to the
+  // next snap's time over the gap (B_PACE, about four times real time) and a stopped one holds. A reel without them shows
+  // the play's time, as before.
+  const mmss = s => { s = Math.max(0, Math.ceil(s - 1e-6)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+  // ⚠️ AND IT NEVER RUNS FASTER THAN REAL TIME (owner, 2026-11-28: *"so no more speeding up the clock ticking down.
+  // everything happens in real time, but we cut out long post play and pre-snap time"*). With the game's gap (`gapOf`):
+  // from the whistle a running clock runs second for second (through a replay too) -- as far as the next snap's time plus
+  // the line-up still to come -- and a stopped one, or one a timeout stopped, holds; in the cut it drops to the next snap's
+  // time plus the line-up (`CLOCK_IN`, the clock at the hand-off), and runs down with the line-up to the snap. No huddle,
+  // no cut: the gap is the clock's own run. A period run out in the huddle reads 0:00 once its card is up.
+  let CLOCK_IN = null;
+  function clockNow() {
+    const p = R.plays[state.idx];
+    if (p.clockSnap == null || p.clockEnd == null) return null;
+    if (state.phase === 'live') return p.clockSnap - (p.clockSnap - p.clockEnd) * Math.min(1, state.t / Math.max(0.01, duration()));
+    const g = state.phase === 'post' ? gapOf(state.idx) : gapOf(state.idx - 1);
+    if (g && state.phase === 'post') {
+      if (g.snap <= 0 && g.ran > 0 && state.wait >= BREAK_FROM) return 0;
+      const nextPre = END && END.nextPre != null ? END.nextPre : 1.6;
+      return g.end - Math.min(state.gapT || 0, Math.max(0, g.ran - (g.snap > 0 ? nextPre : 0)));
+    }
+    const pv0 = R.plays[state.idx - 1];
+    if (g && state.phase === 'pre' && pv0 && pv0.quarter === p.quarter && CLOCK_IN != null)
+      return Math.max(p.clockSnap, Math.min(CLOCK_IN, p.clockSnap + Math.max(0, PRE_LEN - state.wait)));
+    const gap = Math.max(0.5, gapLen(state.idx));
+    if (state.phase === 'post') {
+      if (!p.clockRuns) return p.clockEnd;
+      const nx = R.plays[state.idx + 1], to = nx && nx.clockSnap != null && nx.quarter === p.quarter ? nx.clockSnap : Math.max(0, p.clockEnd - 40);   // (40: about the huddle a running clock loses, live, before the next play is here)
+      return p.clockEnd - (p.clockEnd - to) * Math.min(1, state.wait / gap);
+    }
+    const pv = R.plays[state.idx - 1];                                    // before the snap: the last of the gap's run-down
+    if (!pv || !pv.clockRuns || pv.clockEnd == null || pv.quarter !== p.quarter) return p.clockSnap;
+    const k = Math.min(1, (Math.max(0, gap - PRE_LEN) + state.wait) / gap);
+    return pv.clockEnd - (pv.clockEnd - p.clockSnap) * k;
+  }
   function scoreBug(reset) {
     const p = R.plays[state.idx], f = film(), b = p.before || [p.home, p.away];
+    const cl = clockNow();
+    if (cl != null) {
+      const txt = mmss(cl);
+      if (scoreBug.txt !== txt || reset) { scoreBug.txt = txt; $('clock').innerHTML = `<span class="q">${p.quarter <= 4 ? 'Q' + p.quarter : 'OT'}</span> ${txt}`; }
+    }
     if (reset) scoreBug.at = (f.events.find(e => e.kind === 'whistle') ? evTime(f, f.events.find(e => e.kind === 'whistle')) : duration());
     const done = state.phase === 'post' || (state.phase === 'live' && state.t >= scoreBug.at);
     const h = done ? (p.home ?? 0) : b[0], a = done ? (p.away ?? 0) : b[1];
@@ -3201,16 +4328,6 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
     if ($('aPts').textContent !== String(a)) $('aPts').textContent = a;
   }
   function syncPlay() { $('play').innerHTML = state.playing ? '&#10073;&#10073; Pause' : '&#9654; Play'; }
-  function setView(v) {
-    if (v === 'broad' && !initBroadcast()) return;
-    state.view = v;
-    $('pix').hidden = v !== 'over'; $('view').hidden = v !== 'broad';
-    $('vOver').setAttribute('aria-pressed', v === 'over'); $('vBroad').setAttribute('aria-pressed', v === 'broad');
-    if (B) B.resize();
-  }
-  $('vOver').addEventListener('click', () => setView('over'));
-  $('vBroad').addEventListener('click', () => setView('broad'));
-  if (typeof THREE === 'undefined') $('vBroad').disabled = true;
   $('play').addEventListener('click', () => {
     if (!state.playing && state.phase === 'post' && state.idx === R.plays.length - 1) { CARRY = null; load(0); }
     state.playing = !state.playing; syncPlay();
@@ -3220,19 +4337,236 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
   $('again').addEventListener('click', () => { CARRY = null; load(state.idx); state.playing = true; syncPlay(); });
   $('scrub').addEventListener('input', e => {
     state.t = duration() * e.target.value / 1000; state.phase = 'live'; state.wait = 0;
+    joltHold = 0; joltShake = null; joltFired = new Set(JOLTS.filter(j => j.t <= state.t));
+    joltLog = JOLTS.filter(j => j.t <= state.t).map(j => ({ t: j.t, held: j.stop }));
     $('third').classList.toggle('on', state.phase === 'post'); if (state.phase === 'post') $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>';
   });
   $('speed').addEventListener('change', e => { state.speed = +e.target.value; });
+  const setFont = v => { $('font').value = v; document.querySelector('.stage').classList.toggle('mono', v === 'mono'); };
+  $('font').addEventListener('change', e => setFont(e.target.value));
+  setFont(new URLSearchParams(location.hash.slice(1)).get('font') === 'pixel' ? 'pixel' : 'mono');   // &font=pixel in a deep link
   $('pace').addEventListener('change', e => { state.pace = +e.target.value; });
   $('map').addEventListener('change', e => { mini.hidden = !e.target.checked; });
   $('tier').addEventListener('change', e => { tier = +e.target.value; });
   $('trail').addEventListener('change', e => { trailStyle = e.target.value; });
 
+  // ⚠️ THE KIT ROOM (owner, 2026-11-27: *"we should go team by team and manually set the color combinations"*). Every club in
+  // turn as both teams of the page (`R.home`, `R.away`), so the kits are drawn by this page's own dressing (`kitOf`,
+  // `recoloured`, `spriteFor`): what is set here is exactly what the field shows. A pick is a part's colour (`KIT_PARTS`),
+  // kept in the artifact's store (`db`, collection `kits`, a document a club) for `kits.json`, or on this device without one.
+  function kitRoom() {
+    const W = '#f8fafc', SWATCH = [['Primary', null, 'color'], ['Secondary', null, 'secondaryColor'], ['Tertiary', null, 'tertiaryColor'],
+      ['White', W], ['Black', '#111827'], ['Silver', '#b8c0cc'], ['Grey', '#64748b']];
+    const LABEL = { helmet: 'Helmet', stripe: 'Helmet stripe', mask: 'Facemask', jersey: 'Jersey', trim: 'Numbers, trim', pants: 'Pants', piping: 'Pants piping', socks: 'Socks' };
+    const HEX = /^#[0-9a-f]{6}$/i;
+    // ⚠️ GAME SIZE IS THE BROADCAST'S ON THIS WINDOW (owner, 2026-11-27: *"the sprites in the all kits view are too small, I
+    // dont think those are actual game size"*; a fixed 1.3 was a 690 px tall window's). The broadcast's screen on the site
+    // as `fitBroadcast` sizes it: the window less the site's side menu (~240 px) and the bars above it (~170 px), held
+    // between 16:9 and B_WIDEST:1, 480 rows tall (`B_ZOOM`). A slider moves it for another screen; it is kept on this device.
+    const gameFromWindow = () => {
+      let w = Math.min(window.innerWidth - 240 - 32, B_MAX_W), h = Math.min(window.innerHeight - 170, w * 9 / 16);
+      if (h < w / B_WIDEST) w = h * B_WIDEST;
+      return Math.max(1, Math.round(h / 480 * 20) / 20);
+    };
+    let GAME = gameFromWindow();
+    try { const v = +localStorage.getItem('floosKitRoomGame'); if (v >= 0.8 && v <= 3) GAME = v; } catch (e) {}
+    const VIEWS = [['standToward0', 'front'], ['run1', 'side'], ['standAway0', 'back']];
+    const picks = {};                                                     // ABBR -> {home: {part: hex}, away: {...}, done}
+    const FILE_KITS = JSON.parse(JSON.stringify(KITS));                   // the page's own `kits.json`, as built
+    const clean = d => { const o = { home: {}, away: {}, done: !!(d && d.done) };
+      ['home', 'away'].forEach(sd => KIT_PARTS.forEach(n => { const v = d && d[sd] && d[sd][n]; if (typeof v === 'string' && HEX.test(v)) o[sd][n] = v.toLowerCase(); })); return o; };
+    const pickOf = ab => picks[ab] || (picks[ab] = clean(null));
+    const isSet = ab => picks[ab] && (Object.keys(picks[ab].home).length || Object.keys(picks[ab].away).length);
+    Object.keys(FILE_KITS).forEach(ab => { picks[ab] = clean(FILE_KITS[ab]); });   // shown until the store answers (or with no store)
+    let cur = 0, view = 'edit', cmpA = 0, cmpB = 1, store = null, saveTimer = null;
+    const host = document.createElement('div'); host.id = 'kitroom'; document.querySelector('.wrap').prepend(host);
+    const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+    const clubName = c => `${c.city} ${c.name}`;
+    // one club in one kit, as the page dresses it: the club put in the page's home (0) or away (1) seat, its picks in `KITS`
+    function seat(i, team) {
+      const c = CLUBS[i];
+      Object.assign(team === 0 ? R.home : R.away, { abbr: c.abbr, name: c.name, city: c.city, color: c.color, secondaryColor: c.secondaryColor, tertiaryColor: c.tertiaryColor });
+      const p = picks[c.abbr]; if (p) KITS[c.abbr] = { home: p.home, away: p.away };   // else the page's own `kits.json`
+    }
+    // one frame of the sheet in that kit (the page's `recoloured`, a cell at a time: 64 kits a grid are too many whole sheets)
+    function kitCell(i, team, skin, name, left) {
+      seat(i, team);
+      const m = /^([a-zA-Z]+)(\d+)$/.exec(name), a = sheetAnims[m[1]], [cw, ch] = SHEET.cell, cv = document.createElement('canvas');
+      cv.width = cw; cv.height = ch;
+      const g = cv.getContext('2d');
+      if (left) { g.translate(cw, 0); g.scale(-1, 1); }
+      g.drawImage(sheetImg, (+m[2] % a.frames) * cw, a.row * ch, cw, ch, 0, 0, cw, ch);
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      const im = g.getImageData(0, 0, cw, ch), d = im.data, pal = paletteFor(team, skin), keys = SHEET.keys || KEYS, swap = {};
+      RECOLOURED.forEach(n => { if (keys[n] && pal[n]) swap[hexRgb(keys[n]).join(',')] = hexRgb(pal[n]); });
+      for (let j = 0; j < d.length; j += 4) { if (!d[j + 3]) continue; const to = swap[d[j] + ',' + d[j + 1] + ',' + d[j + 2]]; if (to) { d[j] = to[0]; d[j + 1] = to[1]; d[j + 2] = to[2]; } }
+      g.putImageData(im, 0, 0);
+      return shadeEdges(cv, null, true);
+    }
+    // a strip of men on grass: [club, team, skin, frame, facing left]; `px` screen px a sheet pixel, drawn crisp then shrunk
+    function strip(men, px, gap = 0) {
+      const crisp = Math.ceil(px * (window.devicePixelRatio || 1)), step = 32 + gap, cv = el('canvas', 'kitstrip');
+      cv.width = men.length * step * crisp; cv.height = 32 * crisp;
+      cv.style.width = (men.length * step * px) + 'px'; cv.style.height = (32 * px) + 'px';
+      const g = cv.getContext('2d'); g.imageSmoothingEnabled = false;
+      men.forEach(([i, team, skin, name, left], j) => g.drawImage(kitCell(i, team, skin, name, left), j * step * crisp + gap * crisp / 2, 0, 32 * crisp, 32 * crisp));
+      if (crisp / (window.devicePixelRatio || 1) !== px) cv.style.imageRendering = 'auto';
+      return cv;
+    }
+    const views = (i, team, skins = [1, 3, 4]) => VIEWS.map(([nm], j) => [i, team, skins[j], nm, false]);
+    const top = el('div', 'top'), intro = el('div'), status = el('div', 'status', 'Loading your picks…');
+    intro.append(el('h1', null, 'Kit Room'), el('p', 'lede', 'Pick a colour for each part of a club\'s home and away kit. Anything left on Auto keeps the colour the game works out. Shades and highlights follow the colour you pick.'));
+    const tabs = el('div', 'tabs'); tabs.setAttribute('role', 'tablist');
+    [['edit', 'Edit a club'], ['grid', 'All kits'], ['compare', 'Compare two']].forEach(([v, t]) => {
+      const b = el('button', null, t); b.type = 'button'; b.dataset.v = v; b.setAttribute('role', 'tab');
+      b.addEventListener('click', () => { view = v; render(); }); tabs.appendChild(b);
+    });
+    top.append(intro, status);
+    const size = el('label', 'gsize'), slider = el('input'), sval = el('span');
+    slider.type = 'range'; slider.id = 'kr-game'; slider.min = '0.8'; slider.max = '3'; slider.step = '0.05'; slider.value = GAME;
+    sval.textContent = `${GAME.toFixed(2)}x`;
+    size.htmlFor = 'kr-game'; size.append('Game size', slider, sval);
+    slider.addEventListener('input', () => { GAME = +slider.value; sval.textContent = `${GAME.toFixed(2)}x`; });
+    slider.addEventListener('change', () => { try { localStorage.setItem('floosKitRoomGame', String(GAME)); } catch (e) {} render(); });
+    const bar = el('div', 'bar'); bar.append(tabs, size);
+    const body = el('div'); host.append(top, bar, body);
+    function save(ab) {
+      status.className = 'status'; status.textContent = 'Saving…';
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        const p = pickOf(ab), doc = { home: p.home, away: p.away, done: p.done, at: new Date().toISOString() };
+        if (store) store.collection('kits').doc(ab).set(doc).then(() => { status.className = 'status ok'; status.textContent = 'Saved'; },
+          () => { status.className = 'status'; status.textContent = 'Not saved: the store did not answer. Try the change again.'; });
+        else { try { localStorage.setItem('floosKitRoom', JSON.stringify(picks)); } catch (e) {} status.className = 'status'; status.textContent = 'Saved on this device only'; }
+      }, 350);
+    }
+    const mark = c => { const p = picks[c.abbr]; return p && p.done ? ['done', 'done'] : isSet(c.abbr) ? ['set', 'set'] : ['', '']; };
+    function crest(c, size) { const im = el('img'); im.alt = ''; if (c.crest) im.src = c.crest; im.width = im.height = size; return im; }
+    function clubSelect(id, val, on) {
+      const s = el('select'); s.id = id;
+      CLUBS.forEach((c, i) => { const o = el('option', null, clubName(c)); o.value = i; if (i === val) o.selected = true; s.appendChild(o); });
+      s.addEventListener('change', () => on(+s.value)); return s;
+    }
+    // ── edit one club ──
+    function renderEdit() {
+      const room = el('div', 'room'), list = el('nav', 'clubs'), main = el('div');
+      list.setAttribute('aria-label', 'Clubs');
+      CLUBS.forEach((c, i) => {
+        const b = el('button', 'club'), [cls, txt] = mark(c);
+        b.type = 'button'; b.append(crest(c, 24), el('span', null, clubName(c)), el('span', 'mark ' + cls, txt));
+        b.setAttribute('aria-current', String(i === cur)); b.addEventListener('click', () => { cur = i; render(); });
+        list.appendChild(b);
+      });
+      room.append(list, main);
+      const c = CLUBS[cur], p = pickOf(c.abbr);
+      const head = el('div', 'head'), pal = el('div', 'pal'), hw = el('div');
+      [['Primary', c.color], ['Secondary', c.secondaryColor], ['Tertiary', c.tertiaryColor]].forEach(([n, v]) => { if (!v) return;
+        const s = el('span'), i = el('i'); i.style.background = v; s.append(i, `${n} ${v}`); pal.appendChild(s); });
+      hw.append(el('h2', null, clubName(c)), pal); head.append(crest(c, 48), hw); main.appendChild(head);
+      const kits = el('div', 'kits'); main.appendChild(kits);
+      [['home', 0, 'HOME'], ['away', 1, 'AWAY']].forEach(([sd, team, title]) => {
+        const card = el('section', 'kit'), big = el('div', 'bigwrap'), gs = el('div', 'gs');
+        card.setAttribute('aria-label', `${c.name} ${sd} kit`);
+        big.appendChild(strip(views(cur, team), 4, 6));
+        gs.append(strip(views(cur, team), GAME, 4), el('span', null, 'Game size: front, side, back'));
+        card.append(el('h3', null, title), big, gs);
+        seat(cur, team);
+        const parts = el('div', 'parts'), k = kitOf(team);
+        KIT_PARTS.forEach(n => {
+          const row = el('div', 'part'), nm = el('div', 'nm', LABEL[n]), sw = el('div', 'sw'), on = (k[n] || '').toLowerCase();
+          if (p[sd][n]) nm.appendChild(el('small', null, 'SET'));
+          SWATCH.forEach(([lab, hex, key]) => {
+            const v = (hex || c[key] || '').toLowerCase(); if (!v) return;
+            const b = el('button'); b.type = 'button'; b.style.background = v; b.title = `${lab} ${v}`; b.setAttribute('aria-label', `${LABEL[n]}: ${lab}`);
+            b.setAttribute('aria-pressed', String(v === on));
+            b.addEventListener('click', () => { p[sd][n] = v; save(c.abbr); render(); });
+            sw.appendChild(b);
+          });
+          const ci = el('input'); ci.type = 'color'; ci.value = HEX.test(on) ? on : '#888888'; ci.title = 'Any colour'; ci.setAttribute('aria-label', `${LABEL[n]}: any colour`);
+          ci.id = `kr-${sd}-${n}`;
+          ci.addEventListener('change', () => { p[sd][n] = ci.value.toLowerCase(); save(c.abbr); render(); });
+          const au = el('button', 'auto', 'Auto'); au.type = 'button'; au.setAttribute('aria-pressed', String(!p[sd][n]));
+          au.addEventListener('click', () => { delete p[sd][n]; save(c.abbr); render(); });
+          sw.append(ci, au); row.append(nm, sw); parts.appendChild(row);
+        });
+        card.appendChild(parts); kits.appendChild(card);
+      });
+      const acts = el('div', 'acts'), done = el('button', 'primary', p.done ? 'Done ✓ (undo)' : 'Mark done, next club'),
+            reset = el('button', null, 'Reset this club to Auto'), prev = el('button', null, '← Previous'), next = el('button', null, 'Next →'),
+            vs = el('button', null, 'Compare with…');
+      [done, reset, prev, next, vs].forEach(b => { b.type = 'button'; });
+      done.addEventListener('click', () => { p.done = !p.done; save(c.abbr); if (p.done) cur = (cur + 1) % CLUBS.length; render(); });
+      reset.addEventListener('click', () => { p.home = {}; p.away = {}; p.done = false; save(c.abbr); render(); });
+      prev.addEventListener('click', () => { cur = (cur + CLUBS.length - 1) % CLUBS.length; render(); });
+      next.addEventListener('click', () => { cur = (cur + 1) % CLUBS.length; render(); });
+      vs.addEventListener('click', () => { cmpA = cur; if (cmpB === cur) cmpB = (cur + 1) % CLUBS.length; view = 'compare'; render(); });
+      acts.append(done, reset, prev, next, vs); main.appendChild(acts);
+      return room;
+    }
+    // ── every club at game size ──
+    function renderGrid() {
+      const wrap = el('div', 'grid');
+      wrap.style.setProperty('--gcol', Math.round(3 * 35 * GAME + 90) + 'px');   // a card holds its three men at game size
+      CLUBS.forEach((c, i) => {
+        const card = el('button', 'gcard'), hd = el('div', 'ghead'), [cls, txt] = mark(c);
+        card.type = 'button'; card.setAttribute('aria-label', `Edit ${clubName(c)}`);
+        hd.append(crest(c, 22), el('span', 'gname', clubName(c)), el('span', 'mark ' + cls, txt));
+        const h = el('div', 'grow'), a = el('div', 'grow');
+        h.append(el('span', 'glab', 'HOME'), strip(views(i, 0), GAME, 3)); a.append(el('span', 'glab', 'AWAY'), strip(views(i, 1), GAME, 3));
+        card.append(hd, h, a);
+        card.addEventListener('click', () => { cur = i; view = 'edit'; render(); });
+        wrap.appendChild(card);
+      });
+      return wrap;
+    }
+    // ── two clubs against each other: each home side against the other's road kit, as they would meet ──
+    function renderCompare() {
+      const wrap = el('div', 'cmp'), pick = el('div', 'cmppick');
+      const la = el('label', null, 'Club'), lb = el('label', null, 'against');
+      la.htmlFor = 'kr-cmp-a'; lb.htmlFor = 'kr-cmp-b';
+      pick.append(la, clubSelect('kr-cmp-a', cmpA, v => { cmpA = v; render(); }), lb, clubSelect('kr-cmp-b', cmpB, v => { cmpB = v; render(); }));
+      wrap.appendChild(pick);
+      [[cmpA, cmpB], [cmpB, cmpA]].forEach(([h, a]) => {
+        const sec = el('section', 'kit'), t = el('h3', null, `${CLUBS[h].name} at home, ${CLUBS[a].name} on the road`);
+        const big = el('div', 'bigwrap');
+        big.appendChild(strip([...views(h, 0), ...views(a, 1)], 4, 6));
+        // at game size, the two sides facing each other at the line, mixed the way they meet
+        const line = [[h, 0, 1, 'stance0', false], [a, 1, 3, 'stance0', true], [h, 0, 4, 'run1', false], [a, 1, 0, 'run1', true],
+                      [h, 0, 2, 'standToward0', false], [a, 1, 5, 'standAway0', false], [h, 0, 3, 'standAway0', false], [a, 1, 1, 'standToward0', false]];
+        const gs = el('div', 'gs'); gs.append(strip(line, GAME, -8), el('span', null, 'Game size, at the line'));
+        sec.append(t, big, gs); wrap.appendChild(sec);
+      });
+      return wrap;
+    }
+    function render() {
+      [...tabs.children].forEach(b => b.setAttribute('aria-selected', String(b.dataset.v === view)));
+      body.replaceChildren(view === 'grid' ? renderGrid() : view === 'compare' ? renderCompare() : renderEdit());
+    }
+    render();
+    // every club's whole kit, as worn (`art/resolve_kits.mjs` -> `kits_resolved.json`, which the site's own pages read)
+    window.__kitResolve = () => CLUBS.map((c, i) => {
+      // from `kits.json` alone: this page's own picks (the store's, or the club on screen's) are not the file
+      const side = team => { seat(i, team); KITS[c.abbr] = FILE_KITS[c.abbr] || {}; const k = kitOf(team), o = {}; KIT_PARTS.forEach(n => { o[n] = (k[n] || '').toLowerCase(); }); return o; };
+      return { abbr: c.abbr, home: side(0), away: side(1) };
+    });
+    // the picks: the artifact's store where there is one (`db`), else this device
+    const fromDevice = () => { try { const v = JSON.parse(localStorage.getItem('floosKitRoom') || '{}'); Object.keys(v).forEach(ab => { picks[ab] = clean(v[ab]); }); } catch (e) {} };
+    const use = window.claude && window.claude.use ? window.claude.use('db') : Promise.resolve(null);
+    use.then(db => {
+      if (!db) { fromDevice(); status.textContent = 'Picks are kept on this device'; render(); return; }
+      store = db;
+      db.collection('kits').onSnapshot(snap => {
+        snap.docs.forEach(d => { if (d.exists && !(saveTimer && d.metadata.hasPendingWrites)) picks[d.id] = clean(d.data()); });
+        status.className = 'status ok'; status.textContent = `Saved picks: ${CLUBS.filter(c => isSet(c.abbr)).length} clubs set, ${CLUBS.filter(c => picks[c.abbr] && picks[c.abbr].done).length} done`;
+        if (!document.activeElement || document.activeElement.type !== 'color') render();
+      }, () => { status.className = 'status'; status.textContent = 'The store stopped answering. Reload the page to see the latest picks.'; });
+    }, () => { fromDevice(); render(); });
+  }
   function start() {
     if (SHEET && SHEET.image && !start.tried) {                         // the hand-drawn sheet first, once
       start.tried = true;
       const im = new Image();
-      im.onload = () => { sheetImg = im; start(); };
+      im.onload = () => { sheetImg = stripeProfiles(im); start(); };
       im.onerror = () => { console.warn('sprite sheet failed to load; using the built-in drawing'); start(); };
       im.src = SHEET.image;
       return;
@@ -3249,20 +4583,25 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       start.triedFx = true;
       const im = new Image(); im.onload = () => { FXI = shadeEdges(toCanvas(im), fxCells()); start(); }; im.onerror = () => start(); im.src = FXM.image; return;
     }
-    if (BGS && !start.triedBg) {
+    if (BGS && BGS.length && !start.triedBg) {
       start.triedBg = true;
       let left = BGS.length;
       BGS.forEach((src, i) => { const im = new Image(); im.onload = im.onerror = () => { if (im.naturalWidth) bgImgs[i] = im; if (--left === 0) start(); }; im.src = src; });
       return;
     }
-    if (KICKS && !start.triedKick) {
+    if (KICKS && KICKS.length && !start.triedKick) {
       start.triedKick = true;
       let left = KICKS.length;
       KICKS.forEach((src, i) => { const im = new Image(); im.onload = im.onerror = () => { if (im.naturalWidth) kickImgs[i] = im; if (--left === 0) start(); }; im.src = src; });
       return;
     }
     if (window.__filmNoStart) return;
-    load(0);
+    if (KITROOM) { $('loading').hidden = true; kitRoom(); return; }
+    if (LIVE) {                                                           // live: ask for new plays, and start at the latest
+      if (!start.livePolled) { start.livePolled = true; setTimeout(livePoll, (LIVE.poll || 2) * 1000); }
+      if (!R.plays.length) { $('loading').textContent = 'Waiting for the kickoff…'; liveStart = () => start(); return; }
+    }
+    load(LIVE ? R.plays.length - 1 : 0);
     $('loading').hidden = true;
     const H = new URLSearchParams(location.hash.slice(1));
     if (H.has('play')) {
@@ -3272,8 +4611,9 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
       else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
       const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
       camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';
-      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKick(m); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); };
-      still(); document.title = 'ready'; return;
+      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKickView(m, fitOn); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); };
+      if (!H.has('go')) { still(); document.title = 'ready'; return; }
+      document.title = 'ready';                                         // `&go=1`: play on from there (recording clips)
     }
     if (!reduced) state.playing = true;
     syncPlay();

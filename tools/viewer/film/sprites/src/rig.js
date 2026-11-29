@@ -199,14 +199,16 @@
   // shell mirrored, over the same neck), TOWARD the camera (the front view's head, `views.py`), or AWAY from it (the back
   // view's head, with the stripe). The page swaps the row in when his head is turned well off his body (`headRow`).
   const SHELL_BACK = SHELL.map(r => r.split('').reverse().join(''));    // shell one column right of the profile's: drawn at hx - 1
+  // (the face opening six wide, as `views.py`'s front head: owner, 2026-11-28, *"the face on sprite helmet face opening
+  // looks a bit too narrow"*)
   const SHELL_TOWARD = [
     '.HHYYHH.',
     'HhhYYHHH',
     'HhHYYHHH',
-    'HH#KK#HH',        // the eyes
-    'HHKKKKHe',
+    'HK#KK#KH',        // the eyes
+    'HKKKKKKe',
     'Hmmmmmme',        // the bar, side to side
-    '.HkKKke.',        // the chin
+    '.HkKKke.',        // the chin, the shell's jaw either side (owner: the corners filled in looked *"too squared off at the shoulders"*)
   ];
   const SHELL_AWAY = [
     '.HHYYHH.',
@@ -421,6 +423,48 @@
     // the swipe's arm reached seven columns ahead of him, a pixel more than a level arm; five (owner, 2026-11-19: *"the mid
     // reaching one also looks strange"*)
     swipe: [P_(2, 1, [-2, -5, 0], [2, 3, 0], [3, 3], [5, 4])],
+    // ── the celebrations, by personality (owner, 2026-11-25, the arcade plan: stoic, performative, fiery) ──
+    // the stoic hands the ball to the official: held out in front at the chest, then offered a little farther
+    handBall: [
+      { L: 0, C: 0, farLeg: { k: [15, 25], a: [14, 28], f: 'flat' }, nearLeg: { k: [18, 25], a: [19, 28], f: 'flat' },
+        farArm: { e: [-1, 4], h: [-1, 7] }, nearArm: { e: [2, 3], h: [5, 3] }, ball: true },
+      { L: 1, C: 0, farLeg: { k: [15, 25], a: [14, 28], f: 'flat' }, nearLeg: { k: [18, 25], a: [19, 28], f: 'flat' },
+        farArm: { e: [-1, 4], h: [-1, 7] }, nearArm: { e: [3, 2], h: [7, 2] }, ball: true },
+    ],
+    // the spike: the ball up over his head, then slammed down in front of him (the page bounces it off the turf)
+    spike: [
+      { L: -1, C: 0, farLeg: { k: [14, 25], a: [12, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [21, 28], f: 'flat' },
+        farArm: { e: [-3, 1], h: [-6, 0] }, nearArm: { e: [1, -5], h: [2, -10] }, ball: true },
+      { L: 3, C: 2, farLeg: { k: [13, 25], a: [11, 28], f: 'heelup' }, nearLeg: { k: [20, 25], a: [21, 28], f: 'flat' },
+        farArm: { e: [-3, 2], h: [-6, 1] }, nearArm: { e: [3, 4], h: [5, 8] } },
+    ],
+    // the first-down point: the arm cocked up by the helmet, then thrown out level toward the end zone he attacks
+    pointFwd: [
+      { L: 0, C: 0, farLeg: { k: [15, 25], a: [14, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [20, 28], f: 'flat' },
+        farArm: { e: [-1, 4], h: [-1, 7] }, nearArm: { e: [2, -3], h: [1, -7] } },
+      { L: 1, C: 0, farLeg: { k: [14, 25], a: [13, 28], f: 'flat' }, nearLeg: { k: [20, 25], a: [21, 28], f: 'flat' },
+        farArm: { e: [-2, 3], h: [-3, 6] }, nearArm: { e: [4, -1], h: [8, -1] } },
+    ],
+    // the flex: chest out, both arms curled up at the shoulder, one in front of him and one behind; the second frame
+    // squeezes, sunk a pixel with the fists a pixel higher
+    flex: [
+      { L: -1, C: 0, farLeg: { k: [14, 25], a: [12, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [21, 28], f: 'flat' },
+        farArm: { e: [-5, 0], h: [-6, -5] }, nearArm: { e: [5, 0], h: [6, -5] } },
+      { L: -1, C: 1, farLeg: { k: [14, 25], a: [12, 28], f: 'flat' }, nearLeg: { k: [19, 25], a: [21, 28], f: 'flat' },
+        farArm: { e: [-5, -1], h: [-6, -6] }, nearArm: { e: [5, -1], h: [6, -6] } },
+    ],
+    // the high-step into the end zone: upright and leaning back, the knees driven up to the waist in turn, the ball held
+    // up in the near hand
+    highStep: [
+      { L: -1, C: 0, farLeg: { k: [16, 25], a: [15, 28], f: 'flat' }, nearLeg: { k: [21, 19], a: [22, 24], f: 'hang' },
+        farArm: { e: [-3, 2], h: [-5, 0] }, nearArm: { e: [2, -4], h: [3, -9] }, ball: true },
+      { L: -1, C: 1, farLeg: { k: [16, 25], a: [15, 28], f: 'flat' }, nearLeg: { k: [19, 24], a: [19, 28], f: 'toeup' },
+        farArm: { e: [-3, 3], h: [-5, 2] }, nearArm: { e: [2, -4], h: [3, -9] }, ball: true },
+      { L: -1, C: 0, farLeg: { k: [20, 19], a: [21, 24], f: 'hang' }, nearLeg: { k: [17, 25], a: [17, 28], f: 'flat' },
+        farArm: { e: [-3, 0], h: [-4, -3] }, nearArm: { e: [2, -4], h: [3, -9] }, ball: true },
+      { L: -1, C: 1, farLeg: { k: [18, 24], a: [18, 28], f: 'toeup' }, nearLeg: { k: [17, 25], a: [17, 28], f: 'flat' },
+        farArm: { e: [-3, 3], h: [-5, 2] }, nearArm: { e: [2, -4], h: [3, -9] }, ball: true },
+    ],
   };
   // ── the kicking game ──
   // ⚠️ A FOOT ON ITS TOES ('heelup') HANGS THREE ROWS UNDER ITS ANKLE, SO THE ANKLE GOES ON ROW 27, NOT 28: at 28 the toes are on

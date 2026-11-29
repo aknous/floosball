@@ -26,6 +26,8 @@ def save(arr_or_pic, name):
 
 
 def cell(row, frame, home):
+    if gen.DRESSED:
+        return gen.dressed_cell(gen.HOME_ABBR if home else gen.AWAY_ABBR, 'home' if home else 'away', 'c68642', row, frame)
     c = np.array(gen.SHEET.crop((frame * 32, row * 32, frame * 32 + 32, row * 32 + 32)))
     m = gen.kit(home, 'c68642')
     for y in range(32):

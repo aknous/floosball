@@ -75,6 +75,11 @@ def palette_kit(c, skin='c68642'):
 
 
 def recolor(cell, m):
+    m = dict(m)
+    if 'ff0000' in m and '800000' not in m and not callable(m['ff0000']):
+        m['800000'] = dk(m['ff0000'], 0.25)
+    if 'ff0080' not in m and 'ff8000' in m:
+        m['ff0080'] = m['ff8000']
     out = cell.copy()
     for y in range(out.shape[0]):
         for x in range(out.shape[1]):
@@ -88,6 +93,8 @@ def recolor(cell, m):
 
 
 def spr(anim, f, kind, skin='c68642'):
+    if gen.DRESSED and kind in ('home', 'away'):
+        return gen.dressed_cell(gen.HOME_ABBR if kind == 'home' else gen.AWAY_ABBR, kind, skin, anim, f)
     return recolor(raw(anim, f), kmap(kind, skin))
 
 

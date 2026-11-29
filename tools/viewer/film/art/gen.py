@@ -66,6 +66,7 @@ def dk(c, t):
 
 # the home team (Boston Normals) and the visitors (Philadelphia Broads), from config.json
 HOME_NAME, HOME_ABBR = 'NORMALS', 'BOS'
+AWAY_ABBR = 'PHI'
 PRIM, SEC = C('ff8c00'), C('1565c0')
 APRIM, ASEC = C('c51162'), C('00bcd4')
 # the visitors' road kit: white with team trim (see set_matchup for pale-colored teams)
@@ -80,7 +81,7 @@ def luma(c):
 def set_matchup(home, away):
     """Point every generator at a home and a visiting team (rows from teams.json)."""
     import sys
-    v = {'HOME_NAME': home['name'].upper(), 'HOME_ABBR': home['abbr'], 'HOME_TEAM': home['name'],
+    v = {'HOME_NAME': home['name'].upper(), 'HOME_ABBR': home['abbr'], 'AWAY_ABBR': away['abbr'], 'HOME_TEAM': home['name'],
          'PRIM': C(home['color'].lstrip('#')), 'SEC': C(home['secondary'].lstrip('#')),
          'APRIM': C(away['color'].lstrip('#')), 'ASEC': C(away['secondary'].lstrip('#')),
          'CREST_TERTIARY': C(home['tertiary'].lstrip('#'))}
@@ -1508,7 +1509,30 @@ def kit(home, skin):
     return {tuple(C(k)): tuple(int(x) for x in v) for k, v in m.items()}
 
 
+# The film's own dressing of the sheet (kit, skin and the outline shaded to what it touches), exported from the page by
+# `__filmTools.recoloured` as <ABBR>_<home|away>_<skin>.png into $FLOOS_DRESSED (art/dress.mjs writes them). With it every player here is the film's
+# player exactly; without it the old key recolour below stands in (it predates the helmet shadow, piping and mask keys).
+DRESSED = pathlib.Path(os.environ['FLOOS_DRESSED']) if os.environ.get('FLOOS_DRESSED') else None
+FILM_SKINS = ['5c3a21', '8d5524', 'a8693f', 'c68642', 'e0ac69', 'f1c27d']
+_DRESSED = {}
+
+
+def film_skin(skin):
+    s = C(skin).astype(int)
+    return min(range(6), key=lambda i: int(((C(FILM_SKINS[i]).astype(int) - s) ** 2).sum()))
+
+
+def dressed_cell(abbr, side, skin, anim, frame):
+    key = (abbr, side, film_skin(skin))
+    if key not in _DRESSED:
+        _DRESSED[key] = Image.open(DRESSED / f'{abbr}_{side}_{key[2]}.png').convert('RGBA')
+    r = ROW[anim] if isinstance(anim, str) else anim
+    return np.array(_DRESSED[key].crop((frame * 32, r * 32, frame * 32 + 32, r * 32 + 32)))
+
+
 def sprite(anim, frame, home, skin):
+    if DRESSED:
+        return dressed_cell(HOME_ABBR if home else AWAY_ABBR, 'home' if home else 'away', skin, anim, frame)
     cell = np.array(SHEET.crop((frame * 32, ROW[anim] * 32, frame * 32 + 32, ROW[anim] * 32 + 32)))
     m = kit(home, skin)
     for y in range(32):

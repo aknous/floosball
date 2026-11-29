@@ -1835,6 +1835,7 @@ DICE_LANE_SCORES = 10.0                            # a lane into the end zone: t
 DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this, straight downfield
 DICE_LANE_DOWNFIELD = os.environ.get('FLOOS_LANE_DOWNFIELD', '1') not in ('0', 'False')   # ...times its downfield share
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
+PURSUIT_TRUE_INTERCEPT = True   # a chaser leads the carrier to the true intercept, by the goal line (`TackleDice._target`)
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
 DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   # a hard change of lane is planted
 # ⚠️ A CARRIER RUNS AT A PACE UNTIL HE IS IN A RACE (owner, 2026-10-14: *"yes build the carry pace"*). NFL 2018 catches
@@ -2094,7 +2095,33 @@ class TackleDice(Tackle):
             px, py = cx + car.vxs * t, cy + car.vys * t
             t = max(0.0, math.hypot(px - a.x, py - a.y) - reach) / top
         self.chasing = t > 3.0
-        t = min(t, 3.0) * max(0.2, 1.0 + _rng(pic).gauss(0.0, DICE_ANGLE_SD * (1.0 - skill)))
+        if PURSUIT_TRUE_INTERCEPT:
+            # ⚠️ HE RUNS AT WHERE HE CAN MEET THE CARRIER, NOT TWO STEPS AHEAD OF HIM (owner, 2026-11-28, a 64-yard
+            # catch-and-run: the defender *"never made an attempt to cut the angle"*). The lead above is two steps of a
+            # fixed-point guess capped at 3 s: measured on 20+ yard catch-and-runs, chasers ran 14 deg off the carrier's line
+            # against an ideal 22 (NFL, BDB 2021: 29 against 30.5). Now the earliest moment his top speed and his reach
+            # meet the carrier's path -- |C + V t - A| = top t + reach -- and no later than the carrier's goal line, so a
+            # chaser who cannot catch him in the field still runs at the line. His instinct's aiming error stays.
+            ax, ay = cx - a.x, cy - a.y
+            A = cs * cs - top * top
+            B = 2.0 * (ax * car.vxs + ay * car.vys) - 2.0 * top * reach
+            C = ax * ax + ay * ay - reach * reach
+            ti = None
+            if abs(A) < 1e-9:
+                ti = -C / B if B < 0.0 else None
+            else:
+                disc = B * B - 4.0 * A * C
+                if disc >= 0.0:
+                    r = math.sqrt(disc)
+                    ts = sorted(x for x in ((-B - r) / (2.0 * A), (-B + r) / (2.0 * A)) if x > 1e-6)
+                    ti = ts[0] if ts else None
+            tg = (self.goalX - cx) / car.vxs if car.vxs > 0.5 else None
+            if ti is None or (tg is not None and ti > tg):
+                ti = tg if tg is not None else min(t, 3.0)
+            t = max(0.0, ti)
+        else:
+            t = min(t, 3.0)
+        t *= max(0.2, 1.0 + _rng(pic).gauss(0.0, DICE_ANGLE_SD * (1.0 - skill)))
         self.heading = None
         return (cx + car.vxs * t, cy + car.vys * t)
 

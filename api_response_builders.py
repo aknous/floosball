@@ -7,6 +7,15 @@ from logger_config import get_logger
 logger = get_logger("floosball.api_builders")
 
 
+def _teamKit(abbr):
+    """A club's kits (`team_kits.kitOf`), or None; never breaks a player response."""
+    try:
+        import team_kits
+        return team_kits.kitOf(abbr)
+    except Exception:
+        return None
+
+
 def cleanScore(v) -> Union[int, float]:
     """Normalize an accumulated score/differential for display. Scores can be
     fractional now (rule-vote float FG/TD values, alternate-format scoring), and
@@ -433,6 +442,8 @@ class PlayerResponseBuilder(ResponseBuilder):
             'teamCity': team.city if hasTeamObj else None,
             'teamColor': team.color if hasTeamObj else None,
             'teamSecondaryColor': team.secondaryColor if hasTeamObj else None,
+            # the club's kits as the broadcast dresses them (`team_kits`): the player page's jersey wears the home kit
+            'teamKit': _teamKit(team.abbr) if hasTeamObj else None,
             'teamId': team.id if hasTeamObj else None,
             'teamAbbr': team.abbr if hasTeamObj else None,
             'isProspect': isProspect,

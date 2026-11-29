@@ -1044,6 +1044,14 @@ class Passer(Objective):
         bar = self.bar(a)
         if felt is None or felt > bar:
             return 'hold'
+        # ⚠️ BACKED UP, THE FIRST PRESSURE GETS RID OF IT (owner, 2026-11-28, a pass from his own 1: the passer *"hung out in
+        # the pocket which was their endzone and eventually got sacked for a safety ... they need to do everything they can to
+        # avoid a safety, including throwing the ball away"*). With a sack that is a safety (`sackDanger`) he does not hold,
+        # stand in or run around his own end zone, whatever his mind: the moment he feels the rush he throws to a man worth
+        # it, or throws it away (`initiative._answerTheRush`, `_throwItAway`). Measured from the 1: sacks were 6.4% of
+        # dropbacks, every one a safety (NFL ~2.6%), and throwaways 1.4%.
+        if sackDanger(a) >= BACKED_UP_AWAY:
+            return 'away'
         if felt > self.outOfTime(a):
             # ⚠️ A RUNNER LEAVES WHEN HE FEELS THE POCKET CLOSING, NOT WHEN IT HAS GONE (`DROPBACK_V2`). Deciding to run
             # only once the pocket had run out (~0.6 s from contact) left him nothing to escape with: by presence the
@@ -4968,6 +4976,14 @@ def pursuitSpot(a, mark, field=None, horizon=6.0, leadTheFlow=False):
     "deeper angle") was tried and is WORSE: runs 3.89 -> 5.71 -- a back slowed by traffic is not
     about to be at top speed, and pursuers aimed past him.
     """
+    # ⚠️ NOT PAST THE GOAL LINE (owner, 2026-11-28: the deep safety on a 64-yard catch-and-run *"ran alongside the ball
+    # carrier ... and never made an attempt to cut the angle"*). With no intercept the closest approach over `horizon`
+    # sat at its end, beyond the goal line 54% of the time on 20+ yard catch-and-runs, and he ran 13 deg off the
+    # carrier's line, flattening as he came level. The window ends where the carrier crosses the goal line, so he cuts
+    # toward it. (Measured, it does not change the outcomes: the film shows him trying.)
+    vxm = float(getattr(mark, 'vxs', 0.0))
+    if PURSUIT_TO_THE_GOAL and vxm > 1.0:
+        horizon = max(0.5, min(horizon, (GOAL_LINE - mark.x) / vxm + 0.3))
     bounds = sidelines(field) if (field is not None and PURSUIT_IN_BOUNDS) else None
     me = a
     a = judgedSelf(a)
@@ -6309,6 +6325,17 @@ CARRIER_EASES_WHEN_CLEAR = True  # a carrier who believes he is clear stops spri
 # yards above 0.88 of his top at every rating, and a sprinter is still at his peak at forty yards, so the reserve covers
 # it and the fade starts after. It was 2.0, which faded every forty from ~3 s.
 SPRINT_RESERVE_YARDS = 3.0       # yards he can run above that before it is spent
+# ⚠️ IN THE OPEN A CARRIER CRUISES, AND SPRINTS ONLY TO WIN A RACE (owner, 2026-11-28: *"sprinting flat out to win a race,
+# then cruise when they think they are in the clear"*). A loose carrier ran 86-100% of his top speed in the open, the
+# NFL's 71-87% (BDB 2019, `tools/nfl_reference/bdb2019_open_field_speed.py`), so a defender with an angle on him could
+# never make it up and long plays went the distance about twice as often as the NFL's. Past the line (`RUN_THROUGH_YARDS`)
+# an offensive carrier runs at `OPEN_FIELD_PACE` of his top, and flat out only while a defender he knows about -- one he
+# can see, or one on top of him -- could reach his path within `RACE_SECONDS` of it at that pace, short of the goal line
+# (`openFieldPace`, `field.interceptTime`). A pursuer he cannot see, behind him, can run down a man cruising.
+PURSUIT_TO_THE_GOAL = True       # a pursuer's closest approach looks no further than the goal line (`pursuitSpot`)
+OPEN_FIELD_PACE_ON = True
+OPEN_FIELD_PACE = 0.85           # his cruise: the share of his top speed he runs at with nobody in the race
+RACE_SECONDS = 2.0               # a defender who could reach his path this soon is in a race with him
 
 
 @dataclass
@@ -8308,6 +8335,17 @@ def releaseSpeed(armStrength: float = 80.0) -> float:
     """How fast the ball leaves his hand, flat out."""
     a = max(0.0, min(100.0, float(armStrength)))
     return BALL_RELEASE_FLOOR + (a - 60.0) * (BALL_RELEASE_CEIL - BALL_RELEASE_FLOOR) / 40.0
+
+
+def armReach(v: float, dz: float = 0.0) -> Tuple[float, float]:
+    """The farthest a ball released at `v` carries, arriving `dz` higher than it left, and the launch angle that gets it
+    there: `(yards, theta)`. With h = -dz the release height above the arrival, R = (v / g) sqrt(v^2 + 2gh) at
+    sin(theta) = v / sqrt(2v^2 + 2gh) -- 45 degrees when the two heights are level."""
+    g, h = GRAVITY_YPSS, -float(dz)
+    q = v * v + 2.0 * g * h
+    if q <= 1e-9:
+        return (0.0, _m.pi / 4.0)
+    return ((v / g) * _m.sqrt(q), _m.asin(min(1.0, v / _m.sqrt(2.0 * (v * v + g * h)))))
 
 
 def speedForAngle(d: float, theta: float, dz: float = 0.0) -> Optional[float]:
@@ -14205,7 +14243,12 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
 # displacement the clock does not allow.
 CARRIER_MOVES = {
     'stiff arm': {'attrs': ('power',),            'burst': (1.10, 1.25), 'risk': 0.6},
-    'spin':      {'attrs': ('agility',),          'burst': (1.10, 1.35), 'risk': 0.9},
+    # ⚠️ A SPIN KEEPS HIS FEET; IT DOES NOT SPEED HIM UP (owner, 2026-11-28: *"whenever I see it happen the runner seems to
+    # speed up as they make that move and gain 3 yards just with the move itself"*). It was a burst of 1.10-1.35 on his
+    # speed: measured over 54 live spins he ran faster through the spin than into it on 36, a median 2.2 yards (up to 4.7)
+    # in its half second, at up to 9.4 yd/s. A man turning a full circle gives up a little speed to keep his feet, as a
+    # truck does (below).
+    'spin':      {'attrs': ('agility',),          'burst': (0.85, 1.00), 'risk': 0.9},
     'hurdle':    {'attrs': ('agility', 'speed'),  'burst': (1.20, 1.50), 'risk': 1.5},
     # ⚠️ A JUKE COSTS SPEED; IT BUYS A MISS. The others keep his feet through contact; a juke is a
     # hard cut at the last moment that leaves the tackler lunging at air -- so he comes out of it
@@ -16884,6 +16927,29 @@ def edgeIsWon(field, a, sgn) -> float:
             continue                          # downfield of the turn: the alley, not the corner
         worst = min(worst, (a.y - dy) * sgn)
     return worst
+
+
+def openFieldPace(field, a):
+    """The carrier's speed cap in the open (`OPEN_FIELD_PACE_ON`): his cruise, or None to run flat out because a
+    defender he knows about is racing him to a point on his path."""
+    if not OPEN_FIELD_PACE_ON or a.side != OFFENSE or a.x - field.los < RUN_THROUGH_YARDS:
+        return None
+    top = a.ratedTop
+    cruise = top * OPEN_FIELD_PACE
+    sp = _m.hypot(a.vxs, a.vys)
+    ux, uy = (a.vxs / sp, a.vys / sp) if sp > 0.5 else (1.0, 0.0)
+    v = (ux * cruise, uy * cruise)
+    toGoal = (GOAL_LINE - a.x) / max(0.5, v[0]) if v[0] > 0.1 else 1e9
+    for d in field.side(DEFENSE):
+        if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None) is not None:
+            continue
+        near = _m.hypot(d.x - a.x, d.y - a.y) <= SIGHT_NEAR
+        if not near and not canSee(a, d):
+            continue                                     # behind him and out of his sight: he does not know he is in a race
+        t = _field.interceptTime((d.x, d.y), d.speed, (a.x, a.y), v, cruise)
+        if near or (t is not None and t <= RACE_SECONDS and t < toGoal):
+            return None
+    return cruise
 
 
 @dataclass
@@ -22317,6 +22383,10 @@ class FieldState:
                     a.paceCap = pacer.cruise(a, self)
                 except Exception:
                     a.paceCap = None
+            if OPEN_FIELD_PACE_ON and self.ballCarrier == a.slot:
+                cruise = openFieldPace(self, a)          # in the open he cruises unless he is in a race (`openFieldPace`)
+                if cruise is not None:
+                    a.paceCap = cruise if a.paceCap is None else min(a.paceCap, cruise)
             if getattr(a, 'secureUntil', None) is not None and self.clock < a.secureUntil and self.ballCarrier == a.slot:
                 # securing the catch he puts nothing new into his legs: no faster than he caught it (`CATCH_SECURE_RUN`)
                 a.paceCap = a.secureSpeed if a.paceCap is None else min(a.paceCap, a.secureSpeed)

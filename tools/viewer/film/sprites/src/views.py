@@ -165,9 +165,13 @@ def helmet(front, b, sx=0):
     if front:
         # ⚠️ ONE BAR, LIKE THE PROFILES (owner, 2026-10-24: *"they all are supposed to have just a single bar facemask like a
         # kicker"*): the face, the bar across it at the mouth, the chin below
-        px += rect(14, 7 + b, 4, 2, 'K') + [(14, 7 + b, '#'), (17, 7 + b, '#')]       # the face, the eyes
+        # ⚠️ THE OPENING IS SIX WIDE (owner, 2026-11-28: *"the face on sprite helmet face opening looks a bit too narrow"*):
+        # it was four inside an eight-wide shell; now the shell is a pixel each side of the face, the eyes where they were,
+        # the cheeks either side of them. The jaw keeps the shell either side of the chin (owner: with it gone the corners
+        # went dark, *"they look like ears almost"*)
+        px += rect(13, 7 + b, 6, 2, 'K') + [(14, 7 + b, '#'), (17, 7 + b, '#')]       # the face, the eyes
         px += rect(13, 9 + b, 6, 1, 'm')                                                # the bar, from side to side
-        px += rect(14, 10 + b, 4, 1, 'K') + [(14, 10 + b, 'k'), (17, 10 + b, 'k')]     # the chin
+        px += rect(14, 10 + b, 4, 1, 'K') + [(14, 10 + b, 'k'), (17, 10 + b, 'k')]     # the chin, the shell's jaw either side
     else:
         px += [(15, y + b, 'Y') for y in range(7, 10)] + [(16, y + b, 'Y') for y in range(7, 10)]
         px += rect(14, 10 + b, 4, 1, 'H') + [(15, 11 + b, 'K'), (16, 11 + b, 'K')]    # the back of the neck
@@ -358,6 +362,68 @@ def gait(name, front, carry):
     return [gaitFrame(front, r, l, b, ra, la, carry) for r, l, b, ra, la in GAITS[name]]
 
 
+# ── celebrations facing the camera (owner, 2026-11-27: a dance *"looking right at the camera"*; the disco and the peace sign
+# were tried and dropped the same day). Drawn for the screen's left arm and mirrored for the right (the cell is symmetric
+# about x 15.5). Each pose is the sleeve off the pad (jersey, then the trim cuff) and the bare arm to the hand.
+def _celebArmPath(pose):
+    """The screen-left arm's pixels for a celebration pose, with b = 0."""
+    if pose == 'up':                         # straight up beside the helmet
+        return rect(9, 10, 2, 2, 'J') + rect(9, 9, 2, 1, 'T') + rect(9, 4, 2, 5, 'K') + [(9, 4, 'k')] + rect(9, 2, 2, 2, 'K')
+    if pose == 'pump':                       # bent, the hand at the belly (the jog's forward arm)
+        return [(9, 12, 'J'), (9, 13, 'J'), (10, 12, 'J'), (9, 14, 'T'), (9, 15, 'K'), (9, 16, 'K'), (10, 16, 'K'), (11, 16, 'K'), (11, 15, 'k')]
+    if pose == 'robotUp':                    # the robot: the upper arm out level, the forearm straight up, a fist
+        return ([(9, 12, 'J'), (8, 12, 'J'), (7, 12, 'T'), (6, 12, 'K'), (5, 12, 'K')]
+                + [(5, y, 'K') for y in range(8, 12)] + [(6, y, 'k') for y in range(9, 12)] + rect(5, 7, 2, 1, 'K'))
+    if pose == 'robotDown':                  # the upper arm out level, the forearm straight down
+        return ([(9, 12, 'J'), (8, 12, 'J'), (7, 12, 'T'), (6, 12, 'K'), (5, 12, 'K')]
+                + [(5, y, 'K') for y in range(13, 17)] + [(6, y, 'k') for y in range(13, 16)] + rect(5, 17, 2, 1, 'K'))
+    if pose == 'wingUp':                     # the chicken: the elbow flapped up and out, the hand tucked at the armpit
+        return [(9, 12, 'J'), (8, 11, 'J'), (7, 10, 'T'), (6, 9, 'K'), (5, 9, 'K'), (6, 10, 'K'), (7, 11, 'K'), (8, 12, 'K'), (9, 13, 'K'), (10, 13, 'K')]
+    if pose == 'wingDown':                   # the elbow down by his side, the hand still at the armpit
+        return [(9, 12, 'J'), (8, 13, 'J'), (7, 14, 'T'), (7, 15, 'K'), (6, 15, 'K'), (7, 16, 'k'), (8, 15, 'K'), (9, 14, 'K'), (10, 13, 'K')]
+    raise ValueError(pose)
+
+
+def celebArm(side, pose, b, sx=0):
+    px = _celebArmPath(pose)
+    if side > 0:
+        px = [(31 - x, y, ch) for x, y, ch in px]
+    return [(x + sx, y + b, ch) for x, y, ch in px]
+
+
+# (screen-left arm, screen-right arm, screen-left leg's lift, screen-right's, bob, sway). Candidates for the owner to pick.
+CELEBS = {
+    # the robot: arms locked at right angles, one forearm up and one down, swapping, with a stiff bob
+    'robot': [('robotUp', 'robotDown', 0, 0, 0, 0), ('robotUp', 'robotDown', 0, 0, 1, 0),
+              ('robotDown', 'robotUp', 0, 0, 0, 0), ('robotDown', 'robotUp', 0, 0, 1, 0)],
+    # the chicken: elbows flapping, a knee coming up on the flap, sinking between
+    'chicken': [('wingUp', 'wingUp', 1, 0, 0, 0), ('wingDown', 'wingDown', 0, 0, 1, 0),
+                ('wingUp', 'wingUp', 0, 1, 0, 0), ('wingDown', 'wingDown', 0, 0, 1, 0)],
+    # the shuffle: a step to one side and back, the other side and back, arms pumping, then a hop with both arms up
+    'shuffle': [('pump', 'pump', 1, 0, 0, -1), ('pump', 'pump', 0, 0, 1, -1), ('pump', 'pump', 0, 1, 0, 1),
+                ('pump', 'pump', 0, 0, 1, 1), ('pump', 'pump', 1, 0, 0, -1), ('pump', 'pump', 0, 1, 0, 1), ('up', 'up', 2, 2, -1, 0)],
+}
+CROSSING = ('pump',)                         # an arm drawn over the body; the rest behind it
+
+
+def celebration(name, front=True):
+    out = []
+    for al, ar, ll, lr, b, sx in CELEBS[name]:
+        c = Cell()
+        for side, a in ((-1, al), (1, ar)):
+            if a not in CROSSING:
+                c.part(celebArm(side, a, b, sx), 'armB')
+        c.part(leg(-1, ll, b), 'legL')
+        c.part(leg(1, lr, b), 'legR', over=('legL',))
+        c.part(torso(front, b, sx), 'body', over=('armB',))
+        c.part(head(front, b, sx), 'head', over=('body', 'armB'))
+        for side, a in ((-1, al), (1, ar)):
+            if a in CROSSING:
+                c.part(celebArm(side, a, b, sx), 'armF', over=('body',))
+        out.append(creases(c))
+    return out
+
+
 def rigFrames(name):
     """A row's frames from the rig (`rig.js`), each 32 strings of its KEY characters."""
     js = 'const r=require(%s); process.stdout.write(JSON.stringify(r.frames(%s)))' % (json.dumps(str(HERE / 'rig.js')), json.dumps(name))
@@ -403,18 +469,21 @@ def rowFrames(name):
             LOOK = ''
     if name == 'spin':
         return spin()
+    if name in CELEBS:
+        return celebration(name)
     base = next((g for g in GAITS if name.startswith(g)), None)
     front, carry = 'Toward' in name, name.endswith('Carry')
     return gait(base, front, carry) if base else cycle(front=front, carry=carry)
 
 
-def main():
-    """Draw these rows into the sheet: in place where the sheet has them, appended where it does not."""
+def main(names=None):
+    """Draw these rows into the sheet: in place where the sheet has them, appended where it does not. Named rows only
+    when given (`views.py robot chicken shuffle`), so the others -- which may have been drawn over -- are left alone."""
     man = json.load(open(MANIFEST))
     anims = man['animations']
     run = next(a for a in anims if a['name'] == 'run')
     sheet = Image.open(SHEET).convert('RGBA')
-    for name in ROWS:
+    for name in (names or ROWS):
         entry = next((a for a in anims if a['name'] == name), None)
         if entry is None:
             # a new row takes the frame rate of the profile row it stands in for (the page reads it for the walk)
@@ -434,8 +503,9 @@ def main():
             paint(sheet, cell, j, entry['row'])
     sheet.save(SHEET)
     json.dump(man, open(MANIFEST, 'w'), indent=2)
-    print('rows %s redrawn; sheet %dx%d' % (', '.join(ROWS), sheet.width, sheet.height))
+    print('rows %s redrawn; sheet %dx%d' % (', '.join(names or ROWS), sheet.width, sheet.height))
 
 
 if __name__ == '__main__':
-    main()
+    import sys
+    main(sys.argv[1:] or None)

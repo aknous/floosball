@@ -77,8 +77,19 @@ ROUND_SECONDS = 0.75
 # The tops sit ~0.6 yd/s above in-game peaks (receivers p50 9.70, corners 9.87): a game rarely gives a man a straight
 # sprint long enough to reach his top. In-game peaks alone could not be used -- at the slow end they are too low to
 # run their own forty at any launch (a rating-61 man at 8.07 cannot cover 40 in 4.86).
-SPEED_FLOOR_YPS = 9.60      # yards per second at attribute 60
-SPEED_CEIL_YPS = 11.01      # ...and at 100
+# ⚠️ AND THEN WIDENED, ON PURPOSE, PAST THE COMBINE (owner, 2026-11-28: *"I think this is where we should deviate from NFL
+# metrics. lets try to widen the speed fit so faster players stand out from slow players"*). With the combine's band every
+# man ran 20-22.5 mph, a safety rated 82 chased a tight end rated 88 at 0.2 yd/s less, and no angle ever paid. The band is
+# now twice as wide about the same middle -- 80 still 10.31 yd/s, so the league's average pace is unchanged -- from
+# 8.90 (18.2 mph) at 60 to 11.72 (24.0 mph) at 100, faster at the top than real tracking records.
+# ⚠️ AND THEN LOWERED 0.5 yd/s, SAME WIDTH (owner, 2026-11-28, scoring: *"lets try the speed change"*, then *"Try a middle
+# value"*). The middle was the combine's, which sits above what players reach in a game: 20+ yard catch-and-runs were carried
+# at a rated 10.7 yd/s (p50) against NFL season peaks of 9.8, and ran ~1.2 yd/s faster than the NFL's at +2-4 s. Now 80 is
+# 9.81 yd/s, 8.40 at 60 to 11.22 at 100. Route pace is set off the median (`ROUTE_PACE_YPS`), so routes did not change.
+# Measured, 60 real-league games (seeds 21/22), as it was / 1.0 lower / this: points 52.9 / 48.4 / 48.6 (NFL 45.8), ypc
+# 4.71 / 4.19 / 4.47 (4.58), Y/A 8.04 / 8.16 / 7.89 (7.12), 40+ passes 3.0 / 3.0 / 2.7% (1.3).
+SPEED_FLOOR_YPS = 8.40      # yards per second at attribute 60 (the combine's band: 9.60; first widening: 8.90)
+SPEED_CEIL_YPS = 11.22      # ...and at 100 (the combine's: 11.01; first widening: 11.72)
 
 
 def yardsPerSecond(speed: float) -> float:

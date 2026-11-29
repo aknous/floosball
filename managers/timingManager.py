@@ -668,21 +668,24 @@ class TimingManager:
         else:
             await asyncio.sleep(0)
 
-    async def waitBetweenPlays(self) -> None:
-        """Wait between individual plays in a game"""
+    async def waitBetweenPlays(self, extra: float = 0.0) -> None:
+        """Wait between individual plays in a game. `extra`: seconds of film the Watch view is still playing (`film_live`;
+        owner, 2026-10-20: the next snap waits for the film to finish)."""
         if self.mode in (TimingMode.SCHEDULED, TimingMode.SEQUENTIAL, TimingMode.CATCHUP):
             import random
-            delay = random.uniform(self.delays['between_plays'] * 0.6, self.delays['between_plays'] * 1.4)
+            # with the Watch view's film on (`extra`), the wait IS the film: the play and its seven seconds to the next snap
+            # (`film_live.POST_SECONDS`), no random pause on top, or the game and the broadcast drift apart
+            delay = extra if extra > 0 else random.uniform(self.delays['between_plays'] * 0.6, self.delays['between_plays'] * 1.4)
             logger.debug(f"{self.mode.value} mode: between plays delay {delay:.1f}s")
             await asyncio.sleep(delay)
         else:
             await asyncio.sleep(0)
 
-    async def waitAfterKickoff(self) -> None:
-        """Brief pause after kickoff broadcast, before first play of new drive."""
+    async def waitAfterKickoff(self, extra: float = 0.0) -> None:
+        """Brief pause after kickoff broadcast, before first play of new drive (plus `extra` seconds of film)."""
         if self.mode in (TimingMode.SCHEDULED, TimingMode.SEQUENTIAL, TimingMode.CATCHUP):
             import random
-            delay = random.uniform(
+            delay = extra if extra > 0 else random.uniform(
                 self.delays.get('after_kickoff', 3.0) * 0.6,
                 self.delays.get('after_kickoff', 3.0) * 1.4
             )

@@ -1,6 +1,7 @@
 // Floosball ball sheet — 16x16 cells, fixed colours (the ball is not dressed per team). Hand-placed pixels, outlined in code.
 // Rows 0-3: the spiral with its nose at 0, 45, 90, 135 degrees (counter-clockwise from facing right), 4 spin frames each.
-// Row 4: an end-over-end tumble for kicks. Row 5: the ball tucked at a carrier's chest. Row 6: a dead ball on its spot.
+// Row 4: an end-over-end tumble for kicks. Row 5: the ball tucked at a carrier's chest. Row 6: a dead ball on its spot (the spiral's
+// level frame, laces up: the same ball, the same size).
 (function () {
   const COL = { '#': '#0b1220', h: '#b56d3a', b: '#8a4a1f', d: '#5c2e12', l: '#f8fafc', g: '#cbd5e1' };
   const N = 16;
@@ -41,7 +42,9 @@
   SHAPES.forEach((s, k) => ROWS.push({ name: 'spiral', angle: k * 45, frames: [0, 1, 2, 3].map(f => render(s, f)) }));
   ROWS.push({ name: 'tumble', frames: SHAPES.map(s => render(s, 0)) });
   ROWS.push({ name: 'carry', frames: [render(['.hllh.', 'bbbbbb', '.dddd.'], 0)] });
-  ROWS.push({ name: 'dead', frames: [render(['.hhhh.', 'bbllbb', '.dddd.'], 0)] });
+  // the dead ball is the flying one at rest, laces up, the same size (owner, 2026-11-25: at the end of a play the ball "gets
+  // smaller, seems to change to a different sprite" -- it was a smaller 8x5 drawing against the flight's 10x6)
+  ROWS.push({ name: 'dead', frames: [render(H0, 0)] });
 
   const bottom = rows => { let y1 = 0; rows.forEach((r, y) => { if (/[^.]/.test(r)) y1 = y; }); return y1; };
   function meta() {

@@ -4930,7 +4930,12 @@ PHYSICAL_COMPRESSION = _os.environ.get('FLOOS_PHYSICAL_COMPRESSION', '0') not in
 PHYSICAL_ATTR_LIFT = float(_os.environ.get('FLOOS_PHYSICAL_LIFT', '3.5'))
 # ...and keeps this share of every gap, squeezed toward the lifted average man (`PHYSICAL_SPREAD_CENTER`), so the average
 # player plays at the same level whatever the share. 1.0 = the real gaps; the legacy squeeze is 0.45.
-PHYSICAL_SPREAD = float(_os.environ.get('FLOOS_PHYSICAL_SPREAD', '0.6'))
+# ⚠️ FULL GAPS AGAIN, 1.0 (owner, 2026-11-26: *"lets keep it off"*, matching prod, which set LEAGUE_COMPRESSION_FACTOR 1.0
+# on 2026-11-24). The engine had drifted under 0.6 until ratings barely mattered: real league (`parity_check.py physical`,
+# 180 games a side, arm limits on), 0.6 -> 1.0: higher-rated team won 60.4 -> 68.2%, at a 4+ gap 60.3 -> 72.4% (0.6 had
+# measured 82% here in October), 21+ margins 27.8 -> 37.8%, points 47.1 -> 49.9, ypc 3.96 -> 4.60, 20+ runs 1.63 -> 2.42%,
+# INT 2.94%, pass Y/A flat. The owner took the blowouts and the scoring ("makes for more exciting games").
+PHYSICAL_SPREAD = float(_os.environ.get('FLOOS_PHYSICAL_SPREAD', '1.0'))
 PHYSICAL_SPREAD_CENTER = 80.5
 
 
@@ -4938,7 +4943,9 @@ def physicalAttribute(v):
     """A profile attribute as the physical field plays it."""
     if PHYSICAL_COMPRESSION:
         return LEAGUE_COMPRESSION_MEAN + (v - LEAGUE_COMPRESSION_MEAN) * LEAGUE_COMPRESSION_FACTOR
-    return PHYSICAL_SPREAD_CENTER + (v + PHYSICAL_ATTR_LIFT - PHYSICAL_SPREAD_CENTER) * PHYSICAL_SPREAD
+    # held to the 30-100 the game's own pass clamps to (`Game._applyLeagueCompression`), so light games read the same: at
+    # full gaps the lift alone puts a 97 past 100
+    return max(30.0, min(100.0, PHYSICAL_SPREAD_CENTER + (v + PHYSICAL_ATTR_LIFT - PHYSICAL_SPREAD_CENTER) * PHYSICAL_SPREAD))
 
 # ── End-game snap estimate ────────────────────────────────────────────────
 # A play (or a FG) only needs to be SNAPPED before the clock hits 0:00 — it may finish

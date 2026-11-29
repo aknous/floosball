@@ -33,7 +33,9 @@ if __name__ == '__main__':
              ru.get('carries', 0), ru.get('yards', 0), ru.get('tds', 0),
              rc.get('receptions', 0), rc.get('targets', 0), rc.get('yards', 0), rc.get('tds', 0),
              df.get('tackles', 0), df.get('sacks', 0), df.get('ints', 0),
-             kk.get('fgs', 0), kk.get('fgAtt', 0), kk.get('xps', 0), kk.get('xpAtt', 0)]
+             kk.get('fgs', 0), kk.get('fgAtt', 0), kk.get('xps', 0), kk.get('xpAtt', 0),
+             # his fantasy points so far, the engine's own (`stat_tracker.add_fantasy_points`), for the film's +FP toasts
+             s_.get('fantasyPoints', 0)]
         return [int(round(float(x or 0))) for x in v]
     def snapshot():
         return {t.abbr: {pl.name: statLine(pl) for pl in t.rosterDict.values() if pl is not None} for t in (home, away)}

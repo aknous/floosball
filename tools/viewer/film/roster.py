@@ -24,7 +24,10 @@ def rosterOf(team):
                     'name': p.name, 'number': getattr(p, 'currentNumber', None), 'stars': int(p.playerTier.value),
                     'rating': int(p.playerRating), 'off': int(p.offensiveRating),
                     'def': None if kicker else int(p.defensiveRating),
-                    'attrs': {k: int(getattr(a, k)) for k in ATTRS if getattr(a, k, 0)}})
+                    'attrs': {k: int(getattr(a, k)) for k in ATTRS if getattr(a, k, 0)},
+                    # who he is, for the film's celebrations (owner, 2026-11-25: stoic, performative, fiery)
+                    'personality': getattr(a, 'personality', None) or getattr(p, 'personality', None),
+                    'discipline': int(getattr(a, 'discipline', 0) or 0)})
     return out
 
 

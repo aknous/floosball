@@ -1,0 +1,446 @@
+{
+ "ANA": {
+  "away": {
+   "helmet": "#00bfa5",
+   "jersey": "#f8fafc",
+   "mask": "#f8fafc",
+   "piping": "#ff5252",
+   "stripe": "#ff5252",
+   "trim": "#00bfa5"
+  },
+  "home": {
+   "helmet": "#00bfa5",
+   "jersey": "#ff5252",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#ff5252",
+   "socks": "#00bfa5",
+   "stripe": "#ff5252",
+   "trim": "#00bfa5"
+  }
+ },
+ "ANC": {
+  "away": {
+   "helmet": "#232bc7",
+   "mask": "#319b87",
+   "stripe": "#319b87"
+  },
+  "home": {
+   "helmet": "#232bc7",
+   "jersey": "#232bc7",
+   "mask": "#319b87",
+   "socks": "#319b87",
+   "stripe": "#319b87",
+   "trim": "#319b87"
+  }
+ },
+ "ARI": {
+  "away": {
+   "mask": "#f8fafc"
+  },
+  "home": {
+   "jersey": "#6a1b9a",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#6a1b9a",
+   "socks": "#e64a19",
+   "trim": "#e64a19"
+  }
+ },
+ "BOS": {
+  "away": {
+   "helmet": "#f8fafc",
+   "mask": "#1565c0",
+   "stripe": "#1565c0"
+  },
+  "home": {
+   "helmet": "#f8fafc",
+   "mask": "#1565c0",
+   "pants": "#1565c0",
+   "piping": "#f8fafc",
+   "stripe": "#1565c0",
+   "trim": "#1565c0"
+  }
+ },
+ "BUF": {
+  "away": {
+   "helmet": "#f4e3c8",
+   "jersey": "#f8fafc",
+   "mask": "#1097bf",
+   "pants": "#1097bf",
+   "piping": "#f4e3c8",
+   "socks": "#f4e3c8",
+   "stripe": "#1097bf"
+  },
+  "home": {
+   "helmet": "#f4e3c8",
+   "mask": "#1097bf",
+   "stripe": "#1097bf"
+  }
+ },
+ "CHI": {
+  "away": {
+   "mask": "#0d47a1",
+   "socks": "#f8fafc"
+  },
+  "home": {
+   "mask": "#0d47a1",
+   "socks": "#0d47a1",
+   "trim": "#f8fafc"
+  }
+ },
+ "CLE": {
+  "away": {
+   "helmet": "#d50000",
+   "mask": "#d50000",
+   "socks": "#f8fafc",
+   "stripe": "#b2ff59"
+  },
+  "home": {
+   "helmet": "#d50000",
+   "jersey": "#d50000",
+   "mask": "#d50000",
+   "pants": "#f8fafc",
+   "piping": "#d50000",
+   "socks": "#d50000",
+   "stripe": "#b2ff59",
+   "trim": "#b2ff59"
+  }
+ },
+ "COL": {
+  "away": {
+   "helmet": "#536dfe",
+   "mask": "#f8fafc",
+   "pants": "#f06292",
+   "piping": "#536dfe",
+   "socks": "#f06292",
+   "stripe": "#f06292"
+  },
+  "home": {
+   "helmet": "#536dfe",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#536dfe",
+   "socks": "#f06292",
+   "stripe": "#f06292",
+   "trim": "#536dfe"
+  }
+ },
+ "DET": {
+  "away": {
+   "helmet": "#1a237e",
+   "mask": "#ffd600",
+   "socks": "#f8fafc",
+   "stripe": "#ffd600"
+  },
+  "home": {
+   "helmet": "#1a237e",
+   "mask": "#ffd600",
+   "pants": "#f8fafc",
+   "piping": "#1a237e",
+   "stripe": "#ffd600",
+   "trim": "#1a237e"
+  }
+ },
+ "GAC": {
+  "away": {
+   "mask": "#f8fafc",
+   "socks": "#ff8f00",
+   "trim": "#3f51b5"
+  },
+  "home": {
+   "mask": "#f8fafc",
+   "pants": "#f8fafc"
+  }
+ },
+ "HAM": {
+  "away": {
+   "helmet": "#3d2a16",
+   "socks": "#e8b22a",
+   "stripe": "#e8b22a"
+  },
+  "home": {
+   "helmet": "#3d2a16",
+   "stripe": "#e8b22a"
+  }
+ },
+ "LAE": {
+  "away": {},
+  "home": {
+   "mask": "#5c2016",
+   "piping": "#5c2016",
+   "socks": "#5c2016",
+   "stripe": "#5c2016"
+  }
+ },
+ "LVR": {
+  "away": {
+   "mask": "#7b1fa2"
+  },
+  "home": {
+   "jersey": "#7b1fa2",
+   "mask": "#7b1fa2",
+   "pants": "#ffd700",
+   "piping": "#7b1fa2",
+   "socks": "#7b1fa2",
+   "trim": "#ffd700"
+  }
+ },
+ "MEX": {
+  "away": {
+   "helmet": "#1ba563",
+   "mask": "#f8fafc",
+   "pants": "#ff9dc3",
+   "piping": "#1ba563",
+   "socks": "#f8fafc",
+   "stripe": "#ff9dc3"
+  },
+  "home": {
+   "helmet": "#1ba563",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#1ba563",
+   "socks": "#ff9dc3",
+   "stripe": "#ff9dc3"
+  }
+ },
+ "MIA": {
+  "away": {
+   "piping": "#ff00b8",
+   "socks": "#00ffff",
+   "trim": "#ff00b8"
+  },
+  "home": {
+   "jersey": "#00ffff",
+   "pants": "#ff00b8",
+   "socks": "#00ffff",
+   "trim": "#ff00b8"
+  }
+ },
+ "MIN": {
+  "away": {
+   "helmet": "#f2d7a0",
+   "jersey": "#f8fafc",
+   "mask": "#8e1b2e",
+   "socks": "#f8fafc",
+   "stripe": "#8e1b2e"
+  },
+  "home": {
+   "helmet": "#f2d7a0",
+   "mask": "#8e1b2e",
+   "pants": "#8e1b2e",
+   "piping": "#f2d7a0",
+   "socks": "#8e1b2e",
+   "stripe": "#8e1b2e"
+  }
+ },
+ "MON": {
+  "away": {
+   "socks": "#ffe066",
+   "trim": "#a8007e"
+  },
+  "home": {
+   "pants": "#f8fafc",
+   "piping": "#a8007e",
+   "socks": "#a8007e"
+  }
+ },
+ "NOR": {
+  "away": {
+   "helmet": "#f8fafc",
+   "jersey": "#f8fafc",
+   "mask": "#6b297f",
+   "stripe": "#6b297f",
+   "trim": "#6b297f"
+  },
+  "home": {
+   "helmet": "#f8fafc",
+   "jersey": "#546dff",
+   "mask": "#6b297f",
+   "pants": "#f8fafc",
+   "socks": "#6b297f",
+   "stripe": "#6b297f",
+   "trim": "#6b297f"
+  }
+ },
+ "NYS": {
+  "away": {
+   "mask": "#f8fafc",
+   "trim": "#1b5e20"
+  },
+  "home": {
+   "helmet": "#1b5e20",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#1b5e20",
+   "socks": "#1b5e20",
+   "trim": "#ffc72c"
+  }
+ },
+ "PHI": {
+  "away": {
+   "helmet": "#00bcd4",
+   "mask": "#f8fafc",
+   "socks": "#00bcd4",
+   "stripe": "#c51162",
+   "trim": "#c51162"
+  },
+  "home": {
+   "helmet": "#00bcd4",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#c51162",
+   "socks": "#00bcd4",
+   "stripe": "#c51162",
+   "trim": "#00bcd4"
+  }
+ },
+ "PIT": {
+  "away": {
+   "helmet": "#76ff03",
+   "mask": "#ff4081",
+   "pants": "#76ff03",
+   "piping": "#ff4081",
+   "socks": "#76ff03",
+   "stripe": "#ff4081",
+   "trim": "#ff4081"
+  },
+  "home": {
+   "helmet": "#76ff03",
+   "mask": "#ff4081",
+   "pants": "#f8fafc",
+   "stripe": "#ff4081",
+   "trim": "#76ff03"
+  }
+ },
+ "SEA": {
+  "away": {
+   "helmet": "#f4511e",
+   "mask": "#26c6da",
+   "pants": "#26c6da",
+   "piping": "#f4511e",
+   "socks": "#26c6da",
+   "stripe": "#26c6da",
+   "trim": "#f4511e"
+  },
+  "home": {
+   "helmet": "#f4511e",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#f4511e",
+   "stripe": "#26c6da"
+  }
+ },
+ "SEO": {
+  "away": {
+   "socks": "#e9e3d3"
+  },
+  "home": {
+   "pants": "#e9e3d3",
+   "piping": "#2f6c70",
+   "socks": "#2f6c70"
+  }
+ },
+ "SLC": {
+  "away": {
+   "piping": "#00897b",
+   "socks": "#ffffff"
+  },
+  "home": {
+   "pants": "#00897b"
+  }
+ },
+ "SND": {
+  "away": {
+   "helmet": "#29b6f6",
+   "jersey": "#f8fafc",
+   "mask": "#f8fafc",
+   "pants": "#29b6f6",
+   "piping": "#ff8a65",
+   "socks": "#ff8a65",
+   "stripe": "#ff8a65",
+   "trim": "#29b6f6"
+  },
+  "home": {
+   "helmet": "#29b6f6",
+   "jersey": "#ff8a65",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#ff8a65",
+   "stripe": "#ff8a65",
+   "trim": "#29b6f6"
+  }
+ },
+ "STL": {
+  "away": {},
+  "home": {
+   "helmet": "#d4af37",
+   "jersey": "#d4af37",
+   "mask": "#880e4f",
+   "pants": "#f8fafc",
+   "piping": "#880e4f",
+   "stripe": "#880e4f",
+   "trim": "#880e4f"
+  }
+ },
+ "TAM": {
+  "away": {
+   "pants": "#ffd54f",
+   "piping": "#8e24aa",
+   "socks": "#f8fafc",
+   "trim": "#8e24aa"
+  },
+  "home": {
+   "jersey": "#ffd54f",
+   "pants": "#f8fafc",
+   "socks": "#ffd54f",
+   "trim": "#8e24aa"
+  }
+ },
+ "TOR": {
+  "away": {
+   "pants": "#1e5b2a",
+   "piping": "#efe4ce",
+   "socks": "#efe4ce"
+  },
+  "home": {
+   "piping": "#1e5b2a",
+   "socks": "#1e5b2a"
+  }
+ },
+ "VAN": {
+  "away": {
+   "helmet": "#8bc34a",
+   "mask": "#f8fafc",
+   "piping": "#8bc34a",
+   "socks": "#aed581",
+   "stripe": "#7e57c2",
+   "trim": "#7e57c2"
+  },
+  "home": {
+   "helmet": "#8bc34a",
+   "jersey": "#7e57c2",
+   "mask": "#f8fafc",
+   "pants": "#f8fafc",
+   "piping": "#7e57c2",
+   "socks": "#7e57c2",
+   "stripe": "#7e57c2",
+   "trim": "#8bc34a"
+  }
+ },
+ "WAS": {
+  "away": {
+   "helmet": "#f8fafc",
+   "socks": "#f8fafc"
+  },
+  "home": {
+   "helmet": "#f8fafc",
+   "jersey": "#b71c1c",
+   "pants": "#f8fafc",
+   "piping": "#b71c1c",
+   "socks": "#ffb300",
+   "stripe": "#b71c1c",
+   "trim": "#ffb300"
+  }
+ }
+}

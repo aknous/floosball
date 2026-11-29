@@ -2819,6 +2819,8 @@ class Game:
             'timeRemaining': self.formatTime(self.gameClockSeconds),
         }
         self.gameFeed.insert(0, {'event': timeoutEvent})
+        self._filmMark('timeout', team=(self.homeTeam if isHome else self.awayTeam).abbr,
+                       left=self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining)
         self.broadcastGameState(includeLastPlay=False, eventMessage=timeoutEvent)
 
     def _maybeCallTimeoutToSaveSnap(self):
@@ -3060,6 +3062,8 @@ class Game:
             'timeRemaining': self.formatTime(self.gameClockSeconds),
         }
         self.gameFeed.insert(0, {'event': timeoutEvent})
+        self._filmMark('timeout', team=(self.homeTeam if defIsHome else self.awayTeam).abbr,
+                       left=self.homeTimeoutsRemaining if defIsHome else self.awayTimeoutsRemaining)
         self.broadcastGameState(includeLastPlay=False, eventMessage=timeoutEvent)
 
     def _runPassBias(self, gameplan) -> int:
@@ -4847,9 +4851,16 @@ class Game:
             raise _ClockRanOut()
 
     def _preSnap(self) -> bool:
-        """The time between the whistle and the snap: False when the clock ran out in it, and there is no snap."""
+        """The time between the whistle and the snap: False when the clock ran out in it, and there is no snap. With the
+        broadcast on, the gap is then written for the Watch view and waited, before the snap is played (`_filmGap`)."""
         self._snapPending = False
+        self._filmSettleNext()                   # the clock at the whistle, before the huddle takes any
+        snaps = self._preSnapClock()
+        self._filmGap()
+        return snaps
 
+    def _preSnapClock(self) -> bool:
+        """The timeouts, the administration and the huddle off the clock (`_preSnap`)."""
         # Tempo intent is captured on every play so the play insights
         # always show the offense's intent (hurry-up / burn / neutral),
         # even when the clock is stopped going into the snap.
@@ -10537,8 +10548,218 @@ class Game:
         if self._physical:
             # the field runs in a worker while this game waits off the loop (`physics_worker.drive`)
             import physics_worker
-            return await physics_worker.drive(self._playGame())
+            import film_live
+            sink = self._filmTape if film_live.filmEnabled() else None
+            return await physics_worker.drive(self._playGame(), sink=sink)
         return await self._playGame()
+
+    # ── the film (owner, 2026-11-27: the site's Watch view; `film_live`) ──────────────────────────────────────────────
+    # Every field simulation's tape comes back through `_filmTape` while the game still stands where it was played; it
+    # waits in `_filmPending` until the next broadcast (`_filmFlush`), which turns it into the film page's own item and
+    # keeps it in `filmItems` for the rest of the game (the Watch view's catch-up, `GET /api/games/{id}/film`).
+    def _filmTape(self, name, args, kw, result, tape):
+        import film_live as FL
+        _, RC = FL._viewer()
+        if name == 'resolveKickoff':
+            units = [a for a in args if isinstance(a, dict) and a.get('abbr')]
+            offense = units[0]['abbr'] if units else getattr(self.offensiveTeam, 'abbr', '')
+        else:
+            offense = getattr(getattr(self.play, 'offense', None), 'abbr', None) or getattr(self.offensiveTeam, 'abbr', '')
+        names = FL.tapeNames(self, name, args, result)
+        if '_units' in names:
+            names = FL.kickNames(self, tape, names)
+        tape['names'] = names
+        film = RC.slim(tape, offense, self.currentQuarter, self.homeTeam.abbr)
+        film['next'] = None                    # where the next snap is: not known yet when this one goes out
+        if not hasattr(self, '_filmPending'):
+            self._filmPending = []
+        # ⚠️ A KICKOFF WAITING TO GO OUT TAKES ITS RESULT NOW (owner, 2026-11-28: a kickoff returned for a touchdown *"credited
+        # the kicker ... of the returning team with a fantasy point"*). A kickoff goes out with whichever broadcast comes first,
+        # and after a return touchdown that is the try's: its score and stat lines were read after the extra point, so the
+        # kickoff showed the old score, no touchdown, and the kicker's point. The next field simulation starts after the
+        # return and before anything else, so that is the kickoff's result.
+        for t in self._filmPending:
+            if t['kind'] == 'resolveKickoff' and 'after' not in t:
+                t['after'] = {'score': (self.homeScore, self.awayScore), 'stats': FL.statsSnapshot(self)}
+        self._filmPending.append({'film': film, 'kind': name, 'play': self.play, 'offense': offense,
+                                  'clockSnap': float(self.gameClockSeconds),       # the game clock at the snap (the live clock)
+                                  'quarter': self.currentQuarter, 'clock': self.formatTime(self.gameClockSeconds),
+                                  'score': (self.homeScore, self.awayScore)})
+
+    def _filmFlush(self, isRealPlay):
+        """The tapes waiting since the last broadcast as film items, in order. A play's own tape waits for its play's
+        broadcast (it needs the play's text and result); a kickoff goes with whichever broadcast comes first."""
+        pending = getattr(self, '_filmPending', None)
+        if not pending:
+            return []
+        import film_live as FL
+        items, rest = [], []
+        before = getattr(self, '_filmScore', (0, 0))
+        for i, t in enumerate(pending):
+            if t['kind'] == 'resolveKickoff':
+                h0, a0 = t['score']
+                after = t.get('after') or {'score': (self.homeScore, self.awayScore), 'stats': None}
+                h, a = after['score']
+                td = (h - h0) + (a - a0) >= self.gameRules.touchdownPoints   # returned all the way
+                receiving = self.awayTeam.abbr if t['offense'] == self.homeTeam.abbr else self.homeTeam.abbr
+                row = {'quarter': t['quarter'], 'timeRemaining': t['clock'], 'down': 0, 'distance': 0, 'yardLine': '',
+                       'yardsToEndzone': None, 'playType': 'Kickoff', 'yardsGained': None,
+                       'text': ('%s kicks off, returned for a touchdown by %s' % (t['offense'], receiving)) if td else '%s kicks off' % t['offense'],
+                       'playResult': 'Touchdown' if td else None, 'isTouchdown': td, 'isTurnover': False, 'home': h, 'away': a,
+                       'offense': t['offense'], 'names': [], 'before': [h0, a0]}
+                if after.get('stats'):
+                    row['stats'] = after['stats']
+                before = (h, a)                       # the play after it starts from the kickoff's score
+            elif isRealPlay and t['play'] is not None:
+                row = FL.playRow(self, t['play'])
+                row['before'] = list(before)
+                if row.get('home') is not None:
+                    before = (row['home'], row['away'])
+            else:
+                rest = pending[i:]
+                break
+            row['film'] = t['film']
+            row.setdefault('stats', FL.statsSnapshot(self))
+            row['clockSnap'] = t.get('clockSnap')
+            rp = FL.replayFor(row)                 # a slow-motion replay of the moment, for a big play (`replayFor`)
+            if rp is not None:
+                row['replay'] = rp
+            items.append(row)
+        # where the next snap will be (the page's walk-back, huddle and the teams' change of ends): an item followed by
+        # another in this batch takes that one's line; the last takes the game's own guess (`_filmNextSnap`)
+        for i, it in enumerate(items):
+            nx = items[i + 1]['film'] if i + 1 < len(items) else None
+            if nx is not None:
+                it['film']['next'] = ({'los': nx['los'], 'dir': nx['dir'], 'offense': items[i + 1]['offense']}
+                                      if nx.get('kind') in ('run', 'pass') else None)
+            else:
+                it['film']['next'] = None          # settled once the play is fully processed (`_filmSettleNext`)
+        if items and getattr(self, '_filmBreaks', None):
+            items[0]['breaks'] = self._filmBreaks         # the breaks since the last play, before this one (`_filmMark`)
+            self._filmBreaks = []
+        if items:
+            self.filmBreak = None
+        self._filmPending = rest
+        self._filmScore = before
+        if not hasattr(self, 'filmItems'):
+            self.filmItems = []
+        self.filmItems.extend(items)
+        self._filmWaitSecs = getattr(self, '_filmWaitSecs', 0.0) + FL.filmSeconds(items)
+        return items
+
+    def _filmSettleNext(self):
+        """Write the next snap on the last film item once its play is fully applied: at the wait after it (`_filmWait`,
+        which every wait between plays calls first). ⚠️ NOT AT ITS BROADCAST: a punt, a pick or a kick is broadcast inside
+        its own branch before the game hands the ball over, so the state there is the old snap's. Nothing awaits between
+        that broadcast and the wait, so the Watch view cannot have fetched the item without it."""
+        if not getattr(self, 'filmItems', None):
+            return
+        it = self.filmItems[-1]
+        if it.get('_settled'):
+            return
+        it['_settled'] = True
+        it['film']['next'] = None if it.get('isTouchdown') else self._filmNextSnap()   # a touchdown's next is the try, a kick
+        # ⚠️ THE LIVE CLOCK (owner, 2026-11-28: *"now that we're showing the game live, the clock also needs to tick down"*):
+        # the clock when the play is over and whether it runs on into the next snap; the Watch view ticks it through the
+        # play from `clockSnap` and between plays down to the next snap's `clockSnap`, or holds it
+        it['clockEnd'] = float(self.gameClockSeconds)
+        # (only after a run or a pass that kept the ball and scored nothing: a score, a kick or a change of hands stops it
+        # until the next snap, whatever the flag says between them)
+        it['clockRuns'] = (bool(getattr(self, 'clockRunning', False)) and self.gameClockSeconds > 0
+                           and it['film'].get('kind') in ('run', 'pass') and not it.get('isTouchdown') and not it.get('isTurnover'))
+
+    def _filmNextSnap(self):
+        """Where the game will snap next, as the film page reads a line ({los: tenths of a yard from the offense's own goal,
+        dir, offense}), or None when the next play is a kick or the game cannot say yet: a kickoff, a try, a change of
+        possession still to be applied, the end of a half. A quarter that has just run out (Q1, Q3) is the other end."""
+        try:
+            if getattr(self, '_pendingKickoff', False):
+                return None
+            if getattr(self, 'isFinal', False) or self.offensiveTeam is None:
+                return None
+            q = self.currentQuarter
+            if self.gameClockSeconds <= 0:
+                if q not in (1, 3):
+                    return None
+                q += 1
+            ytg = float(self.yardsToEndzone)
+            if not 0 < ytg < 100:
+                return None
+            off = 0 if self.offensiveTeam is self.homeTeam else 1
+            home = 1 if q % 2 else -1
+            return {'los': int(round((100 - ytg) * 10)), 'dir': home if off == 0 else -home, 'offense': self.offensiveTeam.abbr}
+        except Exception:
+            return None
+
+    def _filmMark(self, kind, **info):
+        """A break in play the broadcast calls out (owner, 2026-11-27: *"there needs to be callouts when teams call a
+        timeout, quarters end, and halftime"*): it rides on the next play's film item (`breaks`) and stands as the game's
+        current break (`filmBreak`, `GET /api/games/{id}/film`) until that play goes out, since the Watch view is waiting
+        through it with nothing new to play."""
+        import film_live as FL
+        if not FL.filmEnabled():
+            return
+        if getattr(self, '_filmPending', None):
+            self._filmFlush(False)        # a kickoff still waiting goes out first: the break comes after it
+        mark = dict(kind=kind, quarter=self.currentQuarter, clock=self.formatTime(self.gameClockSeconds),
+                    home=self.homeScore, away=self.awayScore, **info)
+        if not hasattr(self, '_filmBreaks'):
+            self._filmBreaks = []
+        self._filmBreaks.append(mark)
+        self.filmBreak = mark
+        if kind == 'timeout':                     # ...and a timeout is part of the gap it is called in (`_filmGap`)
+            if not hasattr(self, '_gapTimeouts'):
+                self._gapTimeouts = []
+            self._gapTimeouts.append(mark)
+
+    def _filmGapWaits(self) -> bool:
+        """Does the gap between plays wait at the snap (`_filmGap`) rather than at the top of the loop? Only with the
+        broadcast on, a clock to keep, and the game driven (`physics_worker.waitHere`: sync code can wait only there)."""
+        import film_live as FL
+        import physics_worker
+        return bool(self.timingManager) and FL.filmEnabled() and physics_worker.driven()
+
+    def _filmGap(self):
+        """⚠️ THE GAP BETWEEN PLAYS, DECIDED BEFORE IT IS WAITED (owner, 2026-11-28: *"teams need to be calling timeouts and
+        the clock stopping at the time they call it. right now a timeout is called and the clock keeps running, and then its
+        put back to where it was"*). The game used to wait out the last play's film first and only then call the timeouts
+        and take the huddle, so the Watch view ran the clock on a guess through the gap and was corrected when the next play
+        came. Now the gap is written on the last film item as soon as the clock is settled -- the timeouts called since the
+        whistle, the huddle or no huddle, the clock at the snap (`film_live.gapFor`) -- and the game waits here, at the
+        snap, before the play is played: the film still to show, and the gap's own length in place of the seven seconds.
+        Outside a driven game the wait stays at the top of the loop (`_filmGapWaits`) and the gap is only written."""
+        import film_live as FL
+        items = getattr(self, 'filmItems', None)
+        if not FL.filmEnabled() or not items:
+            return
+        it = items[-1]
+        tos = [m for m in (getattr(self, '_gapTimeouts', None) or []) if m.get('quarter') == self.currentQuarter]
+        self._gapTimeouts = []
+        extra = 0.0
+        if 'gap' not in it:                       # (a period's first snap after the clock ran out in the huddle: written)
+            hurry = bool(((getattr(self.play, 'insights', None) or {}).get('tempo') or {}).get('noHuddle'))
+            g = FL.gapFor(it.get('clockEnd'), self.gameClockSeconds, hurry, tos)
+            if g['hurry'] and it.get('replay'):   # no replay when they stay at the line: the clock runs in real time
+                extra -= float(it.pop('replay').get('secs') or 0.0)
+            g['idx'] = len(items) - 1
+            it['gap'] = g
+            self.filmGap = g
+            extra += g['secs'] - FL.POST_SECONDS
+        if self._filmGapWaits():
+            secs = self._filmWait() + extra
+            if secs > 0:
+                import physics_worker
+                physics_worker.waitHere(self.timingManager.waitBetweenPlays(extra=secs))
+
+    def _filmWait(self):
+        """Seconds of film sent since the last wait between snaps: the next snap waits for the film (owner, 2026-10-20)."""
+        self._filmSettleNext()
+        secs, self._filmWaitSecs = getattr(self, '_filmWaitSecs', 0.0), 0.0
+        return secs
+
+    def filmHeader(self):
+        import film_live as FL
+        return {'home': FL.teamHeader(self.homeTeam), 'away': FL.teamHeader(self.awayTeam)}
 
     async def _playGame(self):
         # Reset scores so replayed games don't start with stale values
@@ -10861,6 +11082,9 @@ class Game:
             if self.gameClockSeconds <= 0:
                 oldQuarter = self.currentQuarter
                 self.advanceQuarter()
+                if self.currentQuarter > oldQuarter:      # the broadcast's break (`_filmMark`): halftime or a quarter's end
+                    self._filmMark('half' if oldQuarter == 2 and getattr(self.format, 'key', '') != 'frames' else 'quarter',
+                                   ended=oldQuarter)
                 
                 # Defensive check: If still in OT and clock is still 0 after advanceQuarter, force reset
                 if self.currentQuarter >= 5 and self.gameClockSeconds <= 0 and self.homeScore == self.awayScore:
@@ -11154,9 +11378,12 @@ class Game:
                 # Reset flag after first iteration
                 lastPlayFormatted = False
 
-                # Between-plays timing
-                if self.timingManager:
-                    await self.timingManager.waitBetweenPlays()
+                # Between-plays timing. With the broadcast's gap (`_filmGap`) the wait is at the snap instead, once the
+                # timeouts and the huddle are decided -- unless a kickoff or a frame's reset comes first, which play here
+                if self.timingManager and not (self._filmGapWaits()
+                                               and not (getattr(self, '_pendingPossessionChange', False) and getattr(self, '_pendingKickoff', False))
+                                               and not getattr(self, '_frameBoundaryPending', False)):
+                    await self.timingManager.waitBetweenPlays(extra=self._filmWait())
 
                 # After the delay: broadcast possession change with new ball position.
                 # Runs BEFORE new Play() construction because an onside recovery here
@@ -11274,7 +11501,7 @@ class Game:
                         # on an already-stopped clock right after a score + kickoff.
                         self.clockRunning = False
                         if self.timingManager:
-                            await self.timingManager.waitAfterKickoff()
+                            await self.timingManager.waitAfterKickoff(extra=self._filmWait())
                     else:
                         # Punt/turnover: immediate possession-change broadcast
                         self.broadcastGameState(includeLastPlay=False, isPossessionChange=True)
@@ -11324,7 +11551,7 @@ class Game:
                 # POST-PLAY: Defense can call timeout to stop the clock
                 self._timeoutCalled = False
                 self._checkDefensiveTimeout()
-                if self._timeoutCalled and self.timingManager:
+                if self._timeoutCalled and self.timingManager and not self._filmGapWaits():
                     await self.timingManager.waitAfterTimeout()
 
                 # Recalculate game pressure before each play
@@ -11375,7 +11602,7 @@ class Game:
                     # the quarter ran out in the huddle: no snap, and nothing of the play happened (`_snapNow`)
                     self._snapPending = False
                     break
-                if self._timeoutCalled and self.timingManager:
+                if self._timeoutCalled and self.timingManager and not self._filmGapWaits():
                     await self.timingManager.waitAfterTimeout()
                 # ⚠️ THE HUDDLE, IF THE PLAY HAS NOT ALREADY TAKEN IT AT ITS SNAP (`_preSnap`): a kick, a kneel, a spike
                 if self._snapPending and not self._preSnap():
@@ -11731,7 +11958,7 @@ class Game:
                     if self.play.playType is PlayType.Kneel:
                         self._timeoutCalled = False
                         self._checkDefensiveTimeout()
-                        if self._timeoutCalled and self.timingManager:
+                        if self._timeoutCalled and self.timingManager and not self._filmGapWaits():
                             await self.timingManager.waitAfterTimeout()
                         # Drain the play-clock runoff (~36s) whenever the clock is
                         # RUNNING after the snap and no post-kneel timeout stopped it.
@@ -14376,6 +14603,12 @@ class Game:
         # skipped them). Real-play broadcasts only — standalone event broadcasts keep
         # the last play's WP and contribute no WPA.
         isRealPlay = includeLastPlay and hasattr(self, 'play') and self.play and eventMessage is None
+        # the film of what was just played (`_filmFlush`), kept on the game for the Watch view. ⚠️ NOT SENT WITH THIS EVENT
+        # (owner, 2026-11-27: *"it should only go users that are actually watching"*): game_state goes to every connected
+        # client (the season channel), and a play's film is ~16 KB of JSON; only a Watch view fetches it
+        # (`GET /api/games/{id}/film`).
+        if getattr(self, '_filmPending', None):
+            self._filmFlush(bool(isRealPlay))
         if isRealPlay:
             newHomeWp, newAwayWp, homeWpa, awayWpa = self._resolvePlayWpa()
         else:
@@ -16403,7 +16636,7 @@ class Game:
         so without this the whole sequence lands in the viewer's feed at once. No-op when
         the mode has no in-game delays (fast/turbo), so sims are unaffected."""
         if self.timingManager:
-            await self.timingManager.waitBetweenPlays()
+            await self.timingManager.waitBetweenPlays(extra=self._filmWait())
 
     def _conversionIsMoot(self, scoringTeam: 'FloosTeam.Team') -> bool:
         """True ONLY for a walk-off: the touchdown ended the game and the scoring team

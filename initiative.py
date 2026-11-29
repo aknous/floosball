@@ -1961,7 +1961,7 @@ GROUNDING_SHORT = 1.5            # yards short of him it goes into the ground
 GROUNDING_CLEAR = 2.0            # ...with no defender this close to where it lands
 
 
-def _groundingSpot(st):
+def _groundingSpot(st, clear=None):
     """Where a passer in the pocket can put a throwaway: short of the nearest man out on a route, with no defender near
     where it comes down. None if there is nobody."""
     fld = st.field
@@ -1980,7 +1980,7 @@ def _groundingSpot(st):
             continue
         k = (d - GROUNDING_SHORT) / d
         spot = (qb.x + (m.x - qb.x) * k, qb.y + (m.y - qb.y) * k)
-        if any(_math.hypot(o.x - spot[0], o.y - spot[1]) < GROUNDING_CLEAR for o in fld.side(_fs.DEFENSE)):
+        if any(_math.hypot(o.x - spot[0], o.y - spot[1]) < (GROUNDING_CLEAR if clear is None else clear) for o in fld.side(_fs.DEFENSE)):
             continue
         if best is None or d < best[0]:
             best = (d, spot, m.slot)
@@ -1995,6 +1995,14 @@ def _throwItAway(st, openness, why):
     qb = fld.get('qb') if fld is not None else None
     if GROUNDING and qb is not None and not _outsideTheBox(fld, qb):
         spot = _groundingSpot(st)
+        # ⚠️ ...BUT NOT WITH A SAFETY BEHIND HIM (owner, 2026-11-28: *"they need to do everything they can to avoid a safety,
+        # including throwing the ball away"*). With nobody he can legally ground it at he was sent to scramble round his own
+        # end zone; backed up he throws it at his nearest man whatever is near him, or out of bounds if there is nobody.
+        if spot is None and _fs.sackDanger(qb) >= _fs.BACKED_UP_AWAY:
+            spot = _groundingSpot(st, clear=0.0)
+            if spot is None:
+                st.outcome, st.openness, st.throwawayWhy = 'throwaway', openness, why + 'BackedUp'
+                return _out(st)
         if spot is None:
             job = _fs.liveObjective(qb)
             if isinstance(job, _fs.Passer) and not job.scrambling:
@@ -2246,6 +2254,49 @@ SCREEN_TO_THE_SPOT = _os.environ.get('FLOOS_SCREEN_TO_SPOT', '1') not in ('0', '
 # came down where the back set. A man who cannot be ready within any real flight is not thrown a timing ball: he is led as
 # he runs, like any receiver on the move. And whatever the solve says, the ball never hangs past the 45-degree bound.
 THROW_HANG_CAPPED = _os.environ.get('FLOOS_THROW_HANG_CAPPED', '1') not in ('0', 'False')
+# ⚠️ HIS ARM IS HOW FAR AND HOW HARD HE CAN THROW IT, AND THE BALL USED TO IGNORE IT (owner, 2026-11-26: *"arm strength
+# should also be what enables a QB to throw farther"*). `field_state.releaseSpeed` is his fastest ball, but the flight was
+# solved for the aim BEFORE placement, carry error and the miss moved the landing spot, and the ball then flew whatever
+# speed reached the new spot in the old time: in the throwing machine every arm's ball left ~1.5 yd/s over its own ceiling,
+# and on film a 69 arm threw a screen at 25.6 yd/s against his 21.6. Past his range `solveThrow` returned a 45-degree
+# hang and the ball still arrived, so a weak arm completed bombs a strong one would. Now the ball as it leaves his hand is
+# held to his arm (`releaseSpeed` x `throwPower`): never faster than he can throw it, and never past the farthest it
+# carries (`field_state.armReach`); a throw beyond that comes down short on the line of the throw, at his range.
+ARM_LIMITS_THROW = _os.environ.get('FLOOS_ARM_LIMITS_THROW', '1') not in ('0', 'False')
+
+
+def _heldToArm(passer, frm, land, secs, z1):
+    """The throw as his arm can make it: `(land, secs, short)`. No faster than his fastest ball, and if `land` is beyond
+    the farthest that ball carries, brought back along the throw to where it comes down."""
+    v = _fs.releaseSpeed(float(getattr(passer, 'armStrength', 80.0))) * float(getattr(passer, 'throwPower', 1.0) or 1.0)
+    dz = float(z1) - _fs.THROW_Z_RELEASE
+    dx, dy = land[0] - frm[0], land[1] - frm[1]
+    d = _math.hypot(dx, dy)
+    if d < 1e-6:
+        return land, secs, False
+    th = _fs.flattestAngle(d, v, dz)
+    if th is not None:
+        return land, max(secs, _fs.flightAt(d, th, dz)), False
+    reach, th = _fs.armReach(v, dz)
+    reach = max(0.5, reach)
+    return ((frm[0] + dx / d * reach, frm[1] + dy / d * reach), reach / max(1e-6, v * _math.cos(th)), True)
+
+
+# ⚠️ AND HE KNOWS HIS OWN RANGE (owner, 2026-11-26: *"yes the QB should know his own range"*). With the ball held to his arm
+# a man beyond it can only be thrown a ball that comes down short of him, and a quarterback does not read a man he cannot
+# reach: a catch point past the farthest his ball carries stepping into it (`throwPower` 1, arriving at the chest) is not a
+# read (`_fieldOpenness`, `_quickWindow` return None, as for a back still in protection), and not a deep shot. Off with
+# `ARM_LIMITS_THROW`.
+ARM_KNOWS_RANGE = _os.environ.get('FLOOS_ARM_KNOWS_RANGE', '1') not in ('0', 'False')
+
+
+def _beyondHisArm(qb, catch) -> bool:
+    """Whether this catch point is past the farthest he can throw it."""
+    if not (ARM_LIMITS_THROW and ARM_KNOWS_RANGE) or qb is None:
+        return False
+    reach = _fs.armReach(_fs.releaseSpeed(float(getattr(qb, 'armStrength', 80.0))),
+                         _fs.THROW_Z_CHEST - _fs.THROW_Z_RELEASE)[0]
+    return _math.hypot(catch[0] - qb.x, catch[1] - qb.y) > reach
 PLACE_LOG = None                  # a list to record each throw's placement read into (measurement only)
 LEAD_SOLVE_YARDS = 0.1            # the catch point has stopped moving
 
@@ -3117,6 +3168,8 @@ def _quickWindow(state, slot, believed=False):
         catch = _quickAhead(r, secs)
         secs = max(wait, motion + _math.hypot(catch[0] - qb.x, catch[1] - qb.y) / ball)
         catch = _quickAhead(r, secs)
+        if _beyondHisArm(qb, catch):
+            return None                      # he cannot get it there (`ARM_KNOWS_RANGE`)
     walled = {d.engagedWith for d in fld.side(_fs.OFFENSE) if isinstance(d.objective, _fs.ScreenBlock)}
     defs = [d for d in fld.side(_fs.DEFENSE) if d.slot not in walled]
     if believed and qb is not None:
@@ -3164,6 +3217,8 @@ def _fieldOpenness(state, slot, believed=False):
         # ⚠️ THE WINDOW WHERE THE BALL WILL ACTUALLY ARRIVE, which on a timing route is after he
         # turns -- the passer holds it until then, and every defender gets that time to close.
         catch, secs, _flight = _timedCatch(fld, r, qb, slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))
+        if _beyondHisArm(qb, catch):
+            return None                      # he cannot get it there (`ARM_KNOWS_RANGE`)
     # ⚠️ A MAN WITH A SCREEN BLOCKER ON HIM IS NOT IN THE WINDOW (2026-09-28). The wall's block holds
     # through the throw (`FieldState.throw`), so ghosting the corner to the catch as if he were free
     # read a walled-off screen as covered, and the passer dumped it to the back instead on 27% of calls.
@@ -3702,6 +3757,8 @@ def _deepShot(st, qb, rng):
         if any(d.x > r.x + DEEP_SHOT_OVER_TOP and abs(d.y - r.y) < DEEP_SHOT_HELP_WIDTH
                and d.x - r.x < DEEP_SHOT_HELP_DEPTH for d in ds):
             continue                                  # a man over the top of him: no shot
+        if _beyondHisArm(qb, _timedCatch(fld, r, qb, slot, motion=(THROW_MOTION_SECONDS if THROW_MOTION else 0.0))[0]):
+            continue                                  # past his arm (`ARM_KNOWS_RANGE`)
         tried.add(slot)
         odds = DEEP_SHOT_ODDS * _math.exp(DEEP_SHOT_BOLD_K * (bold - 0.5))
         if rng.random() < min(0.95, odds):
@@ -4928,7 +4985,13 @@ def _resolveThrow(state, receiver, openness, rng):
         _pq = fld.get('qb')
         _o = (_pq.x, _pq.y) if _pq is not None else (fld.los, 0.0)
         secs = min(secs, _fs.maxHangSeconds(_math.hypot(_land[0] - _o[0], _land[1] - _o[1])))
-    engagedAtRelease = {a.slot for a in fld.side(_fs.DEFENSE) if a.engagedWith is not None}   # `_batAtLine`
+    state.beyondArm = False
+    if ARM_LIMITS_THROW and fld.get('qb') is not None:
+        _pq = fld.get('qb')
+        _land, secs, state.beyondArm = _heldToArm(_pq, (_pq.x, _pq.y), _land, secs, ballZ)
+        if state.beyondArm:
+            state.underthrown = True
+    engagedAtRelease ={a.slot for a in fld.side(_fs.DEFENSE) if a.engagedWith is not None}   # `_batAtLine`
     fld.throw('qb', receiver['slot'], _land, secs, z=ballZ)
     state.flight = secs
     batted, reached = None, None

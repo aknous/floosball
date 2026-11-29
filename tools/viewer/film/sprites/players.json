@@ -484,6 +484,54 @@
       "name": "standAwayLookLeft",
       "row": 87,
       "frames": 2
+    },
+    {
+      "name": "spike",
+      "row": 88,
+      "frames": 2
+    },
+    {
+      "name": "handBall",
+      "row": 89,
+      "frames": 2
+    },
+    {
+      "name": "pointFwd",
+      "row": 90,
+      "frames": 2
+    },
+    {
+      "name": "flex",
+      "row": 91,
+      "frames": 2
+    },
+    {
+      "name": "highStep",
+      "row": 92,
+      "frames": 4
+    },
+    {
+      "name": "walkCarry",
+      "row": 93,
+      "frames": 8
+    },
+    {
+      "name": "robot",
+      "row": 94,
+      "fps": 4,
+      "frames": 4
+    },
+    {
+      "name": "chicken",
+      "row": 95,
+      "fps": 5,
+      "frames": 4
+    },
+    {
+      "name": "shuffle",
+      "row": 96,
+      "fps": 5,
+      "frames": 7
     }
   ],
   "keys": {
