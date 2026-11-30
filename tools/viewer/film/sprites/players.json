@@ -532,6 +532,16 @@
       "row": 96,
       "fps": 5,
       "frames": 7
+    },
+    {
+      "name": "blockToward",
+      "row": 97,
+      "frames": 2
+    },
+    {
+      "name": "blockAway",
+      "row": 98,
+      "frames": 2
     }
   ],
   "keys": {

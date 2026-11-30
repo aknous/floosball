@@ -175,3 +175,12 @@ Without `ball.png`, the page draws its old rectangles.
 To check a sheet: open `out/film_views.html` and run `__filmTools.selfCheck()` in the console. It compares your frames with the built-in ones. An untouched export reports `differ: 0`, and an edited sheet reports how many frames you changed. Every frame of the v2 sheet differs.
 
 - **The face opening is six wide** (owner, 2026-11-28: *"the face on sprite helmet face opening looks a bit too narrow"*): the front head in `src/views.py` (`helmet`) and the turned-toward head in `src/rig.js` (`SHELL_TOWARD`) leave a pixel of shell each side of the face; the chin keeps the shell either side of it, the bottom still rounded (filling its corners with shell looked *"too squared off at the shoulders"*). The outline pixel shut in at each corner, which the edge shading cannot reach, is drawn as the shoulder's shadow by the film page (`jawSeams`) instead of near black. Redrawn rows: the front and back views and the three dances (`views.py`), and the seven `*LookToward` rows (`rig_rows.py`); each was first checked to come out of the old code pixel for pixel, so nothing drawn over by hand was lost. Backups: the session scratchpad's `face/players_before_face.png`.
+
+## blockToward / blockAway (2026-11-29)
+
+The block seen from the front and from behind, 2 frames each (`src/views.py`, `blockFrame`): sunk into a wide base, both
+hands on his man; frame two drives a pixel lower with the hands a pixel higher. Owner: *"there are a lot of weird instances
+where a player is facing the wrong way while grappling"*. The page now turns a blocker (flag 1) or a man holding the carrier
+(flag 2) to face the man the tape says he is engaged with, and uses these rows when that is more across the field than
+along it (`acrossView`, `VIEW_ACROSS`). Redraw with `python3 tools/viewer/film/sprites/src/views.py blockToward blockAway`.
+

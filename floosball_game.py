@@ -10659,6 +10659,16 @@ class Game:
             return
         it['_settled'] = True
         it['film']['next'] = None if it.get('isTouchdown') else self._filmNextSnap()   # a touchdown's next is the try, a kick
+        self._filmSettleClock()
+
+    def _filmSettleClock(self):
+        """The clock at the end of the last film item's play, once (`_filmSettleNext`; a kneel's before its run-off)."""
+        if not getattr(self, 'filmItems', None):
+            return
+        it = self.filmItems[-1]
+        if it.get('_clockSettled'):
+            return
+        it['_clockSettled'] = True
         # ⚠️ THE LIVE CLOCK (owner, 2026-11-28: *"now that we're showing the game live, the clock also needs to tick down"*):
         # the clock when the play is over and whether it runs on into the next snap; the Watch view ticks it through the
         # play from `clockSnap` and between plays down to the next snap's `clockSnap`, or holds it
@@ -10762,6 +10772,14 @@ class Game:
         return {'home': FL.teamHeader(self.homeTeam), 'away': FL.teamHeader(self.awayTeam)}
 
     async def _playGame(self):
+        # the stadium for the Watch view, drawn as the game starts (`film_live.drawArt`, a couple at a time), so a viewer
+        # opening the game finds it rather than a plain field (owner, 2026-11-29)
+        try:
+            import film_live as FL
+            if FL.filmEnabled() and self.timingManager:
+                FL.drawArt(self.homeTeam.abbr, self.awayTeam.abbr)
+        except Exception:
+            pass
         # Reset scores so replayed games don't start with stale values
         self.homeScore = 0
         self.awayScore = 0
@@ -11080,6 +11098,10 @@ class Game:
 
             # Check for quarter transitions
             if self.gameClockSeconds <= 0:
+                # ⚠️ THE PERIOD'S LAST PLAY GETS ITS CLOCK HERE (owner, 2026-11-29: *"at the end of halfs, the last play starts
+                # with 0 seconds on the clock, even though the last one ended with time remaining"*): its end clock was written
+                # at the next snap, and a period that runs out has none, so the Watch view had no clock for it
+                self._filmSettleNext()
                 oldQuarter = self.currentQuarter
                 self.advanceQuarter()
                 if self.currentQuarter > oldQuarter:      # the broadcast's break (`_filmMark`): halftime or a quarter's end
@@ -11956,6 +11978,13 @@ class Game:
 
                     # After kneel: defense gets a chance to call timeout before play clock drains
                     if self.play.playType is PlayType.Kneel:
+                        # ⚠️ THE KNEEL'S CLOCK IS SETTLED HERE, BEFORE THE PLAY CLOCK RUNS OFF (owner, 2026-11-29, game
+                        # 291: *"the winning team knee'd out but the clock wasnt running at all"*). The run-off below was
+                        # counted as the kneel's own time (it was settled at the next snap), so the Watch view dropped the
+                        # clock forty seconds in the kneel's second and held it through the gap; it belongs to the gap
+                        # (`_filmGap`), where it runs as any running clock does. One that runs the period out is written
+                        # here, the snap that would have taken it never coming.
+                        self._filmSettleClock()
                         self._timeoutCalled = False
                         self._checkDefensiveTimeout()
                         if self._timeoutCalled and self.timingManager and not self._filmGapWaits():
@@ -11978,6 +12007,8 @@ class Game:
                             playClockDrain = min(max(0, self.gameRules.kneelDrainSeconds - 4), self.gameClockSeconds)
                             self.consumeGameTime(playClockDrain)
                             self.checkTwoMinuteWarning()
+                            if self.gameClockSeconds <= 0:
+                                self._filmGap()
 
                     # Fall through to outcome section so the down is advanced correctly
 
@@ -12472,6 +12503,7 @@ class Game:
                         st['lgTies'] = st.get('lgTies', 0) + 1
 
         
+        self._filmSettleNext()        # the last play's end clock: there is no next snap to write it (see the period's end)
         self.status = GameStatus.Final
         # Freeze game stats while players are still on their teams
         self._cachedGameStats = self._buildGameStatsSnapshot()

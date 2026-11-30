@@ -2779,6 +2779,14 @@ def _inMemoryGame(game_id: int):
     return None
 
 
+def _filmArt(game):
+    import film_live as FL
+    try:
+        return FL.artUrls(game.homeTeam.abbr, game.awayTeam.abbr)
+    except Exception:
+        return None
+
+
 @app.get("/api/games/{game_id}/film", response_model=Dict[str, Any])
 async def get_game_film(game_id: int, since: int = Query(default=0, ge=0)):
     """The Watch view's film (owner, 2026-11-27; `film_live`): both clubs as the film page names them and the game's
@@ -2793,6 +2801,7 @@ async def get_game_film(game_id: int, since: int = Query(default=0, ge=0)):
     return {'gameId': game_id, 'status': getattr(getattr(game, 'status', None), 'name', None),
             'total': len(items), 'since': since, 'items': items[since:], 'break': getattr(game, 'filmBreak', None),
             'gap': getattr(game, 'filmGap', None),             # the gap after the last play, once decided (`Game._filmGap`)
+            'art': _filmArt(game),                              # the stadium, once drawn, for a page opened before it was
             **game.filmHeader()}
 
 

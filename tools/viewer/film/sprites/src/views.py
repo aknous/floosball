@@ -44,7 +44,7 @@ SEAM = {'J': 'j', 'j': 'j', 'P': 'p', 'p': 'p', 'S': 's', 's': 's', 'K': 'k', 'k
 VIEW_ROWS = ['runToward', 'runAway', 'runTowardCarry', 'runAwayCarry',
              'jogToward', 'jogAway', 'jogTowardCarry', 'jogAwayCarry', 'walkToward', 'walkAway', 'standToward', 'standAway']
 HEAD_ROWS = [b + 'Look' + l for b in VIEW_ROWS for l in ('Right', 'Left')]   # the same bodies with a turned head (`head`)
-ROWS = VIEW_ROWS[:4] + ['spin'] + VIEW_ROWS[4:] + HEAD_ROWS
+ROWS = VIEW_ROWS[:4] + ['spin'] + VIEW_ROWS[4:] + HEAD_ROWS + ['blockToward', 'blockAway']
 
 
 class Cell:
@@ -424,6 +424,59 @@ def celebration(name, front=True):
     return out
 
 
+# ── the block seen from the front and from behind (owner, 2026-11-29: *"there are a lot of weird instances where a player
+# is facing the wrong way while grappling"*): a blocker, or a man with hold of the carrier, engaged across the field was
+# drawn side-on with everyone round him turned. Sunk into a wide base, knees bent, both hands on his man: from the front
+# the hands are on his chest at us, from behind the elbows show either side and the hands are hidden past him. Frame two
+# drives: a pixel lower, the hands a pixel higher.
+def blockLeg(side, b):
+    """A bent leg in a wide base, on the screen's left (-1) or right (+1): the thigh out from the hip, the shin and foot
+    set outside it."""
+    x0 = 12 if side < 0 else 16
+    out = 0 if side < 0 else 3
+    px = rect(x0, 20 + b, 4, 2, 'P') + [(x0 + out, 20 + b, 'Q'), (x0 + out, 21 + b, 'Q')]
+    tx = x0 - 1 if side < 0 else x0 + 1                                                 # the thigh, splayed out
+    px += rect(tx, 22 + b, 4, 2, 'P') + [(tx + (0 if side < 0 else 3), 22 + b, 'Q'), (tx + (0 if side < 0 else 3), 23 + b, 'Q')]
+    sx = x0 - 2 if side < 0 else x0 + 3                                                 # the shin, outside the knee
+    top = 24 + b
+    px += rect(sx, top, 3, 28 - top, 'S') + rect(sx, top + 1, 3, 1, 'T') + [(sx + (0 if side < 0 else 2), top, 's')]
+    px += rect(sx - 1 if side < 0 else sx, 28, 4, 2, 'c')
+    return px
+
+
+def blockArm(side, front, b, punch):
+    """An arm on his man: from the front, out from the pad and in to a hand on the chest at us; from behind, the elbow
+    out and the forearm gone forward past him."""
+    x = 9 if side < 0 else 22
+    inner = 1 if side < 0 else -1
+    px = rect(x, 12 + b, 1, 2, 'J') + [(x + inner, 12 + b, 'J'), (x, 14 + b, 'T')]
+    if front:
+        hy = 14 + b - punch
+        px += [(x, 15 + b, 'K'), (x + inner, 15 + b, 'K'), (x + inner, 16 + b, 'k')]
+        hx = 11 if side < 0 else 19
+        px += rect(hx, hy, 2, 2, 'K') + [(hx + (1 if side < 0 else 0), hy + 1, 'k')]        # the hand, on his chest
+        px += [(x + 2 * inner, hy + 1, 'K')] if punch == 0 else []
+    else:
+        px += [(x - inner, 15 + b, 'K'), (x, 15 + b, 'K'), (x - inner, 16 + b, 'k')]        # the elbow out to the side
+    return px
+
+
+def blockFrame(front, drive):
+    b = 2 + drive
+    c = Cell()
+    if not front:
+        for side in (-1, 1):
+            c.part(blockArm(side, False, b, drive), 'armB')
+    c.part(blockLeg(-1, b), 'legL')
+    c.part(blockLeg(1, b), 'legR', over=('legL',))
+    c.part(torso(front, b), 'body', over=('armB',))
+    c.part(head(front, b), 'head', over=('body',), bare='Kkm' if LOOK else '')
+    if front:
+        for side in (-1, 1):
+            c.part(blockArm(side, True, b, drive), 'armF', over=('body',))
+    return creases(c)
+
+
 def rigFrames(name):
     """A row's frames from the rig (`rig.js`), each 32 strings of its KEY characters."""
     js = 'const r=require(%s); process.stdout.write(JSON.stringify(r.frames(%s)))' % (json.dumps(str(HERE / 'rig.js')), json.dumps(name))
@@ -471,6 +524,8 @@ def rowFrames(name):
         return spin()
     if name in CELEBS:
         return celebration(name)
+    if name in ('blockToward', 'blockAway'):
+        return [blockFrame(name == 'blockToward', d) for d in (0, 1)]
     base = next((g for g in GAITS if name.startswith(g)), None)
     front, carry = 'Toward' in name, name.endswith('Carry')
     return gait(base, front, carry) if base else cycle(front=front, carry=carry)

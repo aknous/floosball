@@ -195,6 +195,7 @@ REPLAY_RATE = 0.35               # of real speed
 REPLAY_BEFORE = 1.0              # seconds of play before the moment
 REPLAY_AFTER = 0.8               # ...and after it
 REPLAY_WIPE = 1.0                # the wipe in and the wipe out, together (the page's 2 x `RP_HALF`)
+REPLAY_PAST = 1.2       # ...and on past the whistle into what the page draws after it (the fall, the pile), at most
 REPLAY_BIG_GAIN = 25             # yards: a run or catch this long gets one
 REPLAY_SPRINGS = ('move', 'grip broken', 'missed dive')   # the carrier beating a man
 
@@ -219,7 +220,7 @@ def replayFor(row):
     sack = (whistle is not None and whistle.get('how') == 'sacked' and int(row.get('down') or 0) >= 3)
     if not (td or turnover or big or sack):
         return None
-    moment = None
+    moment, endAt = None, None
     if turnover:
         fum = next((e for e in ev if e.get('kind') == 'fumble'), None)
         rec = next((e for e in ev if e.get('kind') == 'recovery'), None)
@@ -228,9 +229,14 @@ def replayFor(row):
         elif fum is not None:
             k = rec['who'] if rec is not None else -1
             moment = (at(fum), -1, side(k) if k >= 0 else 1 - off, 'fumble')
+            # ⚠️ ON TO THE MAN WHO FALLS ON IT (owner, 2026-11-29: *"when there's a fumble, the replay stops just as the
+            # recoverer gets to the ball"*): the strip and then the recovery
+            if rec is not None:
+                endAt = at(rec) + REPLAY_AFTER
     if moment is None and sack and not td:
         k = whistle.get('by', whistle.get('who', -1))
         moment = (at(whistle) - 0.2, whistle.get('who', -1), 1 - off if kind in ('run', 'pass') else side(k), 'sack')
+        endAt = at(whistle) + 1.0               # (the QB taken down: past the whistle, `REPLAY_PAST`)
     if moment is None:
         carrier = whistle.get('who', -1) if whistle is not None else -1
         key = side(carrier) if carrier >= 0 else off
@@ -253,7 +259,10 @@ def replayFor(row):
     if moment is None or moment[0] is None:
         return None
     te, focus, who, why = moment
-    t0, t1 = max(0.0, te - REPLAY_BEFORE), min(dur, te + REPLAY_AFTER)
+    # ⚠️ PAST THE WHISTLE (owner, 2026-11-29: a sack's replay *"ends just as the defender gets to the QB"*): the tape stops
+    # at the whistle, and the man going down is the page's (`postGap`), so the replay runs on into it, `REPLAY_PAST` at most
+    t0 = max(0.0, te - REPLAY_BEFORE)
+    t1 = min(dur + REPLAY_PAST, max(te + REPLAY_AFTER, endAt if endAt is not None else 0.0))
     if t1 - t0 < 0.6:
         return None
     return {'t0': round(t0, 3), 't1': round(t1, 3), 'rate': REPLAY_RATE, 'focus': focus, 'side': who, 'why': why,
@@ -293,6 +302,7 @@ ASSET_DIR = os.path.join(FILM_DIR, 'out', 'assets')
 ART_FILES = (['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)] + ['bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)]
              + ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)])
 _DRAWING = set()
+_DRAW_SLOTS = None          # two matchups drawn at a time (a week starts sixteen at once, `Game._playGame`)
 
 
 def artReady(home, away) -> bool:
@@ -310,17 +320,37 @@ def drawArt(home, away):
     import subprocess
     import threading
 
+    global _DRAW_SLOTS
+    if _DRAW_SLOTS is None:
+        _DRAW_SLOTS = threading.Semaphore(2)
+
     def run():
         try:
-            d = os.path.join(ASSET_DIR, key)
-            for script in ('bgs.py', 'fxsheet.py'):
-                subprocess.run([sys.executable, os.path.join(FILM_DIR, 'art', script), home, away, d], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with _DRAW_SLOTS:
+                d = os.path.join(ASSET_DIR, key)
+                for script in ('bgs.py', 'fxsheet.py'):
+                    subprocess.run([sys.executable, os.path.join(FILM_DIR, 'art', script), home, away, d], check=True,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except Exception:
             logging.getLogger(__name__).exception('film: the art for %s was not drawn', key)
         finally:
             _DRAWING.discard(key)
     threading.Thread(target=run, daemon=True, name='film-art-' + key).start()
+
+
+def artUrls(home, away, base='/api'):
+    """A matchup's art as the Watch page loads it ({fx, bgs, kicks}), or None until it is drawn (`drawArt`). ⚠️ ALSO ON
+    THE PAGE'S POLL (owner, 2026-11-29: *"many games dont have the stadium rendered"*): a page opened before its stadium
+    was drawn kept the plain field for the whole game; now it takes the art when it is ready."""
+    import json
+    if not artReady(home, away):
+        return None
+    url = '%s/film/art/%s_%s/' % (base, home, away)
+    fx = json.load(open(os.path.join(ASSET_DIR, '%s_%s' % (home, away), 'fx.json')))
+    fx['image'] = url + 'fx.png'
+    return {'fx': fx,
+            'bgs': [url + 'bg%d.webp' % t for t in range(6)] + [url + 'bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)],
+            'kicks': [url + f for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]]}
 
 
 def watchPage(game, base='/api', poll=2.0) -> str:
@@ -334,13 +364,9 @@ def watchPage(game, base='/api', poll=2.0) -> str:
     page = page.replace('__INTRO__', '')
     page = page.replace('__REEL__', json.dumps(reel, separators=(',', ':')).replace('</', '<\\/'))
     page = page.replace('__SPRITES__', B.sheet_json('players')).replace('__BALL__', B.sheet_json('ball'))
-    if artReady(h, a):
-        url = '%s/film/art/%s_%s/' % (base, h, a)
-        fx = json.load(open(os.path.join(ASSET_DIR, '%s_%s' % (h, a), 'fx.json')))
-        fx['image'] = url + 'fx.png'
-        bgs = [url + 'bg%d.webp' % t for t in range(6)] + [url + 'bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)]
-        kicks = [url + f for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]]
-        page = page.replace('__FX__', json.dumps(fx)).replace('__BG__', json.dumps(bgs)).replace('__KICK__', json.dumps(kicks))
+    art = artUrls(h, a, base)
+    if art:
+        page = page.replace('__FX__', json.dumps(art['fx'])).replace('__BG__', json.dumps(art['bgs'])).replace('__KICK__', json.dumps(art['kicks']))
     else:
         drawArt(h, a)
         page = page.replace('__FX__', 'null').replace('__BG__', '[]').replace('__KICK__', '[]')

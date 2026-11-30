@@ -437,6 +437,28 @@ body.kitroom .wrap { max-width: 1320px; }
 <script>
 (function () {
   const R = JSON.parse(document.getElementById('reel').textContent);
+  // ⚠️ THE KICK LINE DRAWN WIDER THAN IT STANDS (owner, 2026-11-29: *"the PAT formations are too close together along the
+  // LOS"*). The game lines a field goal or a try up as the NFL does (`fieldgoal.FG_SPOTS`, splits of 0.75-0.9 yd, the
+  // rush a yard apart), but at the broadcast's size a man is wider than that and the two lines read as one heap. On the
+  // page the men are spread across the field from the snapper by `KICK_SPREAD`, fading out over `KICK_SPREAD_FADE`
+  // yards behind the line, so the kicker, the holder and a man who gets through to the hold are where the tape has them.
+  const KICK_SPREAD = 2.0, KICK_SPREAD_FADE = 4;
+  function spreadKick(p) {
+    const f = p && p.film;
+    if (!f || f.kind !== 'kick' || f._spread || !(p.playType === 'FieldGoal' || p.playType === 'ExtraPoint') || !f.frames || !f.frames.length) return;
+    f._spread = true;
+    const ls = f.pos.indexOf('LS'); if (ls < 0) return;
+    const y0 = f.frames[0][0][5 * ls + 1], keep = new Set(['K', 'H']);
+    for (const fr of f.frames) {
+      const a = fr[0];
+      for (let k = 0; k < f.team.length; k++) {
+        if (keep.has(f.pos[k])) continue;
+        const back = (f.los - a[5 * k]) * f.dir / 10, w = back <= 0 ? 1 : Math.max(0, 1 - back / KICK_SPREAD_FADE);
+        a[5 * k + 1] = Math.round(y0 + (a[5 * k + 1] - y0) * (1 + (KICK_SPREAD - 1) * w));
+      }
+    }
+  }
+  R.plays.forEach(spreadKick);
   const $ = id => document.getElementById(id);
   // ⚠️ THE BROADCAST (owner, 2026-11-27: the site's Watch view is *"supposed to be a live broadcast"*). The page the API
   // serves for a game (`LIVE`), or any reel with `#broadcast` in its link: the screen alone, as large as the window takes,
@@ -451,7 +473,8 @@ body.kitroom .wrap { max-width: 1320px; }
   // ⚠️ SIDELINE TO SIDELINE, NO TILT (owner, 2026-11-27: at 1.3x *"its too zoomed into the field now. can we zoom out a bit
   // so the camera doesnt have to move vertically to the sidelines?"*). 480 of the 540 rows: the far sideline's men (the
   // field starts at row `TOP`, a man stands 27 rows tall) to the near sideline, and the camera only moves along the field.
-  const B_ZOOM = 540 / 480, B_MAX_W = 1800, B_WIDEST = 2.2;   // the screen 16:9 down to 2.2:1
+  // ⚠️ AND A LITTLE WIDER (owner, 2026-11-29: *"can we zoom out a bit further so more of the stands are visible?"*): 510 rows.
+  const B_ZOOM = 540 / 510, B_MAX_W = 1800, B_WIDEST = 2.2;   // the screen 16:9 down to 2.2:1
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const HALF = 53.333 / 2;
   const teams = [R.home, R.away];
@@ -725,6 +748,17 @@ body.kitroom .wrap { max-width: 1320px; }
       P.push({ X, Z, dx, lat, flags: s.flags, other: s.other, team: f.team[k], pos: f.pos[k], speed: mvd / 0.12, rev });
       if (s.flags & 16) carrier = k;
     }
+    // ⚠️ AN ENGAGED MAN FACES HIS MAN (owner, 2026-11-29: *"there are a lot of weird instances where a player is facing the
+    // wrong way while grappling"*). A blocker (flag 1) or a man with hold of the carrier (flag 2) took his facing off the
+    // tape, which for a man being driven or dragged is often the way he is going, not the man in his hands. He faces the
+    // man the tape says he is engaged with (`other`), along the field and across it (`acrossView`: the block's front and
+    // back rows). Not the carrier, who keeps running his own way.
+    P.forEach((q, k) => {
+      if (!(q.flags & 3) || q.flags & 16 || q.other == null || q.other < 0 || q.other >= P.length || q.other === k) return;
+      const o = P[q.other], wx = o.X - q.X, wz = o.Z - q.Z, d = Math.hypot(wx, wz);
+      if (d < 0.05) return;
+      q.dx = wx / d; q.lat = dir * wz / d; q.rev = false;
+    });
     // ⚠️ REACHING FOR THE BALL DOES NOT TAKE HIM THROUGH ANYBODY (owner, 2026-11-19, the BUF/DET film, Q2 0:05: *"the receiver
     // jumps for the ball and seems to kind of phase through their teammate as they catch the ball"*). The engine had the tight
     // end cross right in front of him at the catch, 0.70 yd centre to centre (two bodies touching), and the reach drew him up to
@@ -1034,21 +1068,30 @@ body.kitroom .wrap { max-width: 1320px; }
       if (!d) return;
       if (d.items && d.items.length && d.since === R.plays.length) {
         const first = !R.plays.length, at = R.plays.length;
+        d.items.forEach(spreadKick);
         R.plays.push(...d.items);
         d.items.forEach((p, j) => addPlayRow(p, at + j));
         STREAKS = null;                                                   // counted again with the new plays (`findStreaks`)
         if (first && liveStart) { const go = liveStart; liveStart = null; go(); }
       }
       LIVE.brk = d.break || null;                                          // a break the game is in right now (`drawBreak`)
+      if (d.art && !lateArt.done && !bgImgs.length) lateArt(d.art);       // the stadium, drawn after the page opened
       if (d.gap && d.gap.idx != null && R.plays[d.gap.idx] && !R.plays[d.gap.idx].gap) R.plays[d.gap.idx].gap = d.gap;   // (`gapOf`)
       if (d.status === 'Final' && (d.total || 0) <= R.plays.length) LIVE.over = true;
     }).catch(() => {}).finally(() => { if (!LIVE.over) setTimeout(livePoll, (LIVE.poll || 2) * 1000); });
   }
   let liveStart = null;
+  // a stadium drawn after the page opened (`film_live.artUrls` on the poll): each image goes in as it arrives
+  function lateArt(a) {
+    lateArt.done = true;
+    (a.bgs || []).forEach((src, i) => { const im = new Image(); im.onload = () => { bgImgs[i] = im; }; im.src = src; });
+    (a.kicks || []).forEach((src, i) => { const im = new Image(); im.onload = () => { kickImgs[i] = im; }; im.src = src; });
+    if (a.fx && a.fx.image && !FXI) { const im = new Image(); im.onload = () => { FXM = a.fx; FXI = shadeEdges(toCanvas(im), fxCells()); }; im.src = a.fx.image; }
+  }
   const kickImgs = [];
   let tier = 3;
   // the effects sheet: one row an effect, `anchor` the point that goes on the spot
-  const FXM = (() => { try { return JSON.parse(document.getElementById('fxsheet').textContent); } catch (e) { return null; } })();
+  let FXM = (() => { try { return JSON.parse(document.getElementById('fxsheet').textContent); } catch (e) { return null; } })();
   let FXI = null;
   function fx(name, i, x, y, sc = 1) {
     const e = FXM && FXM[name]; if (!e || !FXI) return;
@@ -1513,7 +1556,8 @@ body.kitroom .wrap { max-width: 1320px; }
     return { sheet: true, frames, differ };
   }
   window.__filmTools = { keySheet, selfCheck, recoloured, ticker: () => tick, streaks: () => (STREAKS || (STREAKS = findStreaks())),
-    celeb: () => END && END.celeb, postPoses: tau => postModel(tau).P.map((q, k) => [k, q.pose, q.frame]) };          // recoloured(team, skin): the sheet in a kit
+    celeb: () => END && END.celeb, postPoses: tau => postModel(tau).P.map((q, k) => [k, q.pose, q.frame]),
+    livePoses: t => { const m = model(t); return m.P.map((q, k) => [k, q.team, q.flags, q.other, +q.X.toFixed(1), +q.Z.toFixed(1), frameName(m, k, t)]); } };          // recoloured(team, skin): the sheet in a kit
   // a hand-drawn sheet, when the page was built with one
   const SHEET = (() => { try { return JSON.parse(document.getElementById('sprites').textContent); } catch (e) { return null; } })();
   let sheetImg = null;
@@ -1718,12 +1762,12 @@ body.kitroom .wrap { max-width: 1320px; }
   // without `jogToward` / `jogAway` still borrows the run's; one without `walkToward` / `walkAway` keeps the profile walk.
   const ACROSS_ROWS = base => has(base + 'Toward') && has(base + 'Away') ? base : base === 'jog' && has('runToward') && has('runAway') ? 'run' : '';
   function acrossView(q, base) {
-    if ((base !== 'run' && base !== 'jog' && base !== 'walk' && base !== 'stand') || q.lat == null || !ACROSS_ROWS(base)) return '';
+    if ((base !== 'run' && base !== 'jog' && base !== 'walk' && base !== 'stand' && base !== 'block') || q.lat == null || !ACROSS_ROWS(base)) return '';
     const fz = film().dir * q.lat, fx = q.dx;                           // his facing in the world: across (+ near side), along
     if (Math.abs(fz) <= Math.abs(fx) * VIEW_ACROSS) return '';
     return fz > 0 ? 'Toward' : 'Away';
   }
-  const isAcross = name => /^(run|jog|walk|stand)(Toward|Away)/.test(name) || /^(robot|chicken|shuffle)\d/.test(name);   // facing the camera: never mirrored
+  const isAcross = name => /^(run|jog|walk|stand|block)(Toward|Away)/.test(name) || /^(robot|chicken|shuffle)\d/.test(name);   // facing the camera: never mirrored
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
@@ -1868,8 +1912,14 @@ body.kitroom .wrap { max-width: 1320px; }
     if (kind === 'coach') Object.assign(b, { A: PRIM, a: dkH(PRIM, 0.3), V: SEC, J: PRIM, j: dkH(PRIM, 0.3), T: SEC, P: '#d6c7a1', p: '#a8987a' });
     else if (kind === 'asst') Object.assign(b, { A: hr, a: litH(hr, 0.25), J: '#f1f5f9', j: '#c4ccd6', T: PRIM, P: '#334155', p: '#1e293b' });
     else if (kind === 'ref') Object.assign(b, { A: '#f8fafc', a: '#cbd5e1', V: '#111827', J: '#f8fafc', j: '#cbd5e1', Z: '#111827', T: '#111827', P: '#111827', p: '#0b1220', c: '#0b1220' });
-    else if (kind === 'bench') Object.assign(b, { A: hr, a: litH(hr, 0.25), H: PRIM, h: litH(PRIM, 0.35), Y: SEC, J: PRIM, j: dkH(PRIM, 0.3), T: SEC,
-                                                  P: SEC, p: dkH(SEC, 0.3), S: PRIM, s: dkH(PRIM, 0.3), m: '#94a3b8', n: '#5b6577' });
+    else if (kind === 'bench') {
+      // ⚠️ THE BENCH WEARS THE CLUB'S KIT FOR THE DAY (owner, 2026-11-29: *"the sideline players are all wearing the home team
+      // kits even when away, and they arent the same kits as the players on the field"*): the kit the men on the field wear
+      // (`kitOf`: the Kit Room's home or away), not the club's colours
+      const K = kitOf(team);
+      Object.assign(b, { A: hr, a: litH(hr, 0.25), H: K.helmet, h: K.helmetLit, Y: K.stripe, J: K.jersey, j: K.jerseyDark, T: K.trim,
+                         P: K.pants, p: K.pantsDark, S: K.socks, s: K.socksDark, m: '#94a3b8', n: '#5b6577' });
+    }
     return b;
   }
   const civCache = {};
@@ -1939,7 +1989,7 @@ body.kitroom .wrap { max-width: 1320px; }
     for (const c of CREW) {
       const w = want[c.j];
       if (w == null) continue;
-      if (c.X == null || jumped || state.phase === 'pre' && Math.abs(w - c.X) > 0.05 && !state.playing) c.X = w;
+      if (c.X == null || jumped || state.crewSnap || state.phase === 'pre' && Math.abs(w - c.X) > 0.05 && !state.playing) c.X = w;
       const step = Math.max(-3.2 * dt, Math.min(3.2 * dt, w - c.X)); c.X += step; c.dist += Math.abs(step);
       const moving = Math.abs(w - c.X) > 0.1;
       const lay = ch && ch.goal && c.j < 2;                                // goal to go: the rods are laid down, the box works on
@@ -1947,6 +1997,7 @@ body.kitroom .wrap { max-width: 1320px; }
       people.push({ civ, kind: 'ref', team: null, skin: c.skin, hair: 0, X: c.X, y: ROW.crew, left: c.j === 0,
                     hop: c.j === 2 && moving ? Math.floor(c.dist / 0.3) % 2 : 0, box: c.j === 2, down: ch ? ch.down : 1, lay });
     }
+    if (here) state.crewSnap = false;
     people.sort((a, b) => a.y - b.y);
     for (const q of people) {
       const [style, name, frame] = q.civ, spr = civSprite(style, name, frame, q.kind, q.team, q.skin, q.hair, q.left), x = sx(q.X);
@@ -2394,6 +2445,9 @@ body.kitroom .wrap { max-width: 1320px; }
   const gapLen = i => { const g = gapOf(i); return (g ? g.secs : state.pace) + breakGap(i); };
   // a huddle's gap ends in a cut to the line-up; no huddle (or no gap from the game) is one walk, no cut
   const cutting = i => { const g = gapOf(i); return !!g && !g.hurry; };
+  // ⚠️ A TOUCHDOWN CUTS TO THE TRY (owner, 2026-11-29: *"after a TD, the camera should just cut to the extra point play.
+  // currently after a TD both teams run to line up for the PAT"*): the celebration plays out, then the try opens set
+  const cutsToTry = i => { const p = R.plays[i], nx = R.plays[i + 1]; return !!p && !!p.isTouchdown && (!nx || nx.playType !== 'Kickoff'); };
   function breakCall() {
     if (state.phase !== 'post' || state.wait < BREAK_FROM) return null;
     const bl = breakList(state.idx), b = bl[Math.floor((state.wait - BREAK_FROM) / BREAK_SECS)];
@@ -3397,19 +3451,18 @@ body.kitroom .wrap { max-width: 1320px; }
   // again"*). After a huddle's gap the next play opens on the offense out of the huddle and walking up to the line
   // (`CUT_UP` of the way from a huddle eight yards behind it) and the defense a step off its spots; the walk-on is at a
   // walk (`cutPreLen`), and the huddle's time has come off the clock in the cut (`clockNow`). A kickoff is lined up already.
-  const CUT_UP = 0.6;
-  const cutPreLen = far => Math.max(2.6, Math.min(4.2, far / 3.2 + 1.0));
-  function cutCarry(nf) {
-    if (!nf || nf.kind === 'kickoff') return null;
-    const fr0 = nf.frames[0][0], dir = nf.dir, losX = toX(nf.los / 10, dir), off = offOf(nf);
-    return nf.team.map((team, k) => {
-      const X = toX(fr0[5 * k] / 10, dir), Z = toZ(fr0[5 * k + 1] / 10, dir);
-      const name = nf.names ? nf.names[String(k)] || null : null, slot = (nf.slots || [])[k];
-      if (team !== off) return { X: X + dir * (1.2 + hash(k, 41) * 1.6), Z: Z + (hash(k, 42) - 0.5) * 2, team, name, slot };
-      const a = hash(k, 43) * Math.PI * 2, r = 1.6 + hash(k, 44) * 1.4;
-      const hx = losX - dir * 8 + Math.cos(a) * r, hz = Math.sin(a) * r * 1.3;
-      return { X: hx + (X - hx) * CUT_UP, Z: hz + (Z - hz) * CUT_UP, team, name, slot };
-    });
+  // ⚠️ ...LINED UP ALREADY (owner, 2026-11-29: *"after the cut between plays, can we just have the offense already lined up
+  // instead of walking to their positions?"*): the cut opens on both sides set, `CUT_SET` seconds before the snap.
+  const CUT_SET = 2.2;
+  // ⚠️ AND THE CAMERA IS THERE BEFORE THE CUT (owner, 2026-11-29: *"the camera moves after the cut, and its a bit jarring.
+  // can we move the camera at the end of the play so after the cut its in the same position?"*): where the next play's
+  // camera opens (`snapCamX`), the gap's camera heads for once the next play (or the game's guess at its line) is known
+  const snapCamX = f => toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir);
+  function cutCamX() {
+    const nx = R.plays[state.idx + 1];
+    if (nx) return snapCamX(nx.film);
+    const ns = END && END.nextSnap;
+    return ns ? toX(ns.los / 10 + 4, ns.dir) : null;
   }
   const CELEB_GROUP = { stoic: 'stoic', chill: 'stoic', cool: 'stoic', melancholy: 'stoic', perfectionist: 'stoic', paranoid: 'stoic',
                         cursed: 'stoic', alien: 'stoic', android: 'stoic', fossil: 'stoic', ghost: 'stoic', mystic: 'stoic', poetic: 'stoic',
@@ -3486,8 +3539,17 @@ body.kitroom .wrap { max-width: 1320px; }
         const losX = toX(nextSnap.los / 10, dir);
         // ⚠️ NO HUDDLE (the game's gap, `gapOf`): the offense goes straight to the line -- to his spot in the next play
         // when it is here, else a step or two behind the ball, across the field about where he is -- and the walk-on sets it
+        // ⚠️ ...AND THEY GO NOW (owner, 2026-11-29: *"when the offense is in hurry up, they just stand still for 3-4 seconds
+        // after the play is over before getting into position"*). Live, the next play is not here until about its snap, so
+        // they went to a clump behind the ball and stood there until it came. They hustle to this play's own formation set
+        // on the new line instead (the same men, mostly the same set), and the walk-on squares it when the next play is here.
         if (team === offTeam && hurry) {
           if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) - g.dir * 0.5, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+          if (isScrimmage(f)) {
+            const s = f.frames[0][0], b0 = f.frames[0][1], z0 = b0 ? toZ(b0[1] / 10, f.dir) : 0;
+            const zNew = Math.max(-6, Math.min(6, gather.Z)), back = (s[5 * k] / 10 - f.los / 10);   // yards behind his old line (negative)
+            return { X: losX + dir * back - dir * 0.5, Z: Math.max(-HALF + 1, Math.min(HALF - 1, toZ(s[5 * k + 1] / 10, f.dir) - z0 + zNew)) };
+          }
           return { X: losX - dir * (1 + hash(k, 7) * 4), Z: Math.max(-HALF + 3, Math.min(HALF - 3, e.Z * 0.6)) };
         }
         if (team === offTeam) {                                           // the huddle, eight yards behind the next line
@@ -3598,7 +3660,8 @@ body.kitroom .wrap { max-width: 1320px; }
       }
     }
     const celeb = celebrationsFor(f, out, carrier, scorer, w, offTeam, runIn);
-    return { men: out, carrier, spot, gather, goals, flows, huddle, nextSnap, scorer, runIn, incomplete: carrier < 0 && !!b, mark, celeb };
+    return { men: out, carrier, spot, gather, goals, flows, huddle, nextSnap, scorer, runIn, incomplete: carrier < 0 && !!b, mark, celeb,
+             hurry: hurry && huddle, offTeam };
   }
   // ⚠️ THE CELEBRATIONS, BY PERSONALITY (owner, 2026-11-25: *"personality celebrations"*; the moves chosen 2026-11-27). Only a
   // named man has a personality (`roster.rosterOf`), and it falls in one of three groups (`CELEB_GROUP`):
@@ -3830,18 +3893,20 @@ body.kitroom .wrap { max-width: 1320px; }
         const m = travel({ X: cX + back * (2 + hash(k, 7) * 4), Z: cZ * 0.85 }, 1.0 + hash(k, 2) * 1.2, false);
         if (m) { X = m.X; Z = m.Z; dx = m.moving ? m.dx : ri.x1 - m.X; pose = m.moving ? 'walk' : 'stand'; speed = m.moving ? 1 : 0; lat = f.dir * (m.moving ? m.dz : ri.z1 - m.Z); }
         else pose = speed > 1.5 ? 'run' : 'stand';
-      } else if (mc && tau >= mc0 && tau < mc0 + CELEB_SECS) {             // his celebration, where he got up
+      } else if (mc && !(E.hurry && team === E.offTeam) && tau >= mc0 && tau < mc0 + CELEB_SECS) {             // his celebration, where he got up
         X = cX; Z = cZ; dx = mc.face; speed = 0; lat = null;
         const s = tau - mc0;
         if (mc.kind === 'point') { pose = 'pointFwd'; setFrame = s < 0.25 ? 0 : 1; }
         else if (mc.kind === 'flex') { pose = 'flex'; setFrame = Math.floor(s * 2.6) % 2; }
         else { pose = mc.dance; setFrame = Math.floor(s * DANCE_FPS[mc.dance]) % animCount(mc.dance); }
       } else {                                                            // back to the huddle, or to his side of the ball
-        const start = Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9 + (mc ? CELEB_SECS : 0);
-        const m = travel(E.goals[k], start, false);
+        const rush = E.hurry && team === E.offTeam;                       // no huddle: up and straight to the line (`endOf`)
+        const start = rush ? Math.max(0.35, up + 0.3) + hash(k, 2) * 0.35 : Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9 + (mc ? CELEB_SECS : 0);
+        const m = travel(E.goals[k], start, rush);
         if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
-        if (pose === 'stand') {
+        if (pose === 'stand' && rush && m) { lat = null; dx = E.nextSnap.dir; }   // at the line, looking at the defense
+        else if (pose === 'stand') {
           const away = E.huddle && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
           lat = away ? null : f.dir * (E.gather.Z - Z);                   // looking at the middle of the huddle, across the field or along it
           dx = away ? -dx : (E.gather.X - X) || dx;
@@ -3884,6 +3949,7 @@ body.kitroom .wrap { max-width: 1320px; }
     return { P, carrier, ball: f.tee ? teeBall(f) : null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
   function currentModel() {
+    if (state.rpPast != null) return postGap(state.rpPast);              // a replay past the whistle (`film_live.REPLAY_PAST`)
     if (state.phase === 'pre') return preModel(state.wait);
     if (state.phase === 'post') return kickCamOn() ? kickAfter(postModel(state.wait), state.wait) : postModel(state.wait);
     return model(state.t);
@@ -4043,9 +4109,18 @@ body.kitroom .wrap { max-width: 1320px; }
     state.idx = Math.max(0, Math.min(R.plays.length - 1, i));
     state.t = 0; state.phase = 'pre'; state.wait = 0; state.gapT = 0; state.rp = null; state.rpDone = false;
     const p = R.plays[state.idx], f = p.film;
+    // ⚠️ A FAIR CATCH IS CALLED (owner, 2026-11-29: *"we need a callout for fair catches"*): a kick's tape has no events,
+    // so the call goes on the receiving side's man nearest the ball where the tape ends, the catch (`CALL`)
+    if ((f.kind === 'punt' || f.kind === 'kickoff') && /fair catch/i.test(p.text || '') && !f.events.some(e => e.kind === 'fair catch')) {
+      const j = f.frames.length - 1, fr = f.frames[j][0], recv = 1 - offOf(f);
+      let b = null; for (let i = j; i >= 0 && !b; i--) b = f.frames[i][1];
+      let who = -1, best = Infinity;
+      if (b) f.team.forEach((t, k) => { if (t !== recv) return; const d = Math.hypot(fr[5 * k] - b[0], fr[5 * k + 1] - b[1]); if (d < best) { best = d; who = k; } });
+      if (who >= 0) f.events.push({ f: j, kind: 'fair catch', who });
+    }
     const mc = matchCarry(CARRY, f);
     FROM = mc ? mc.from : null;
-    PRE_LEN = mc ? (cut ? cutPreLen(mc.far) : preLenFor(mc.far)) : 1.6;
+    PRE_LEN = cut ? CUT_SET : mc ? preLenFor(mc.far) : 1.6;
     if ((cut || !FROM) && camX.ready) fade();
     hits = [];
     for (let j = 1; j < f.frames.length; j++) for (let k = 0; k < f.team.length; k++) {
@@ -4146,13 +4221,18 @@ body.kitroom .wrap { max-width: 1320px; }
     [...list.children].forEach((c, k) => c.setAttribute('aria-current', k === state.idx ? 'true' : 'false'));
     const row = list.children[state.idx];
     if (row && row.offsetTop < list.scrollTop || row.offsetTop + row.offsetHeight > list.scrollTop + list.clientHeight) list.scrollTop = row.offsetTop - list.offsetTop - 8;
-    if (!camX.ready || !FROM || cut) { camX.v = toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir); camX.ready = true; frame.cut = true; }
+    // (after a cut the camera stays put when the gap has already brought it within its hold of the new line, `cutCamX`)
+    if (!camX.ready || !FROM) {
+      const want = snapCamX(f), keep = cut && camX.ready && Math.abs(camX.v - want) <= PW / S * DZ_X + 0.5;
+      if (!keep) { camX.v = want; frame.cut = true; }
+      camX.ready = true;
+    }
     CARRY = null;
   }
   // where everyone is at the end of the gap, handed to the next play when it is the same offense's snap
   function handOff(cut) {
     CLOCK_IN = clockNow();                                               // the clock as the gap hands over (`clockNow`)
-    if (cut) { CARRY = cutCarry(R.plays[state.idx + 1].film); return; }
+    if (cut) { CARRY = null; state.crewSnap = true; return; }          // the cut opens on the chain crew already on the new spots
     if (!END) { CARRY = null; return; }
     const m = postModel(state.wait), f = film();
     CARRY = m.P.map((q, k) => ({ X: q.X, Z: q.Z, team: f.team[k], name: f.names ? f.names[String(k)] || null : null, slot: (f.slots || [])[k] }));
@@ -4171,7 +4251,7 @@ body.kitroom .wrap { max-width: 1320px; }
     if (el < RP_HALF) { on = el >= cut; t = r.t0; w = wipe(el); }
     else if (el > L - RP_HALF) { const u = el - (L - RP_HALF); on = u < cut; t = r.t1; w = wipe(u); }
     else { on = true; t = r.t0 + (el - RP_HALF) * r.rate; }
-    return { on, t: Math.min(t, duration()), w, r };
+    return { on, t, w, r };
   }
   function drawWipe(RV) {
     const el = $('wipe'), tag = $('rptag');
@@ -4225,12 +4305,12 @@ body.kitroom .wrap { max-width: 1320px; }
         if (state.rp.el >= rpLen(state.rp.r)) state.rp = null;
       } else if (state.phase === 'post') {
         state.wait += dt * state.speed; state.gapT += dt * state.speed;
-        const more = state.idx < R.plays.length - 1, cut = cutting(state.idx), preKey = (state.idx + 1) + (cut ? 'c' : '');
+        const more = state.idx < R.plays.length - 1, cut = cutting(state.idx) || cutsToTry(state.idx), preKey = (state.idx + 1) + (cut ? 'c' : '');
         if (more && END && END.preFor !== preKey) {                       // the next walk-on's length, once the next play is here
           const f0 = film(), nf = R.plays[state.idx + 1].film;
-          const carry = cut ? cutCarry(nf) : END.goals.map((g, k) => ({ X: g.X, Z: g.Z, team: f0.team[k], name: f0.names ? f0.names[String(k)] || null : null, slot: (f0.slots || [])[k] }));
+          const carry = cut ? null : END.goals.map((g, k) => ({ X: g.X, Z: g.Z, team: f0.team[k], name: f0.names ? f0.names[String(k)] || null : null, slot: (f0.slots || [])[k] }));
           const mc = matchCarry(carry, nf);
-          END.preFor = preKey; END.nextPre = mc ? (cut ? cutPreLen(mc.far) : preLenFor(mc.far)) : 1.6;
+          END.preFor = preKey; END.nextPre = cut ? CUT_SET : mc ? preLenFor(mc.far) : 1.6;
         }
         const nextPre = more && END ? END.nextPre : 1.6;
         const behind = LIVE && R.plays.length - 1 - state.idx >= 2;
@@ -4251,12 +4331,12 @@ body.kitroom .wrap { max-width: 1320px; }
       }
     }
     const RV = rpView(), saved = RV && RV.on ? { phase: state.phase, t: state.t } : null;
-    if (saved) { state.phase = 'live'; state.t = RV.t; }                 // the replay draws the play's own frames
+    if (saved) { state.phase = 'live'; state.t = Math.min(RV.t, duration()); state.rpPast = RV.t > duration() ? RV.t - duration() : null; }   // the replay draws the play's own frames, and past the whistle the fall after it (`postGap`)
     document.body.classList.toggle('replaying', !!saved);
     const snapCam = !!saved !== !!frame.rpOn || !!frame.cut; frame.rpOn = !!saved; frame.cut = false;   // a cut: the camera jumps, it does not pan
     const m = currentModel();
     let target;
-    if (state.phase === 'post') target = END.camX != null ? END.camX : END.gather.X;   // the other end, at a quarter's end
+    if (state.phase === 'post') target = END.camX != null ? END.camX : (cutting(state.idx) && cutCamX() != null ? cutCamX() : END.gather.X);   // the other end, at a quarter's end
     else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
     else target = aimX(m);
     const fitOn = prepareView(m, snapCam ? null : dt, target);
@@ -4265,7 +4345,7 @@ body.kitroom .wrap { max-width: 1320px; }
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
     if (kc) drawKickView(m, fitOn); else drawOver(m, fitOn);
     if (!saved) { labels(m); overlays(); }
-    if (saved) { state.phase = saved.phase; state.t = saved.t; }
+    if (saved) { state.phase = saved.phase; state.t = saved.t; state.rpPast = null; }
     drawWipe(RV);
     const jo = joltOffset(now), jt = jo ? `translate(${Math.round(jo[0] * DS) / DPR}px, ${Math.round(jo[1] * DS) / DPR}px)` : '';
     if (pix.style.transform !== jt) { pix.style.transform = jt; $('labels').style.transform = jt; }
@@ -4292,8 +4372,11 @@ body.kitroom .wrap { max-width: 1320px; }
   let CLOCK_IN = null;
   function clockNow() {
     const p = R.plays[state.idx];
-    if (p.clockSnap == null || p.clockEnd == null) return null;
-    if (state.phase === 'live') return p.clockSnap - (p.clockSnap - p.clockEnd) * Math.min(1, state.t / Math.max(0.01, duration()));
+    if (p.clockSnap == null) return null;
+    // (a play with no end clock yet -- the game writes it at the next snap -- runs to the time it lists, which is its end)
+    const tr = /^(\d+):(\d\d)$/.exec(p.timeRemaining || ''), pEnd = p.clockEnd != null ? p.clockEnd : tr ? Math.min(p.clockSnap, +tr[1] * 60 + +tr[2]) : null;
+    if (pEnd == null) return null;
+    if (state.phase === 'live') return p.clockSnap - (p.clockSnap - pEnd) * Math.min(1, state.t / Math.max(0.01, duration()));
     const g = state.phase === 'post' ? gapOf(state.idx) : gapOf(state.idx - 1);
     if (g && state.phase === 'post') {
       if (g.snap <= 0 && g.ran > 0 && state.wait >= BREAK_FROM) return 0;
@@ -4305,9 +4388,9 @@ body.kitroom .wrap { max-width: 1320px; }
       return Math.max(p.clockSnap, Math.min(CLOCK_IN, p.clockSnap + Math.max(0, PRE_LEN - state.wait)));
     const gap = Math.max(0.5, gapLen(state.idx));
     if (state.phase === 'post') {
-      if (!p.clockRuns) return p.clockEnd;
-      const nx = R.plays[state.idx + 1], to = nx && nx.clockSnap != null && nx.quarter === p.quarter ? nx.clockSnap : Math.max(0, p.clockEnd - 40);   // (40: about the huddle a running clock loses, live, before the next play is here)
-      return p.clockEnd - (p.clockEnd - to) * Math.min(1, state.wait / gap);
+      if (!p.clockRuns) return pEnd;
+      const nx = R.plays[state.idx + 1], to = nx && nx.clockSnap != null && nx.quarter === p.quarter ? nx.clockSnap : Math.max(0, pEnd - 40);   // (40: about the huddle a running clock loses, live, before the next play is here)
+      return pEnd - (pEnd - to) * Math.min(1, state.wait / gap);
     }
     const pv = R.plays[state.idx - 1];                                    // before the snap: the last of the gap's run-down
     if (!pv || !pv.clockRuns || pv.clockEnd == null || pv.quarter !== p.quarter) return p.clockSnap;
