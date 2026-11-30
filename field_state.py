@@ -3234,6 +3234,7 @@ DICE_BODY_HOLDS = _os.environ.get('FLOOS_DICE_BODY_HOLDS', '1') not in ('0', 'Fa
 DICE_TURN_DPS = 540.0             # degrees a second a dice-placed man's facing turns at most (`_dicePlace`)
 DICE_SETTLE = _os.environ.get('FLOOS_DICE_SETTLE', '1') not in ('0', 'False')   # blockers settle into a dice spot
 DICE_SETTLE_YPS = float(_os.environ.get('FLOOS_DICE_SETTLE_YPS', '1.5'))             # ...this much faster than the rusher is moving (`_dicePlace`)
+DICE_RELEASE_AT_TOP = _os.environ.get('FLOOS_DICE_RELEASE_TOP', '1') not in ('0', 'False')   # a released body keeps no more than his top (`_diceRelease`)
 DICE_MOVES = {'speed': (1.5, 0.5), 'power': (0.6, 1.8), 'mix': (1.0, 1.0), 'counter': (2.0, 0.5)}   # (beat x, push x)
 DICE_MOVES_BY_MATCHUP = _os.environ.get('FLOOS_DICE_MOVES_BY_MATCHUP', '1') not in ('0', 'False')
 DICE_MOVES_MATCHUP = {'speed': (1.0, 0.5), 'power': (1.0, 1.8), 'mix': (1.0, 1.0), 'counter': (1.25, 0.5)}
@@ -21229,6 +21230,18 @@ class FieldState:
             return
         r = self.actors.get(rs)
         owner = getattr(self, '_diceOwner', {})
+        # ⚠️ LET GO AT HIS OWN SPEED AT MOST (owner, 2026-11-29, game 307 Q3 0:07: a back in protection *"acted very
+        # strangely, sliding around the field very quickly"*). While the dice hold a block they place its bodies, and a
+        # placement sets the velocity it took (`_dicePlace`: a blocker settles at his rusher's pace plus `DICE_SETTLE_YPS`,
+        # and a rusher slips at `DICE_SLIP_YPS`), up to 27 yd/s on a back. Handed back to the physics with that on him, he
+        # shed it only at his grip (`capBleeds`) and slid for a second at two to three times his top speed.
+        if DICE_RELEASE_AT_TOP:
+            for b in [self.actors.get(sl) for sl in st['b']] + [r]:
+                if b is None:
+                    continue
+                v = _m.hypot(b.vxs, b.vys)
+                if v > b.topSpeed > 0.0:
+                    b.scaleSpeed(b.topSpeed / v)
         if st.get('kick') and beaten:
             self.__dict__.setdefault('_kickFreed', set()).add(rs)
         for sl in st['b']:
