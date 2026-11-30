@@ -31,6 +31,9 @@ class CoverageType(Enum):
     ZONE = 'zone'     # Area-based; pooled coverage, soft spots between zones
     MATCH = 'match'   # Hybrid; start zone, switch to man when receiver enters zone
 
+# a plan with no coach behind it (and the base plan): man about 30% of the time, as the NFL plays it (`generateDefensiveGameplan`)
+COACHLESS_COVERAGE = {CoverageType.MAN: 0.30, CoverageType.ZONE: 0.52, CoverageType.MATCH: 0.18}
+
 class BlitzPackage(Enum):
     """Who rushes the QB beyond the base DE pass rush."""
     BASE = 'base'           # DE only — no extra rushers
@@ -141,11 +144,7 @@ class DefensiveGameplan:
 
         # --- Phase 4: coverage & blitz ---
         # Base coverage tendency weights (sum to 1.0)
-        self.coverageTendency: dict = {
-            CoverageType.MAN: 0.45,
-            CoverageType.ZONE: 0.40,
-            CoverageType.MATCH: 0.15,
-        }
+        self.coverageTendency: dict = dict(COACHLESS_COVERAGE)
         # Blitz package weights when a blitz IS called (sum to 1.0)
         self.blitzPackageWeights: dict = {
             BlitzPackage.LB_BLITZ: 0.55,
@@ -236,6 +235,7 @@ def generateDefensiveGameplan(coach, defenseTeam, offenseTeam) -> DefensiveGamep
     plan.coverageAssignments, plan.passRusher = _assignCoverage(coach, defenseTeam, offenseTeam)
 
     if coach is None:
+        plan.coverageTendency = dict(COACHLESS_COVERAGE)
         return plan
 
     accuracy = (coach.defensiveMind - RATING_SCALE_MIN) / RATING_RANGE  # 0.0 at 60, 1.0 at 100
@@ -269,9 +269,13 @@ def generateDefensiveGameplan(coach, defenseTeam, offenseTeam) -> DefensiveGamep
     # Smart coaches (high defensiveMind) use more match coverage;
     # aggressive coaches favor man; conservative coaches favor zone.
     defMindNorm = accuracy  # reuse already-computed accuracy (0.0–1.0)
-    manWeight = 0.35 + aggrNorm * 0.20       # aggressive → more man
-    zoneWeight = 0.35 + (1 - aggrNorm) * 0.15  # conservative → more zone
-    matchWeight = 0.10 + defMindNorm * 0.20   # smart → more match
+    # ⚠️ MAN ABOUT 30% OF THE TIME, AS THE NFL PLAYS IT (owner, 2026-11-30: *"I'm also wondering if its part of bad
+    # defensive schemes"*). These were man 0.35-0.55, so the league played man on 45% of dropbacks against the NFL's 29%
+    # (BDB 2023 coverage calls), and Cover 1 was its most porous call. 60 games: man 45 -> 33%, passing TDs 3.35 -> 2.95
+    # (NFL 2.97), Y/A 7.86 -> 7.30 (7.1), TDs from 50+ out 1.32 -> 0.98. Aggressive coaches still lean man.
+    manWeight = 0.25 + aggrNorm * 0.12       # aggressive → more man
+    zoneWeight = 0.45 + (1 - aggrNorm) * 0.15  # conservative → more zone
+    matchWeight = 0.10 + defMindNorm * 0.15   # smart → more match
     covTotal = manWeight + zoneWeight + matchWeight
     plan.coverageTendency = {
         CoverageType.MAN: manWeight / covTotal,
