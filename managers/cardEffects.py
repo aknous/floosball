@@ -1256,7 +1256,13 @@ SHARED_EFFECT_POOL = [
     # Their high-rated counterparts (Entourage 3-star-plus, Showoff 5-star) are KEPT — the
     # objection is to rewarding weakness, not to reading a rating. Dropped from the minting
     # pool; compute/templates stay dormant so owned copies still score.
-    "honor_roll", "garbage_time", "loyalty_bonus",
+    "honor_roll", "garbage_time",
+    # NOTE: "loyalty_bonus" retired (owner call 2026-11-01). It paid per win x the favorite
+    # team's win streak, the same trigger as Bandwagon Express, and the edition dials left
+    # the holographic copy paying 2-3x the prismatic one (rating 80, seasons 5-7: mean 35
+    # FP a week vs ~18, max 195 vs ~55) because its payout grows with the square of the
+    # streak. Dropped from the minting pool; compute/templates stay dormant so owned copies
+    # still score.
     "homer", "gone_streaking", "rng", "snake_eyes", "avalanche", "hedge",
     # NOTE: the OVER/UNDERPERFORMANCE set — "resplendent" (Hot Stove), "windfall",
     # "buy_low", "reclamation", "rising_tide", "spectacle" — retired together (owner call
@@ -1451,6 +1457,30 @@ def effectValidPositions(effectName: str) -> set:
            or effectName in POSITION_EXCLUSIVE_POOLS.get(pos, []):
             valid.add(pos)
     return valid
+
+
+# Shared effects retired from the mint pool while copies were still live. Owned copies
+# keep scoring, so they must keep moving by transplant too; add a shared effect here when
+# it is retired MID-season. (One retired at a season boundary needs nothing: its cards are
+# from an earlier season and can no longer be donors.)
+RETIRED_SHARED_EFFECTS = {"loyalty_bonus"}
+
+
+def transplantPositions(effectName: str) -> set:
+    """Positions a card with this effect can be transplanted onto. The same as
+    `effectValidPositions` except for a retired shared effect, which that function reports
+    as valid NOWHERE because it reads the live mint pools. That empty set reached the client
+    as `validPositions: []` and the transplant picker dropped those cards as donors, so a
+    mid-season retirement left this season's copies unable to move.
+
+    ⚠️ Kept separate on purpose: `effectValidPositions` doubles as "does this effect still
+    mint", and the supply checks and simcheck harnesses rely on a retired effect reading
+    empty there."""
+    valid = effectValidPositions(effectName)
+    if valid or effectName not in RETIRED_SHARED_EFFECTS:
+        return valid
+    return {pos for pos in range(1, 6)
+            if effectName not in POSITION_EXCLUDED_EFFECTS.get(pos, set())}
 
 # ─── Streak Configuration ────────────────────────────────────────────────────
 

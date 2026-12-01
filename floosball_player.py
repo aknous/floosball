@@ -319,10 +319,21 @@ class Player:
         # folding it in at generation would put the bloom in every team's scouted band and
         # make the player a top pick. 0 means none pending.
         self.lateBloomPending = 0
+        # ⚠️ HIDDEN TALENT (docs/PROSPECT_UNCERTAINTY_PLAN.md 3.1). Attribute points drawn
+        # at class generation and ALREADY ADDED to every trueSkill/potential, so the
+        # player's real numbers include it. Nobody is shown it: the public consensus is
+        # computed with the unrevealed part taken back out (`unrevealedShift`), and a team
+        # sees `vision` of it. 0 for everyone not generated in a class under this rule.
+        self.talentShift = 0
+        # Free agency (docs/FREE_AGENCY_MARKET_PLAN.md): why he signs where he does, and the
+        # team that drafted him. `faMarket.motiveOf` rolls the motive when first needed.
+        self.faMotive = None
+        self.homeTeamId = None
         self.gamesPlayed = 0
         self.term = 0
         self.termRemaining = 0
         self.capHit = 0
+        self.salary = 0            # Floobits a season, locked at signing (managers/payroll.py)
         self.teamResignCount = 0   # times current team has re-signed (retention limit)
         # willRetire: set during the regular season when a retirement-eligible
         # player is determined to be calling it after this season. Surfaces
@@ -430,10 +441,12 @@ class Player:
                     shortfall = 1.0 - resolve  # 0=full resolve, 1=none
                     confPenaltyMax = max(0, round(20 * shortfall * confStability))
                     detPenaltyMax = max(0, round(20 * shortfall))
+                    # The Locker Room absorbs part of the hit (LOCKER_ROOM_SETBACK_CUSHION).
+                    keep = 1.0 - self._setbackCushion()
                     if confPenaltyMax > 0:
-                        self.attributes.confidenceModifier = round(self.attributes.confidenceModifier + (batched_randint(-confPenaltyMax, 0)/100), 3)
+                        self.attributes.confidenceModifier = round(self.attributes.confidenceModifier + keep * (batched_randint(-confPenaltyMax, 0)/100), 3)
                     if detPenaltyMax > 0:
-                        self.attributes.determinationModifier = round(self.attributes.determinationModifier + (batched_randint(-detPenaltyMax, 0)/100), 3)
+                        self.attributes.determinationModifier = round(self.attributes.determinationModifier + keep * (batched_randint(-detPenaltyMax, 0)/100), 3)
 
             if self.attributes.confidenceModifier > 5:
                 self.attributes.confidenceModifier = 5
@@ -535,9 +548,21 @@ class Player:
     def updateRating(self):
         pass
 
-    def updateInGameDetermination(self, value):
+    def updateInGameDetermination(self, value, source=None):
+        if value < 0 and source != 'momentum':
+            value *= 1.0 - self._setbackCushion()
         self.gameAttributes.determinationModifier = round(self.gameAttributes.determinationModifier + value, 3)
         self.updateInGameRating()
+
+    def _setbackCushion(self):
+        """Share of a confidence / determination loss this player's Locker Room absorbs
+        (Team.setbackCushion). Momentum is exempt (source='momentum') so its offset can be
+        taken back out exactly."""
+        team = getattr(self, 'team', None)
+        try:
+            return float(team.setbackCushion()) if hasattr(team, 'setbackCushion') else 0.0
+        except Exception:
+            return 0.0
 
     def updateInGameConfidence(self, value, source=None):
         """Adjust the in-game confidence state. The two shock absorbers gate
@@ -550,6 +575,8 @@ class Player:
                     else self.gameAttributes.selfBelief)
             scale = 1.0 - max(-1.0, min(1.0, (attr - 80) / 20.0))
             value *= scale
+        if value < 0 and source != 'momentum':
+            value *= 1.0 - self._setbackCushion()
         self.gameAttributes.confidenceModifier = round(self.gameAttributes.confidenceModifier + value, 3)
         self.updateInGameRating()
 
@@ -610,7 +637,137 @@ class Player:
         self.lateBloomPending = 0
         return bloom
 
-    def computeCeilingRating(self):
+    def shiftTalent(self, points: int) -> None:
+        """Move trueSkill AND potential on every trained attribute by one shared amount
+        (either sign), clamped to the attribute range with potential never below
+        trueSkill. Hidden talent at generation and each season's development luck both go
+        through here. A shared amount is what moves the composite; per-attribute draws
+        average away (see applyLateBloom)."""
+        points = int(points or 0)
+        if not points:
+            return
+        attrs = self.attributes
+        for _attr, trueName, potName in _TRUESKILL_ATTR_TRIPLES:
+            trueVal = getattr(attrs, trueName, 0) or 0
+            potVal = getattr(attrs, potName, 0) or 0
+            if trueVal > 0:
+                trueVal = int(np.clip(trueVal + points, 60, 100))
+                setattr(attrs, trueName, trueVal)
+            if potVal > 0:
+                setattr(attrs, potName, int(np.clip(potVal + points, max(60, trueVal), 100)))
+
+    def talentRevealed(self) -> float:
+        """Share of the hidden talent shift the public has seen, by career seasons (pro +
+        pipeline): 0 on draft day, all of it after a few seasons of development."""
+        from constants import PROSPECT_TALENT_REVEALED as _R
+        from player_development import PlayerDevelopment as _PD
+        seasons = _PD.careerSeasons(self)
+        return float(_R[seasons]) if seasons < len(_R) else 1.0
+
+    def unrevealedShift(self) -> float:
+        """Attribute points of hidden talent nobody outside has seen yet."""
+        h = float(getattr(self, 'talentShift', 0) or 0)
+        return h * (1.0 - self.talentRevealed()) if h else 0.0
+
+    def projectionFor(self, vision: float = 0.0):
+        """(expected, ceiling) as a viewer with this scouting vision sees them: the
+        consensus at vision 0 (what fans are shown), the truth at vision 1. The ONE place
+        the hidden shift is taken back out, so fans, draft boards and GMs read the same
+        model."""
+        unseen = self.unrevealedShift() * (1.0 - max(0.0, min(1.0, float(vision or 0.0))))
+        return self.computeExpectedRating(unseen), self.computeCeilingRating(unseen)
+
+    def projectionRange(self, vision: float = 0.0):
+        """(low, mid, high): where this player is projected to settle, as a viewer with this
+        scouting vision sees it (owner, 2026-11-02). `mid` is the expected rating from
+        `projectionFor`; the range around it is the hidden talent the viewer cannot see yet,
+        PROSPECT_RANGE_SPREAD attribute points times the unrevealed share, so it is widest
+        on draft day and one number once his talent is known (every veteran). Fans get
+        vision 0, the public consensus."""
+        from constants import PROSPECT_RANGE_SPREAD
+        v = max(0.0, min(1.0, float(vision or 0.0)))
+        unseen = self.unrevealedShift() * (1.0 - v)
+        mid = self.computeExpectedRating(unseen)
+        spread = float(PROSPECT_RANGE_SPREAD) * (1.0 - self.talentRevealed()) * (1.0 - v)
+        if spread <= 0:
+            return mid, mid, mid
+        low = self.computeExpectedRating(unseen + spread)
+        high = self.computeExpectedRating(unseen - spread)
+        return min(low, mid), mid, max(high, mid)
+
+    def _ratingTwin(self):
+        """A private copy to project ratings on: the player with his own copy of the
+        attributes, so recomputing a rating never touches the live player.
+
+        ⚠️ THE PROJECTIONS USED TO WRITE PROJECTED VALUES ONTO THE LIVE PLAYER AND RESTORE
+        THEM (fixed 2026-11-05). API endpoints read projections from request threads while
+        the sim (draft, trades, saves, games) runs on the event loop, so a thread switch
+        between the write and the restore let the sim read or save a projected value, or
+        let two projections restore each other's temporary values and leave one behind."""
+        twin = copy.copy(self)
+        twin.attributes = copy.copy(self.attributes)
+        return twin
+
+    def _projectedState(self, unseen: float) -> dict:
+        """Offense, defense and every attribute with the physical skills developed to their
+        true skill less `unseen` points: the state `computeExpectedRating` reads the overall
+        from. Leaves the player untouched."""
+        attrs = getattr(self, 'attributes', None)
+        twin = self._ratingTwin()
+        raised = False
+        for base, tru in _TRUESKILL_ATTR_PAIRS:
+            cur = getattr(attrs, base, None)
+            truVal = getattr(attrs, tru, None)
+            if truVal and unseen:
+                truVal = int(round(np.clip(truVal - unseen, 60, 100)))
+            if cur is not None and truVal and truVal > cur:
+                setattr(twin.attributes, base, truVal)
+                raised = True
+        if raised:
+            twin.updateRating()
+        ta = twin.attributes
+        return {
+            'offense': float(getattr(twin, 'offensiveRating', 0) or 0),
+            'defense': float(getattr(twin, 'defensiveRating', 0) or 0),
+            'attributes': {base: float(getattr(ta, base, 0) or 0)
+                           for base, _t in _TRUESKILL_ATTR_PAIRS},
+            'defensive': {k: float(v) for k, v in
+                          (ta.getDefensiveAttributes(self.position) or {}).items()},
+        }
+
+    def projectionDetail(self, vision: float = 0.0):
+        """The projected range of offense, defense and each attribute, the way
+        `projectionRange` gives the overall's (owner, 2026-11-04: a prospect's offense,
+        defense and attributes looked exact beside an approximate overall). Each value is
+        `(low, mid, high)`, from the same three states as the overall's range: the hidden
+        talent this viewer cannot see, taken at the middle and at either end of
+        PROSPECT_RANGE_SPREAD. One number once a player's talent is known. None without
+        attributes."""
+        from constants import PROSPECT_RANGE_SPREAD
+        if getattr(self, 'attributes', None) is None:
+            return None
+        v = max(0.0, min(1.0, float(vision or 0.0)))
+        unseen = self.unrevealedShift() * (1.0 - v)
+        spread = float(PROSPECT_RANGE_SPREAD) * (1.0 - self.talentRevealed()) * (1.0 - v)
+        mid = self._projectedState(unseen)
+        if spread <= 0:
+            lo = hi = mid
+        else:
+            lo = self._projectedState(unseen + spread)
+            hi = self._projectedState(unseen - spread)
+
+        def trio(a, m, b):
+            return (min(a, m), m, max(b, m))
+        return {
+            'offense': trio(lo['offense'], mid['offense'], hi['offense']),
+            'defense': trio(lo['defense'], mid['defense'], hi['defense']),
+            'attributes': {k: trio(lo['attributes'][k], mid['attributes'][k], hi['attributes'][k])
+                           for k in mid['attributes']},
+            'defensive': {k: trio(lo['defensive'].get(k, m), m, hi['defensive'].get(k, m))
+                          for k, m in mid['defensive'].items()},
+        }
+
+    def computeCeilingRating(self, unseen: float = 0.0):
         """Projected ceiling rating: what this player's rating would be with every
         physical skill attribute developed to its potential. Only the physical
         skill attributes grow via training (PlayerDevelopment develops those);
@@ -632,30 +789,28 @@ class Player:
             ('hands', 'potentialHands'), ('armStrength', 'potentialArmStrength'),
             ('accuracy', 'potentialAccuracy'), ('legStrength', 'potentialLegStrength'),
         ]
-        saved = {}
-        try:
-            for base, pot in pairs:
-                cur = getattr(attrs, base, None)
-                potVal = getattr(attrs, pot, None)
-                if cur is not None and potVal and potVal > cur:
-                    saved[base] = cur
-                    setattr(attrs, base, potVal)
-            if not saved:
-                return int(round(getattr(self, 'playerRating', 0) or 0))
-            self.updateRating()
+        twin = self._ratingTwin()
+        raised = False
+        for base, pot in pairs:
+            cur = getattr(attrs, base, None)
+            potVal = getattr(attrs, pot, None)
+            if potVal and unseen:
+                potVal = int(round(np.clip(potVal - unseen, 60, 100)))
+            if cur is not None and potVal and potVal > cur:
+                setattr(twin.attributes, base, potVal)
+                raised = True
+        if not raised:
             return int(round(getattr(self, 'playerRating', 0) or 0))
-        finally:
-            for base, val in saved.items():
-                setattr(attrs, base, val)
-            if saved:
-                self.updateRating()  # restore live ratings
+        twin.updateRating()
+        return int(round(getattr(twin, 'playerRating', 0) or 0))
 
-    def computeExpectedRating(self):
+    def computeExpectedRating(self, unseen: float = 0.0):
         """Projected 'expected' rating: what this player's overall rating would be
         with every physical skill attribute developed to its TRUE SKILL — the level
         a prospect naturally develops into over their early seasons (vs the ceiling,
         which is the potential reached only with good development). Same mechanics as
         computeCeilingRating but targeting the trueSkill snapshot instead of potential;
+        `unseen` attribute points are taken off the targets (projectionFor);
         only the physical attrs are lifted (mental attrs don't train). Returns the
         current rating when already developed in (current >= trueSkill everywhere) or
         no trueSkill data exists. By construction this is <= computeCeilingRating()."""
@@ -668,23 +823,20 @@ class Player:
                 return int(round(getattr(self, 'playerRating', 0) or 0))
         # (live attr, trueSkill attr) pairs — the same physical set that develops.
         pairs = [(a, t) for (a, t, _p) in _TRUESKILL_ATTR_TRIPLES]
-        saved = {}
-        try:
-            for base, tru in pairs:
-                cur = getattr(attrs, base, None)
-                truVal = getattr(attrs, tru, None)
-                if cur is not None and truVal and truVal > cur:
-                    saved[base] = cur
-                    setattr(attrs, base, truVal)
-            if not saved:
-                return int(round(getattr(self, 'playerRating', 0) or 0))
-            self.updateRating()
+        twin = self._ratingTwin()
+        raised = False
+        for base, tru in pairs:
+            cur = getattr(attrs, base, None)
+            truVal = getattr(attrs, tru, None)
+            if truVal and unseen:
+                truVal = int(round(np.clip(truVal - unseen, 60, 100)))
+            if cur is not None and truVal and truVal > cur:
+                setattr(twin.attributes, base, truVal)
+                raised = True
+        if not raised:
             return int(round(getattr(self, 'playerRating', 0) or 0))
-        finally:
-            for base, val in saved.items():
-                setattr(attrs, base, val)
-            if saved:
-                self.updateRating()  # restore live ratings
+        twin.updateRating()
+        return int(round(getattr(twin, 'playerRating', 0) or 0))
 
     def projectedRatingPastPeak(self, devBias: int = 0):
         """The rating this player is expected to carry next season if he is at or past
@@ -694,6 +846,27 @@ class Player:
         if PlayerDevelopment.careerContext(self, 0).phase == CareerPhase.RISING:
             return None
         return self.computeNextSeasonRating(devBias)
+
+    def projectedRatingAfterSeasons(self, seasons: int, devBias: int = 0) -> float:
+        """Rating expected after `seasons` offseasons of development at its average: each
+        season this offseason's rules (`PlayerDevelopment.expectedAttributes`) applied to
+        a private copy, his career clock advanced one season between them, so a player
+        peaks when the sim says and a decline steepens as it does in the sim. One season
+        is `computeNextSeasonRating`. Leaves the player untouched.
+        ⚠️ The expected development grows a player toward his TRUE skill, hidden talent
+        included, so a front office reads only the DECLINE from this; growth is read off
+        its own scouted ceiling (`FrontOfficeBrain.projectedRating`)."""
+        if getattr(self, 'attributes', None) is None:
+            return float(getattr(self, 'playerRating', 0) or 0)
+        twin = self._ratingTwin()
+        for _ in range(max(0, int(seasons))):
+            expected = PlayerDevelopment.expectedAttributes(twin, devBias)
+            if expected:
+                for name, value in expected.items():
+                    setattr(twin.attributes, name, value)
+            twin.seasonsPlayed = int(getattr(twin, 'seasonsPlayed', 0) or 0) + 1
+        twin.updateRating()
+        return float(getattr(twin, 'playerRating', 0) or 0)
 
     def computeNextSeasonRating(self, devBias: int = 0) -> int:
         """Rating this player is expected to carry next season: this offseason's
@@ -705,19 +878,13 @@ class Player:
         if attrs is None:
             return current
         expected = PlayerDevelopment.expectedAttributes(self, devBias)
-        saved = {name: getattr(attrs, name) for name in expected}
-        try:
-            for name, value in expected.items():
-                setattr(attrs, name, value)
-            if not saved:
-                return current
-            self.updateRating()
-            return int(round(getattr(self, 'playerRating', 0) or 0))
-        finally:
-            for name, value in saved.items():
-                setattr(attrs, name, value)
-            if saved:
-                self.updateRating()  # restore live ratings
+        if not expected:
+            return current
+        twin = self._ratingTwin()
+        for name, value in expected.items():
+            setattr(twin.attributes, name, value)
+        twin.updateRating()
+        return int(round(getattr(twin, 'playerRating', 0) or 0))
 
     def addPassTd(self, yards, isRegularSeason):
         self.stat_tracker.add_pass_td(yards, isRegularSeason)

@@ -4,6 +4,7 @@ Replaces the scattered player-related global variables and functions in floosbal
 """
 
 from typing import List, Optional, Dict, Any, Tuple
+from managers import payroll
 import os
 import floosball_player as FloosPlayer
 import floosball_team as FloosTeam
@@ -36,6 +37,35 @@ def _perfRating(player, attr: str) -> Optional[int]:
     except (TypeError, ValueError):
         return None
     return value if value > 0 else None
+
+
+def _payrollBudget(team):
+    """The team's payroll budget for an FA-draft signing, or None with payroll off.
+    Contracts are post-decrement here (the draft runs after step 3), each carried
+    with its player so an upgrade cut can free his salary."""
+    tid = getattr(team, 'id', None)
+    if not payroll.salariesActive() or not payroll.hasFinances(tid):
+        return None
+    income, upkeep = payroll.financesOf(tid)
+    contracts = []
+    for p in payroll.rosterPlayers(team):
+        sal, runs = payroll.salaryOf(p), payroll.contractRuns(p)
+        if sal > 0 and runs > 0:
+            contracts.append((sal, runs, p))
+    roster = getattr(team, 'rosterDict', None) or {}
+    return {'contracts': contracts, 'balance': payroll.balanceOf(tid),
+            'income': income, 'upkeep': upkeep, 'minimum': payroll.minimumSalary(),
+            'open': sum(1 for s in payroll.ROSTER_SLOTS if roster.get(s) is None)}
+
+
+def _stampSigningSalary(player) -> None:
+    """Lock a salary onto a free agent's new contract: his asking salary, or the minimum
+    for a last-resort generated stopgap."""
+    if getattr(player, '_minimumSalary', False):
+        player.salary = payroll.minimumSalary() if payroll.salariesActive() else 0
+        player._minimumSalary = False
+    else:
+        payroll.stampSalary(player)
 
 
 def stampPromotion(player, season) -> None:
@@ -157,6 +187,24 @@ def isCutProtected(player, season, ignoreProspectContract: bool = False) -> bool
         return True
     return wasPromotedThisOffseason(player, season)
 
+
+
+class _ConsensusBrain:
+    """A GM brain whose read of every prospect is the public consensus ceiling (vision 0,
+    no scouting error), for the public prospect ranking. Everything else is the real
+    brain's."""
+
+    def __init__(self, brain):
+        self._brain = brain
+
+    def __getattr__(self, name):
+        return getattr(self._brain, name)
+
+    def _ceilingRating(self, player, team=None) -> int:
+        try:
+            return int(round(player.projectionFor(0.0)[1]))
+        except Exception:
+            return int(getattr(player, 'playerRating', 0) or 0)
 
 class PlayerManager:
     """Manages player lifecycle, lists, and organization"""
@@ -566,9 +614,13 @@ class PlayerManager:
             # Prospect pipeline state
             player.is_prospect = bool(getattr(db_player, 'is_prospect', False))
             player.lateBloomPending = int(getattr(db_player, 'late_bloom_pending', 0) or 0)
+            player.talentShift = int(getattr(db_player, 'talent_shift', 0) or 0)
+            player.faMotive = getattr(db_player, 'fa_motive', None)
+            player.homeTeamId = getattr(db_player, 'home_team_id', None)
             player.is_undrafted = bool(getattr(db_player, 'is_undrafted', False))
             player.prospect_seasons = int(getattr(db_player, 'prospect_seasons', 0) or 0)
             player.onProspectContract = bool(getattr(db_player, 'on_prospect_contract', False))
+            player.salary = int(getattr(db_player, 'salary', 0) or 0)
             player.drafting_team_id = getattr(db_player, 'drafting_team_id', None)
             player.is_upcoming_rookie = bool(getattr(db_player, 'is_upcoming_rookie', False))
             player.willRetire = bool(getattr(db_player, 'will_retire', False))
@@ -1237,16 +1289,35 @@ class PlayerManager:
         left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(getattr(player, 'prospect_seasons', 0) or 0)
         return max(1, int(base), left)
 
-    def _getPlayerTerm(self, player) -> int:
+    @staticmethod
+    def tierForRating(rating):
+        """The star tier a rating reads as (the thresholds `sortPlayersByPosition` uses)."""
+        r = float(rating or 0)
+        if r >= 92:
+            return FloosPlayer.PlayerTier.TierS
+        if r >= 84:
+            return FloosPlayer.PlayerTier.TierA
+        if r >= 76:
+            return FloosPlayer.PlayerTier.TierB
+        if r >= 68:
+            return FloosPlayer.PlayerTier.TierC
+        return FloosPlayer.PlayerTier.TierD
+
+    def _getPlayerTerm(self, player, rng=None, tierRating=None) -> int:
         """Decide contract term for a signing / promotion / re-sign.
 
         Rookies (seasonsPlayed == 0) get a standard prove-it contract keyed to
         tier. Otherwise the term is a tier-random range, capped by how much
         useful career the player likely has left — we never offer a deal that
         runs well past their expected retirement (longevity - seasonsPlayed).
+
+        `tierRating`: read the tier off this rating instead of his own (a re-sign sizes
+        the deal on the GM's read of him, rating plus results credit; `payroll.contractTerm`).
         """
         from random import randint
-        tier = player.playerTier
+        if rng is not None:
+            randint = rng.randint   # a seeded roll (`payroll.contractTerm`)
+        tier = player.playerTier if tierRating is None else self.tierForRating(tierRating)
         seasonsPlayed = getattr(player, 'seasonsPlayed', 0) or 0
 
         # First contract: fixed rookie deal so diamond prospects/rookies don't
@@ -2007,8 +2078,13 @@ class PlayerManager:
                         service_time=player.serviceTime.name if hasattr(player, 'serviceTime') else None,
                         is_prospect=bool(getattr(player, 'is_prospect', False)),
                         is_undrafted=bool(getattr(player, 'is_undrafted', False)),
+                        late_bloom_pending=int(getattr(player, 'lateBloomPending', 0) or 0),
+                        talent_shift=int(getattr(player, 'talentShift', 0) or 0),
+                        fa_motive=getattr(player, 'faMotive', None),
+                        home_team_id=getattr(player, 'homeTeamId', None),
                         prospect_seasons=int(getattr(player, 'prospect_seasons', 0) or 0),
                         on_prospect_contract=bool(getattr(player, 'onProspectContract', False)),
+                        salary=int(getattr(player, 'salary', 0) or 0),
                         drafting_team_id=getattr(player, 'drafting_team_id', None),
                         is_upcoming_rookie=bool(getattr(player, 'is_upcoming_rookie', False)),
                         will_retire=bool(getattr(player, 'willRetire', False)),
@@ -2040,9 +2116,13 @@ class PlayerManager:
                     db_player.service_time = player.serviceTime.name if hasattr(player, 'serviceTime') else None
                     db_player.is_prospect = bool(getattr(player, 'is_prospect', False))
                     db_player.late_bloom_pending = int(getattr(player, 'lateBloomPending', 0) or 0)
+                    db_player.talent_shift = int(getattr(player, 'talentShift', 0) or 0)
+                    db_player.fa_motive = getattr(player, 'faMotive', None)
+                    db_player.home_team_id = getattr(player, 'homeTeamId', None)
                     db_player.is_undrafted = bool(getattr(player, 'is_undrafted', False))
                     db_player.prospect_seasons = int(getattr(player, 'prospect_seasons', 0) or 0)
                     db_player.on_prospect_contract = bool(getattr(player, 'onProspectContract', False))
+                    db_player.salary = int(getattr(player, 'salary', 0) or 0)
                     db_player.drafting_team_id = getattr(player, 'drafting_team_id', None)
                     db_player.is_upcoming_rookie = bool(getattr(player, 'is_upcoming_rookie', False))
                     db_player.will_retire = bool(getattr(player, 'willRetire', False))
@@ -3343,14 +3423,17 @@ class PlayerManager:
 
                 # Attempt to fill ONE open roster spot
                 # Returns True if roster complete, False if not complete (has open positions)
+                turnEvents = []
                 rosterComplete = self._attemptRosterFill(
                     team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
                     freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
-                    eventLog=eventLog
+                    eventLog=turnEvents
                 )
+                if eventLog is not None:
+                    eventLog.extend(turnEvents)
 
-                if rosterComplete:
-                    # No open positions - team is complete
+                if self._draftTeamIsDone(rosterComplete, turnEvents):
+                    # Full, and this turn found no move worth making - team is complete
                     teamsComplete += 1
                     team.freeAgencyComplete = True
                     if eventLog is not None:
@@ -3405,7 +3488,8 @@ class PlayerManager:
         return freeAgencyHistory
 
     def freeAgencyPickGenerator(self, freeAgencyOrder: List, currentSeason: int,
-                                leagueHighlights: List = None, skipRetirements: bool = False):
+                                leagueHighlights: List = None, skipRetirements: bool = False,
+                                allowUpgrades: bool = True):
         """Generator that yields one FA event at a time for live broadcasting.
 
         Yields dicts with 'type' key: 'on_clock', 'pick', 'team_complete'.
@@ -3485,9 +3569,16 @@ class PlayerManager:
             return
 
         for team in teams:
-            openPositions = [k for k in ('qb', 'rb', 'wr1', 'wr2', 'te', 'k')
-                            if team.rosterDict.get(k) is None]
-            team.freeAgencyComplete = len(openPositions) == 0
+            # ⚠️ A FULL ROSTER STILL GETS TURNS (owner, 2026-11-01: "a team should be able
+            # to cut a roster player (that wasnt just signed that offseason) to sign a
+            # better player"). A team that started the draft full used to be marked done
+            # here and never reached `_upgradeCandidates`, so the only teams that could
+            # upgrade were ones still filling a hole, and a rich team with a full roster
+            # sat on its Treasury while a 90-rated free agent went unsigned. A team is done
+            # once its roster is full and a turn makes no move (`_draftTeamIsDone`).
+            # After the free agency market (`allowUpgrades=False`) the draft only fills the
+            # holes the market left, so a full roster is done before it starts.
+            team.freeAgencyComplete = (not allowUpgrades) and self._rosterIsFull(team)
             # ⚠️ CLEARED PER DRAFT. It lives on the Team, which outlives the offseason, so
             # leaving it would make every slot filled in season N permanently un-upgradable.
             team._draftFilledSlots = set()
@@ -3534,8 +3625,12 @@ class PlayerManager:
 
                 teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
 
-                # Yield on-the-clock before attempting pick
-                yield {'type': 'on_clock', 'team': team.name, 'teamAbbr': teamAbbr}
+                # A team with an open slot is on the clock before it picks. A full team only
+                # goes on the clock if it makes an upgrade: every on_clock waits out the live
+                # pick delay, and a full roster passing is not a pick worth showing.
+                startsFull = self._rosterIsFull(team)
+                if not startsFull:
+                    yield {'type': 'on_clock', 'team': team.name, 'teamAbbr': teamAbbr}
 
                 # Priority order: walk fan directives (which may interleave FA
                 # and prospect IDs). Fan-ranked #1 prospects were already
@@ -3559,8 +3654,10 @@ class PlayerManager:
                     rosterComplete = self._attemptRosterFill(
                         team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
                         freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
-                        eventLog=pickEvents,
+                        eventLog=pickEvents, allowUpgrades=allowUpgrades,
                     )
+                    if startsFull and self._turnMadeAMove(pickEvents):
+                        yield {'type': 'on_clock', 'team': team.name, 'teamAbbr': teamAbbr}
 
                     for ev in pickEvents:
                         # Log path mirrors the directive walk so the FA log
@@ -3598,13 +3695,14 @@ class PlayerManager:
                             rosterComplete = self._attemptRosterFill(
                                 team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
                                 freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
-                                eventLog=retryEvents,
+                                eventLog=retryEvents, allowUpgrades=allowUpgrades,
                             )
                             for ev in retryEvents:
                                 logFa(f"  LAST-RESORT SIGN: {team.name} signs {ev['player']} at {ev.get('slot', '?')}")
                                 yield ev
 
-                    if rosterComplete:
+                    if self._draftTeamIsDone(rosterComplete, pickEvents) or (
+                            not allowUpgrades and rosterComplete):
                         teamsComplete += 1
                         team.freeAgencyComplete = True
                         yield {'type': 'team_complete', 'team': team.name, 'teamAbbr': teamAbbr}
@@ -3883,6 +3981,9 @@ class PlayerManager:
         newPlayer.id = max([p.id for p in self.activePlayers], default=0) + 1
         newPlayer.team = 'Free Agent'
         newPlayer.freeAgentYears = 0
+        # Signs for the minimum salary (docs/TREASURY_PAYROLL_PLAN.md §5, G6): the league
+        # baseline always covers it, so a generated stopgap can never be unaffordable.
+        newPlayer._minimumSalary = True
         self.freeAgents.append(newPlayer)
         if newPlayer not in self.activePlayers:
             self.activePlayers.append(newPlayer)
@@ -3894,6 +3995,102 @@ class PlayerManager:
             f"the {pos.name} pool was empty for a team on the clock"
         )
         return newPlayer
+
+    def washOutUndrafted(self, undrafted: List, numTeams: int) -> dict:
+        """The draft's leftovers (docs/PROSPECT_UNCERTAINTY_PLAN.md 3.5, owner 2026-10-30).
+
+        ⚠️ ONLY THE SURPLUS WASHES OUT. Before anyone is removed, each position keeps as
+        many undrafted players as it needs to stay at the supply floor (the post-draft
+        `positionSupplyDeficits`, the drafted class counted), best by public consensus
+        first, as free agents. Kickers are why: the lowest position value on every board
+        means most of the undrafted would be kickers, and washing them all out would leave
+        the floor generating fresh ones, each with a new name.
+
+        The rest are removed like the pool cull removes a never-rostered player
+        (`_removeUnsignedPlayer`: name back to the pool, dependent rows cleared). They
+        never played and never had a card, so there is nothing of theirs to orphan, and
+        `_playersWithARecord` still guards it (fail closed: anyone it cannot clear is kept).
+
+        Returns {'kept': [ids], 'washedOut': [names]}.
+        """
+        deficits = self.positionSupplyDeficits(numTeams, countProspects=True)
+        for rookie in undrafted:
+            rookie.is_upcoming_rookie = False
+            rookie.is_undrafted = True
+            rookie.team = 'Free Agent'
+            rookie.freeAgentYears = 0
+
+        def _consensus(p):
+            try:
+                return float(p.projectionFor(0.0)[0])
+            except Exception:
+                return float(getattr(p, 'playerRating', 0) or 0)
+
+        keep, drop = [], []
+        byPos = {}
+        for r in undrafted:
+            byPos.setdefault(getattr(r, 'position', None), []).append(r)
+        for pos, group in byPos.items():
+            group.sort(key=lambda p: -_consensus(p))
+            # ⚠️ EVERY UNDRAFTED KICKER IS A FREE AGENT (owner, 2026-11-20). No pick takes a
+            # kicker while any other rookie is left (`chooseRookiePick`), so the whole
+            # kicker class goes undrafted; washing it out would leave no young kickers
+            # entering the league. They go straight into the FA draft instead, and the
+            # pool cull handles any nobody signs.
+            if pos == FloosPlayer.Position.K:
+                keep += group
+                continue
+            need = max(0, int(deficits.get(pos, 0)))
+            keep += group[:need]
+            drop += group[need:]
+        marked = self._playersWithARecord([p.id for p in drop if getattr(p, 'id', None)]) if drop else set()
+        washedOut = []
+        for r in drop:
+            if getattr(r, 'id', None) in marked:
+                keep.append(r)
+                continue
+            washedOut.append(r.name)
+            self._removeUnsignedPlayer(r)
+        for r in keep:
+            if r not in self.freeAgents:
+                self.freeAgents.append(r)
+            if r not in self.activePlayers:
+                self.activePlayers.append(r)
+            self.addToPositionList(r)
+        return {'kept': [r.id for r in keep], 'washedOut': washedOut}
+
+    def positionSupplyDeficits(self, numTeams: int, buffer: int = None,
+                               countProspects: bool = False, withSupply: bool = False):
+        """{Position: how many short} of the supply floor. The counting rule
+        `ensurePositionSupply` generates against; see it for what counts as supply.
+        `withSupply` also returns the counted supply, as (deficits, supply)."""
+        from constants import ROSTER_SUPPLY_BUFFER_PER_POSITION
+        if buffer is None:
+            buffer = ROSTER_SUPPLY_BUFFER_PER_POSITION
+        slotsPerPosition = {
+            FloosPlayer.Position.QB: 1,
+            FloosPlayer.Position.RB: 1,
+            FloosPlayer.Position.WR: 2,
+            FloosPlayer.Position.TE: 1,
+            FloosPlayer.Position.K: 1,
+        }
+        supply = {pos: 0 for pos in slotsPerPosition}
+        for p in self.activePlayers:
+            if getattr(p, 'willRetire', False):
+                continue
+            if getattr(p, 'is_upcoming_rookie', False):
+                continue
+            if getattr(p, 'is_prospect', False) and not countProspects:
+                continue
+            pos = getattr(p, 'position', None)
+            if pos in supply:
+                supply[pos] += 1
+        deficits = {}
+        for pos, perTeam in slotsPerPosition.items():
+            short = numTeams * perTeam + buffer - supply[pos]
+            if short > 0:
+                deficits[pos] = short
+        return (deficits, supply) if withSupply else deficits
 
     def ensurePositionSupply(self, numTeams: int, buffer: int = None,
                              countProspects: bool = False) -> dict:
@@ -3926,39 +4123,21 @@ class PlayerManager:
             FloosPlayer.Position.K: 1,
         }
 
-        # Draftable supply by position. Excludes:
+        # Draftable supply by position (positionSupplyDeficits, the one counting rule,
+        # shared with the draft's wash-out). Excludes:
         #  - retiring players (`willRetire`) — gone in the offseason;
         #  - prospects / the upcoming rookie class (`is_prospect`) — each is
         #    LOCKED to its drafting team (only that team can promote it), so a
         #    prospect does nothing for another team's vacancy. Counting them
         #    overstated availability and let the FA pool come up short, forcing
-        #    the draft's last-resort generation. Excluding them makes the floor
-        #    generate enough genuine free agents (over-generating slightly when
-        #    prospects do get promoted, which is harmless — the extra FAs just
-        #    sit in the pool).
+        #    the draft's last-resort generation.
         # ⚠️ `countProspects` IS FOR THE CHECK AFTER THE ROOKIE DRAFT (owner, 2026-10-02):
         # generation only covers what the drafted class still leaves short. A prospect
         # fills only his own club's hole, so a hole elsewhere at that position can still
         # come up empty; the FA draft's last-resort generation covers exactly that case,
         # which keeps generation to a genuine shortage either way.
-        supply = {pos: 0 for pos in slotsPerPosition}
-        for p in self.activePlayers:
-            if getattr(p, 'willRetire', False):
-                continue
-            if getattr(p, 'is_upcoming_rookie', False):
-                continue
-            if getattr(p, 'is_prospect', False) and not countProspects:
-                continue
-            pos = getattr(p, 'position', None)
-            if pos in supply:
-                supply[pos] += 1
-
-        deficits = {}
-        for pos, perTeam in slotsPerPosition.items():
-            demand = numTeams * perTeam + buffer
-            short = demand - supply[pos]
-            if short > 0:
-                deficits[pos] = short
+        deficits, supply = self.positionSupplyDeficits(numTeams, buffer, countProspects,
+                                                       withSupply=True)
 
         # SUPPLY_DEBUG: show what the floor actually sees. Set the env var to
         # diagnose over-generation (the counted pool vs the real one).
@@ -4206,8 +4385,23 @@ class PlayerManager:
 
     # ── Prospect Pipeline: rookie class generation + draft ──────────────
 
+    @staticmethod
+    def drawTalentShift(rng=None) -> int:
+        """A prospect's hidden talent shift (constants PROSPECT_TALENT_*): a narrow core
+        most of the time, a wide tail sometimes, either sign, mean zero."""
+        import random as _r
+        from constants import (PROSPECT_TALENT_SHIFT_ENABLED, PROSPECT_TALENT_CORE_SD,
+                               PROSPECT_TALENT_TAIL_SHARE, PROSPECT_TALENT_TAIL_SD,
+                               PROSPECT_TALENT_SHIFT_MAX)
+        if not PROSPECT_TALENT_SHIFT_ENABLED:
+            return 0
+        rng = rng or _r
+        sd = PROSPECT_TALENT_TAIL_SD if rng.random() < PROSPECT_TALENT_TAIL_SHARE else PROSPECT_TALENT_CORE_SD
+        h = rng.gauss(0.0, sd)
+        return int(round(max(-PROSPECT_TALENT_SHIFT_MAX, min(PROSPECT_TALENT_SHIFT_MAX, h))))
+
     def rookieClassSize(self) -> int:
-        """How many prospects this season's class holds — ONE PER CLUB, counted.
+        """How many prospects this season's class holds: ROOKIE_CLASS_PER_TEAM per club, counted.
 
         ⚠️ NOT `ROOKIE_DRAFT_CLASS_SIZE`, WHICH IS A 24-TEAM-ERA CONSTANT. The league
         grew to 32 and that number did not, so a restored draft reading it would have
@@ -4217,17 +4411,21 @@ class PlayerManager:
         list and the constant survives only as a floor for a league with no teams
         loaded yet.
         """
-        from constants import ROOKIE_DRAFT_CLASS_SIZE
+        from constants import ROOKIE_DRAFT_CLASS_SIZE, ROOKIE_CLASS_PER_TEAM
+        numTeams = int(ROOKIE_DRAFT_CLASS_SIZE)
         try:
             teamManager = self.serviceContainer.getService('team_manager')
             teams = list(getattr(teamManager, 'teams', None) or [])
             if teams:
-                return len(teams)
+                numTeams = len(teams)
         except Exception:
             pass
-        return int(ROOKIE_DRAFT_CLASS_SIZE)
+        # ⚠️ MORE PROSPECTS THAN PICKS (owner, 2026-10-30): the last teams choose rather
+        # than take what is left, and a diamond the consensus ranks below the pick count
+        # is there for a good scout to find. The undrafted wash out (washOutUndrafted).
+        return int(round(numTeams * ROOKIE_CLASS_PER_TEAM))
 
-    def _generateRookieClass(self, currentSeason: int) -> List:
+    def _generateRookieClass(self, currentSeason: int, count: int = None) -> List:
         """Generate this season's rookie class — one prospect per club.
 
         Returns the new rookies (not yet added to freeAgents or activePlayers).
@@ -4255,7 +4453,8 @@ class PlayerManager:
                                PROSPECT_ENTRY_DISCOUNT, LATE_BLOOM_ENABLED,
                                LATE_BLOOM_CHANCE, LATE_BLOOM_MIN, LATE_BLOOM_MAX)
 
-        numRookies = self.rookieClassSize()
+        # `count` tops up a class short of `rookieClassSize` (seasonManager._growLegacyClass).
+        numRookies = int(count) if count else self.rookieClassSize()
         physicalSeeds = np.clip(np.random.normal(GEN_TRUESKILL_MEAN, GEN_TRUESKILL_STD,
                                                  numRookies), 60, 100).tolist()
         mentalSeeds = np.clip(np.random.normal(GEN_TRUESKILL_MEAN, GEN_TRUESKILL_STD,
@@ -4268,11 +4467,20 @@ class PlayerManager:
                             (FloosPlayer.Position.TE, 1),
                             (FloosPlayer.Position.K, 1)):
             weightedPosList.extend([pos] * weight)
+        # ⚠️ THE MIX IS DEALT, NOT ROLLED: each full set of six is one of every slot (WR
+        # twice) and only the remainder is drawn. Rolled independently, a 48-player class
+        # could hold 3 kickers or 13, and a thin position is exactly what the wash-out's
+        # supply rule then has to patch.
+        positions = []
+        while len(positions) + len(weightedPosList) <= numRookies:
+            positions.extend(weightedPosList)
+        positions.extend(random.sample(weightedPosList, numRookies - len(positions)))
+        random.shuffle(positions)
 
         nextPlayerId = max([p.id for p in self.activePlayers], default=0) + 1
         rookies = []
         for i in range(numRookies):
-            pos = weightedPosList[randint(0, len(weightedPosList) - 1)]
+            pos = positions[i]
             player = self.createPlayer(pos, int(physicalSeeds[i]), int(mentalSeeds[i]))
             if not player:
                 continue
@@ -4281,6 +4489,12 @@ class PlayerManager:
             player.seasonsPlayed = 0
             player.team = 'Upcoming Rookie'
             player.applyEntryDiscount(PROSPECT_ENTRY_DISCOUNT)
+            # ⚠️ AFTER THE DISCOUNT: the debut rating is set off the consensus numbers, so
+            # a diamond debuts like the prospect everyone thinks he is.
+            shift = self.drawTalentShift()
+            if shift:
+                player.shiftTalent(shift)
+                player.talentShift = shift
             # ⚠️ ROLLED HERE, APPLIED LATER. The amount is stored on the player and does
             # NOT touch `potentialX`, so `computeCeilingRating` — and therefore every
             # team's scouted band — sees an ordinary prospect. It is applied during a
@@ -4435,42 +4649,31 @@ class PlayerManager:
         return trading.prospectValue(ceiling, 0, rookieTerm=trading.rookieTermForSkill(ceiling),
                                      positionWeight=posW)
 
-    def rookieNeedValue(self, brain, team, rookie) -> float:
-        """What a rookie is worth to THIS club for what it is MISSING: the same
-        `prospectValue` as the board, but measured above what the club already has at
-        his position instead of above replacement.
-
-        "What it already has" is the higher of its weaker starter there (WR has two
-        slots) and the best ceiling already in its pipeline there. A starter on a walk
-        year or set to retire counts as nobody, because that slot is about to open. Same
-        shape as a trade bid, which prices the upgrade over the man displaced.
-        """
-        import trading
-        from constants import REPLACEMENT_RATING
-        from managers.frontOfficeBrain import positionValue
-        ceiling = self.rookieCeiling(brain, team, rookie)
-        upgrade = max(0.0, ceiling - self._rookieNeedBar(brain, team, rookie))
-        try:
-            posW = positionValue(rookie)
-        except Exception:
-            posW = trading.averagePositionWeight()
-        return trading.prospectValue(float(REPLACEMENT_RATING) + upgrade, 0,
-                                     rookieTerm=trading.rookieTermForSkill(ceiling),
-                                     positionWeight=posW)
-
-    def _rookieNeedBar(self, brain, team, rookie) -> float:
+    def _rookieNeedBar(self, brain, team, rookie, leaving=None, intent: dict = None) -> float:
         """What a rookie must beat to fill a need at his position: the higher of the
-        team's weaker starter there (a walk-year or retiring starter counts as nobody)
-        and the best ceiling already in its pipeline there, never below replacement."""
+        team's weaker starter there and the best ceiling already in its pipeline there,
+        never below replacement. A retiring starter counts as nobody, and so does
+        `leaving` (a player a trade is taking away).
+
+        ⚠️ A WALK-YEAR STARTER COUNTS AS NOBODY ONLY IF THE GM WILL LET HIM GO (fixed
+        2026-11-06). `intent` (`{playerId: re-sign?}`, else the draft's
+        `_walkYearResignIntent`) is next offseason's re-sign decision; one the GM
+        intends to keep is counted at his rating. Counting every walk-year starter as
+        gone put about three picks a draft behind a starter the team was keeping who
+        was already as good as the rookie could become (prod snapshot, season 13: the
+        Exoticos took a 79-ceiling QB while planning to re-sign their 82). With no
+        intent read (the trade market), a walk-year starter still counts as leaving."""
         from constants import REPLACEMENT_RATING
+        known = intent if intent is not None else (getattr(self, '_walkYearResignIntent', None) or {})
         posValue = getattr(getattr(rookie, 'position', None), 'value', None)
         slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}.get(posValue, [])
         starters = []
         for slot in slots:
             p = (getattr(team, 'rosterDict', None) or {}).get(slot)
-            leaving = p is None or getattr(p, 'willRetire', False) or \
-                (getattr(p, 'termRemaining', 99) or 99) <= 1
-            starters.append(float(REPLACEMENT_RATING) if leaving
+            walkYear = p is not None and (getattr(p, 'termRemaining', 99) or 99) <= 1
+            gone = p is None or p is leaving or getattr(p, 'willRetire', False) or \
+                (walkYear and not known.get(getattr(p, 'id', None), False))
+            starters.append(float(REPLACEMENT_RATING) if gone
                             else float(getattr(p, 'playerRating', 0) or 0))
         bar = min(starters) if starters else float(REPLACEMENT_RATING)
         for prospect in getattr(team, 'prospects', None) or []:
@@ -4478,80 +4681,809 @@ class PlayerManager:
                 bar = max(bar, self.rookieCeiling(brain, team, prospect))
         return max(bar, float(REPLACEMENT_RATING))
 
-    def rookieNeedMargin(self, brain, team, rookie) -> float:
-        """How close the rookie's ceiling (this team's read) comes to what he must beat
-        at his position; negative when he is blocked. The draft's tie-break once no rookie
-        left fills a need (owner, 2026-10-17): take the one with the best chance of
-        earning a spot. It used to fall to the highest ceiling at ANY position, so with
-        pure need weighting a team still took a QB behind its 90 QB (prod-snapshot sim:
-        17% of picks 9-32 landed behind a 4-star+ starter)."""
-        return self.rookieCeiling(brain, team, rookie) - self._rookieNeedBar(brain, team, rookie)
+    def _planRating(self, brain, team, player, seasonsAhead, tilt, isProspect):
+        """One option's rating in the team plan: this team's projection for that season
+        (`brain.projectedRating`) read through its side tilt. A brain without a projection
+        (a test stub) reads a prospect at its ceiling and anyone else at today's rating."""
+        proj = getattr(brain, 'projectedRating', None)
+        if callable(proj):
+            try:
+                rating = float(proj(player, seasonsAhead, getattr(team, 'coach', None), team))
+            except Exception:
+                rating = float(getattr(player, 'playerRating', 0) or 0)
+        elif isProspect:
+            rating = self.rookieCeiling(brain, team, player)
+        else:
+            rating = float(getattr(player, 'playerRating', 0) or 0)
+        side = getattr(brain, 'sideRating', None)
+        return float(side(player, rating, tilt)) if callable(side) and tilt else rating
 
-    def bpaChoice(self, brain, team, eligible):
-        """The pick at a top `ROOKIE_DRAFT_BPA_SLOTS` slot: the highest ceiling on this
-        club's own board, whatever the position or need (owner, 2026-10-01), kickers
-        excluded unless a kicker is all it can take. Ties go to the better player today,
-        then a position the club is thin at. ONE definition, shared by the draft and by
-        `expectedDraftees`, so the prediction cannot drift from the pick."""
-        pool = [r for r in eligible if r.position != FloosPlayer.Position.K] or eligible
-        if not pool:
-            return None
-        return max(pool, key=lambda r: (
+    def _planMarket(self, brain, team, position, faOrder, seasonsAhead: int = 1,
+                    contractShift: int = 0, intent: dict = None, count: int = 1) -> list:
+        """The `count` free agents this team can expect at `position` when its pick comes
+        in the FA draft before season `seasonsAhead`, best first, from its own board
+        (`decisionValue`), only players who would sign here (owner, 2026-11-06: teams
+        "should understand about where they will pick in the FA draft and know what
+        quality players will be available then").
+
+        - This offseason (season 1): today's pool, after the teams picking ahead of this
+          one (`faOrder`) have each filled their open slots at the position, best first.
+        - A later offseason: what this FA draft leaves (the league fills every open slot
+          at the position first), plus other teams' players whose contracts run out by
+          then and who are not likely re-signed (`_likelyResigned`), after the teams
+          ahead have filled the slots they will have open then. Next offseason's draft
+          order is not known, so this one stands in for it.
+        Missing entries (nobody left) are None."""
+        cache = self.__dict__.setdefault('_planMarketCache', {})
+        k = max(1, int(seasonsAhead))
+        key = (getattr(team, 'id', id(team)), getattr(position, 'value', position), k,
+               contractShift, id(faOrder), count)
+        if key in cache:
+            return cache[key]
+        result = [None] * count
+        try:
+            result = self._planMarketUncached(brain, team, position, faOrder, k,
+                                              contractShift, intent, count)
+        except Exception as e:
+            logger.debug(f"plan market unavailable for {getattr(team, 'name', team)}: {e}")
+        cache[key] = result
+        return result
+
+    def _planMarketUncached(self, brain, team, position, faOrder, k, contractShift, intent, count):
+        posValue = getattr(position, 'value', position)
+        teams = []
+        try:
+            teams = list(brain._leagueTeams() or [])
+        except Exception:
+            teams = []
+        order = list(faOrder or teams)
+        try:
+            ahead = order[:order.index(team)]
+        except ValueError:
+            ahead = []
+        teamName = getattr(team, 'name', None)
+
+        def signsHere(fa):
+            if getattr(fa, 'willRetire', False):
+                return False
+            if (teamName is not None and getattr(fa, 'previousTeam', None) == teamName
+                    and getattr(fa, 'freeAgentYears', 1) == 0):
+                return False          # he just left this team
+            fn = getattr(brain, 'willSignWith', None)
+            return fn(fa, team) if callable(fn) else True
+
+        pool = [fa for fa in (getattr(self, 'freeAgents', None) or [])
+                if fa is not None and getattr(getattr(fa, 'position', None), 'value', None) == posValue
+                and getattr(fa, 'team', 'Free Agent') in ('Free Agent', None)]
+        if k == 1:
+            taken = sum(self._planOpenSlots(brain, t, posValue, 1, contractShift, intent)
+                        for t in ahead)
+            pending = []
+            if int(contractShift) > 0:
+                # Before the contract countdown (step 3), other teams' expiring players
+                # who are likely to walk join this offseason's market later in the sweep.
+                for t in teams:
+                    if t is team:
+                        continue
+                    for p in self._planSlotHolders(t, posValue):
+                        if (int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift) <= 0
+                                and not getattr(p, 'willRetire', False)
+                                and not self._likelyResigned(brain, p, 1, intent)):
+                            pending.append(p)
+            candidates = [fa for fa in pool + pending if signsHere(fa)]
+        else:
+            leftover = sorted(pool, key=lambda fa: -float(getattr(fa, 'playerRating', 0) or 0))
+            leftover = leftover[sum(self._planOpenSlots(brain, t, posValue, 1, contractShift, intent)
+                                    for t in teams):]
+            walkers = []
+            for t in teams:
+                if t is team:
+                    continue
+                for p in self._planSlotHolders(t, posValue):
+                    left = int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift)
+                    lo = 0 if int(contractShift) > 0 else 1   # pending decisions count now
+                    if lo <= left < k and not getattr(p, 'willRetire', False) \
+                            and not self._likelyResigned(brain, p, max(1, left), intent):
+                        walkers.append(p)
+            taken = sum(self._planOpenSlots(brain, t, posValue, k, contractShift, intent)
+                        for t in ahead)
+            candidates = [fa for fa in leftover + walkers if signsHere(fa)]
+        # ⚠️ THE FA BOARD'S OWN VALUE (`freeAgentValue`: decisionValue plus aging), not
+        # plain decisionValue (fixed 2026-11-13). With decisionValue the plan counted on a
+        # declining free agent the board ranks below a younger one: at pick 1 of the
+        # season-14 draft the Exoticos planned on TeeTee Moonshine (86, declining), passed
+        # on Bleeb Refurb for it, and then took the MVP Ocean Emerson (77) with the first
+        # FA pick, as their board ranks them.
+        valueFn = getattr(brain, 'freeAgentValue', None) or brain.decisionValue
+        candidates.sort(key=lambda fa: -valueFn(fa, getattr(team, 'coach', None), team=team))
+        picked = candidates[taken:taken + count]
+        return picked + [None] * (count - len(picked))
+
+    def projectedMarketPool(self, brain, teams, contractShift: int = 0, intent: dict = None) -> list:
+        """Next offseason's free agent market as this offseason sees it: today's pool after
+        this FA draft (the league fills its open slots at each position first, best
+        players first), plus every team's players whose deals run out after next season
+        and whom their GM does not plan to re-sign (`intent`; without a read for a player,
+        the rating and age rule in `_likelyResigned`). Used by the draft-time re-sign read
+        (`SeasonManager.walkYearResignIntent`)."""
+        pool = []
+        byPos = {}
+        for fa in getattr(self, 'freeAgents', None) or []:
+            if fa is None or getattr(fa, 'team', 'Free Agent') not in ('Free Agent', None):
+                continue
+            byPos.setdefault(getattr(getattr(fa, 'position', None), 'value', None), []).append(fa)
+        for posValue, fas in byPos.items():
+            fas.sort(key=lambda fa: -float(getattr(fa, 'playerRating', 0) or 0))
+            filled = sum(self._planOpenSlots(brain, t, posValue, 1, contractShift, {})
+                         for t in teams or [])
+            pool += fas[filled:]
+        for t in teams or []:
+            for posValue in (1, 2, 3, 4, 5):
+                for p in self._planSlotHolders(t, posValue):
+                    left = int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift)
+                    if left == 1 and not getattr(p, 'willRetire', False) \
+                            and not self._likelyResigned(brain, p, 1, intent or {}):
+                        pool.append(p)
+        return pool
+
+    @staticmethod
+    def _planSlotHolders(team, posValue) -> list:
+        slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}.get(posValue, [])
+        roster = getattr(team, 'rosterDict', None) or {}
+        return [roster.get(s) for s in slots if roster.get(s) is not None]
+
+    def _planOpenSlots(self, brain, team, posValue, k, contractShift, intent) -> int:
+        """How many slots at the position this team will be filling from the market in
+        the FA draft before season k: empty now, a retiring holder, or one whose deal
+        has run out by then and who is not likely re-signed."""
+        slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}.get(posValue, [])
+        roster = getattr(team, 'rosterDict', None) or {}
+        n = 0
+        for slot in slots:
+            p = roster.get(slot)
+            if p is None or getattr(p, 'willRetire', False):
+                n += 1
+                continue
+            left = int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift)
+            if left <= 0 and int(contractShift) > 0:
+                # Expiring now with the decision still pending (step 3, the in-season
+                # desk): open only if his team is not likely to keep him.
+                if not self._likelyResigned(brain, p, 1, intent):
+                    n += 1
+            elif left <= 0 or (left < k and not self._likelyResigned(brain, p, left, intent)):
+                n += 1
+        if n and int(k) <= 1:
+            n -= self._prospectsTakingOpenSlots(brain, team, posValue, n)
+        return n
+
+    def _prospectsTakingOpenSlots(self, brain, team, posValue, nOpen) -> int:
+        """How many of this team's `nOpen` open slots at the position its own prospects
+        will take in this offseason's FA draft, by the draft's own rule: a committed
+        prospect takes his slot, any other takes one unless a free agent he would face
+        is better today and this season (`brain.prospectTakesSlot`).
+
+        ⚠️ A PROSPECT FILLS A SLOT THE MARKET WOULD OTHERWISE (owner, 2026-11-13: teams
+        must revise their plan after the rookie draft to take into account the prospect
+        they just drafted). Counting every empty slot as a free-agent signing had a team
+        picking ahead take the best free agent at a position it had just drafted for, so
+        the teams behind it planned on a weaker market than the FA draft gave them: at
+        pick 5 of the season-14 draft the Strangers expected a 74 TE because the Curd,
+        a pick ahead in the FA draft, were counted as signing Trixie Tectonic (80) right
+        after drafting Velvet Blowtorch (88). The Curd promoted Blowtorch, the Strangers
+        signed Trixie and the TE they drafted for the hole sat behind her."""
+        prospects = [pr for pr in (getattr(team, 'prospects', None) or [])
+                     if getattr(getattr(pr, 'position', None), 'value', None) == posValue
+                     and getattr(pr, 'is_prospect', False)]
+        if not prospects or nOpen <= 0:
+            return 0
+        coach = getattr(team, 'coach', None)
+        committed = self.committedProspect(team, prospects)
+
+        def seasonOf(pr):
+            fn = getattr(brain, 'seasonRating', None)
+            try:
+                return float(fn(pr, coach, team)) if callable(fn) else float(pr.playerRating)
+            except Exception:
+                return float(getattr(pr, 'playerRating', 0) or 0)
+        prospects.sort(key=lambda pr: (pr is not committed, -seasonOf(pr)))
+        signFn = getattr(brain, 'willSignWith', None)
+        fas = sorted((fa for fa in (getattr(self, 'freeAgents', None) or [])
+                      if fa is not None and getattr(getattr(fa, 'position', None), 'value', None) == posValue
+                      and getattr(fa, 'team', 'Free Agent') in ('Free Agent', None)
+                      and not getattr(fa, 'willRetire', False)
+                      and (not callable(signFn) or signFn(fa, team))),
+                     key=lambda fa: -float(getattr(fa, 'playerRating', 0) or 0))
+        takes = getattr(brain, 'prospectTakesSlot', None)
+        filled = 0
+        for i, pr in enumerate(prospects[:nOpen]):
+            if pr is committed:
+                filled += 1
+                continue
+            fa = fas[i] if i < len(fas) else None
+            try:
+                if not callable(takes) or takes(pr, fa, coach, team):
+                    filled += 1
+            except Exception:
+                pass
+        return filled
+
+    def _likelyResigned(self, brain, player, seasonsLeft: int, intent: dict = None) -> bool:
+        """Will this player's team keep him when his deal runs out? For a deal ending
+        after next season the GM's own re-sign read answers (`intent`, else the draft's
+        `_walkYearResignIntent`). Further out, nobody has decided yet, so a team cannot
+        count on him reaching the market if he is rated FO_MARKET_KEEP_RATING or better
+        and not past his longevity (owner, 2026-11-06: teams "cant assume players above
+        a certain rating and age to still actually be available because their team is
+        likely to resign them")."""
+        from constants import FO_MARKET_KEEP_RATING
+        known = intent if intent is not None else (getattr(self, '_walkYearResignIntent', None) or {})
+        pid = getattr(player, 'id', None)
+        if seasonsLeft <= 1 and pid in known:
+            return bool(known[pid])
+        if float(getattr(player, 'playerRating', 0) or 0) < float(FO_MARKET_KEEP_RATING):
+            return False
+        classify = getattr(brain, 'classifyArc', None)
+        if callable(classify):
+            try:
+                from managers.frontOfficeBrain import ARC_REGRESSING
+                return classify(player) != ARC_REGRESSING
+            except Exception:
+                return True
+        return True
+
+    def positionOutlook(self, brain, team, position, intent: dict = None, contractShift: int = 0,
+                        extra=None, faOrder=None, horizon: int = None) -> list:
+        """[level, ...] season 1 first: the sum of the holders' ratings in each season of
+        `positionPlan`."""
+        return [sum(h['rating'] for h in season)
+                for season in self.positionPlan(brain, team, position, intent, contractShift,
+                                                extra, faOrder, horizon=horizon)]
+
+    def positionPlan(self, brain, team, position, intent: dict = None, contractShift: int = 0,
+                     extra=None, faOrder=None, settled: bool = False, horizon: int = None) -> list:
+        """This team's level at `position` for each of the next FO_STANDING_HORIZON_SEASONS
+        seasons (docs/TEAM_PLAN.md): the sum of its slot holders' projected ratings (WR has
+        two slots), from
+          - starters under contract that season (termRemaining - `contractShift`; the
+            draft runs after the offseason's contract countdown, the re-sign step before
+            it, shift 1), or for the whole horizon if the GM intends to re-sign him
+            (`intent`, else the draft's `_walkYearResignIntent`); a retiring one is gone;
+          - its prospects at the position while their window lasts: one who makes the top
+            of the position inside his window is promoted and stays, one who never does
+            washes out;
+          - `extra` (a rookie being weighed), a prospect with a full window;
+          - `settled`: season 1 is already decided (a plan read after the FA draft), so
+            nobody is promoted or signed into it;
+          - the free agent market (`_planMarket`: who will be left at this team's pick,
+            today's pool for this offseason, the pool this FA draft leaves plus other
+            teams' expiring players not likely re-signed for a later one), only for slots
+            no starter holds that season. A free agent the plan signs this offseason who
+            wins a slot stays for the later seasons.
+        All read through the team's side tilt. Returns, season 1 first, the slot holders
+        that season: [{'player', 'source', 'rating'}], source one of 'starter',
+        'prospect', 'rookie' (`extra`), 'market' (player None when nobody is expected) or
+        'typical' (a free agent of this offseason's quality at its pick, no one named)."""
+        from constants import (FO_STANDING_HORIZON_SEASONS, PROSPECT_DEVELOPMENT_WINDOW,
+                               REPLACEMENT_RATING)
+        standard = max(1, int(FO_STANDING_HORIZON_SEASONS))
+        horizon = max(1, int(horizon)) if horizon else standard
+        known = intent if intent is not None else (getattr(self, '_walkYearResignIntent', None) or {})
+        posValue = getattr(position, 'value', position)
+        slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}.get(posValue, [])
+        nSlots = max(1, len(slots))
+        tiltFn = getattr(brain, 'sideTilt', None)
+        tilt = float(tiltFn(team)) if callable(tiltFn) else 0.0
+        roster = getattr(team, 'rosterDict', None) or {}
+
+        starters = []   # (player, seasons covered)
+        for slot in slots:
+            p = roster.get(slot)
+            if p is None or getattr(p, 'willRetire', False):
+                continue
+            covered = int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift)
+            if covered <= 1 and known.get(getattr(p, 'id', None), False):
+                covered = horizon
+            elif 2 <= covered < horizon and horizon > standard \
+                    and self._likelyResigned(brain, p, covered, known):
+                # Past the standard horizon nobody has decided yet: a starter whose deal
+                # ends there is kept by the rule the plan's market applies to every other
+                # team's players (rated FO_MARKET_KEEP_RATING or better, not past his
+                # longevity), or a rookie behind a star reads as filling a hole.
+                covered = horizon
+            if covered > 0:
+                starters.append((p, covered))
+        prospects = []  # [player, seasons of window left, promoted]
+        for pr in getattr(team, 'prospects', None) or []:
+            if getattr(getattr(pr, 'position', None), 'value', None) != posValue:
+                continue
+            left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(getattr(pr, 'prospect_seasons', 0) or 0) \
+                - int(contractShift)
+            prospects.append([pr, max(1, left), False])
+        if extra is not None:
+            window = int(PROSPECT_DEVELOPMENT_WINDOW)
+            if getattr(extra, 'is_prospect', False) and not getattr(extra, 'is_upcoming_rookie', False):
+                # a prospect another team is selling brings his clock with him
+                window = max(1, window - int(getattr(extra, 'prospect_seasons', 0) or 0)
+                             - int(contractShift))
+            prospects.append([extra, window, False])
+
+        plan = []
+        signed = []     # free agents this plan signs this offseason who win a slot: they stay
+        gone = set()    # starters a prospect has displaced: cut, out for the rest
+        for k in range(1, horizon + 1):
+            promotionsOpen = k > 1 or not settled
+            # (rating, player, source, prospect entry). Contracted players and promoted
+            # prospects HOLD their slots; nothing outranks them by rating alone.
+            holders = [(self._planRating(brain, team, p, k, tilt, False), p, 'starter', None)
+                       for p, covered in starters if covered >= k and id(p) not in gone]
+            holders += [(self._planRating(brain, team, fa, k, tilt, False), fa, 'market', None)
+                        for fa in signed]
+            holders += [(self._planRating(brain, team, e[0], k, tilt, True), e[0],
+                         'rookie' if e[0] is extra else 'prospect', e)
+                        for e in prospects if e[2]]
+            openSlots = max(0, nSlots - len(holders))
+            waiting = [e for e in prospects if not e[2] and k <= e[1] and promotionsOpen]
+            # Open slots: the team's prospects and the free agents it can expect, best first.
+            cands = [(self._planRating(brain, team, e[0], k, tilt, True), e[0],
+                      'rookie' if e[0] is extra else 'prospect', e) for e in waiting]
+            # A different free agent for each open slot (the next ones on this team's
+            # board at its pick). In a later season the plan takes the better of the next
+            # one in the projected pool and the free agent of the quality this offseason
+            # offers at its pick ("typical"): that pool cannot see players whose deals end
+            # beyond the horizon, cuts, washed-out prospects or new players, so a thin or
+            # empty pool overstates the hole. Replacement level only when this offseason
+            # has nobody either.
+            # ⚠️ A LATER SEASON NEVER PLANS ON LESS THAN THE TYPICAL FREE AGENT (fixed
+            # 2026-11-20). The typical one stood in only when the projected pool was EMPTY,
+            # and that pool is thin, so a plan keeping a starter (one more leftover in it)
+            # signed a 64 where the plan letting him go (pool empty) got a 70-75: keeping
+            # the better player read as worse. Prod, season-15 offseason: the Slippers let
+            # Trackstar Ducat (WR 87) go on that gap. A visible leftover is not all the
+            # market will hold (it cannot see cuts, washouts or new players), so the plan
+            # takes the better of the two.
+            for i, fa in enumerate(self._planMarket(brain, team, position, faOrder, k,
+                                                    contractShift, known, openSlots)
+                                   if openSlots else []):
+                typical = None
+                if k > 1:
+                    now = self._planMarket(brain, team, position, faOrder, 1, contractShift,
+                                           known, openSlots)
+                    typical = now[i] if i < len(now) else None
+                if fa is not None:
+                    faRating = self._planRating(brain, team, fa, k, tilt, False)
+                    if typical is not None:
+                        typicalRating = self._planRating(brain, team, typical, 1, tilt, False)
+                        if typicalRating > faRating:
+                            cands.append((typicalRating, None, 'typical', None))
+                            continue
+                    cands.append((faRating, fa, 'market', None))
+                    continue
+                if typical is not None:
+                    cands.append((self._planRating(brain, team, typical, 1, tilt, False),
+                                  None, 'typical', None))
+                else:
+                    cands.append((float(REPLACEMENT_RATING), None, 'market', None))
+            cands.sort(key=lambda o: -o[0])
+            filled = cands[:openSlots]
+            for _r, p, src, entry in filled:
+                if entry is not None:
+                    entry[2] = True          # promoted into an open slot: holds it from here on
+                elif src == 'market' and k == 1 and p is not None:
+                    signed.append(p)         # signed this offseason: on the roster from here on
+            season = holders + filled
+            # ⚠️ A PROSPECT DISPLACES A STARTER ONLY BY THE PROMOTION RULES. The plan used to
+            # take the highest-rated options for each slot, so a prospect (or a free agent)
+            # pushed out a starter under contract that no step of the offseason would
+            # actually cut: a plan saved after the FA draft had the Melons starting Alanis
+            # Ratking, still a prospect, over their contracted receiver.
+            if promotionsOpen:
+                for entry in sorted((e for e in waiting if not e[2]),
+                                    key=lambda e: -self._planRating(brain, team, e[0], k, tilt, True)):
+                    contracted = [h for h in season if h[2] in ('starter', 'market') and h[1] is not None]
+                    if not contracted:
+                        break
+                    weakest = min(contracted, key=lambda h: h[0])
+                    pr = entry[0]
+                    mine = self._planRating(brain, team, pr, k, tilt, True)
+                    if not self._planPromotes(brain, team, pr, weakest[1], k, mine, weakest[0],
+                                              finalWindow=(k == entry[1])):
+                        continue
+                    entry[2] = True
+                    season.remove(weakest)
+                    if weakest[2] == 'starter':
+                        gone.add(id(weakest[1]))
+                    else:
+                        signed.remove(weakest[1])
+                    season.append((mine, pr, 'rookie' if pr is extra else 'prospect', entry))
+            plan.append([{'player': p, 'source': src, 'rating': r} for r, p, src, _e in season])
+        return plan
+
+    def _planPromotes(self, brain, team, prospect, starter, k, mine, theirs,
+                      finalWindow: bool) -> bool:
+        """Would the team promote this prospect over this contracted starter in season k?
+        Never over a protected player (`isCutProtected`, `signedThisOffseason`). This
+        offseason the brain's own promotion rules decide (`prospectReplacesStarter` on his
+        last window, a clear edge and rated above him today before it); a later season
+        applies the same thresholds to projected ratings, since nobody can evaluate that
+        offseason's rules today."""
+        from constants import FO_CUT_UPGRADE_MARGIN
+        for check in ('isCutProtected', 'signedThisOffseason'):
+            fn = getattr(self, check, None)
+            if callable(fn):
+                try:
+                    if fn(starter):
+                        return False
+                except Exception:
+                    pass
+        coach = getattr(team, 'coach', None)
+        if k == 1 and callable(getattr(brain, 'prospectReplacesStarter', None)):
+            try:
+                if finalWindow:
+                    return bool(brain.prospectReplacesStarter(prospect, starter, team, coach,
+                                                              finalWindow=True))
+                return (brain.prospectEdgeOver(prospect, starter, team, coach)
+                        >= brain.moveOnBar(coach, FO_CUT_UPGRADE_MARGIN)
+                        and brain.ratedAtLeast(prospect, starter, coach, strictly=True))
+            except Exception:
+                return False
+        if finalWindow:
+            return mine >= theirs
+        try:
+            from managers.frontOfficeBrain import positionValue
+            posW = max(0.3, float(positionValue(prospect)))
+        except Exception:
+            posW = 1.0
+        return mine - theirs >= float(FO_CUT_UPGRADE_MARGIN) / posW
+
+    def teamPlanSummary(self, brain, team, intent: dict = None, faOrder=None,
+                        contractShift: int = 0, settled: bool = False) -> dict:
+        """One team's plan as plain data, for viewing (`TeamPlanSnapshot`, the admin
+        endpoint, `tools_team_plans.py`): per position, each season's slot holders and the
+        re-sign reads for its walk-year starters, plus the side tilt and the team's
+        commitments."""
+        from floosball_player import Position
+        known = intent if intent is not None else (getattr(self, '_walkYearResignIntent', None) or {})
+        tiltFn = getattr(brain, 'sideTilt', None)
+        out = {'tilt': round(float(tiltFn(team)), 3) if callable(tiltFn) else 0.0,
+               'faDepth': None, 'positions': {},
+               'commitments': {str(k): v for k, v in ((getattr(self, '_prospectCommitments', None) or {})
+                                                     .get(getattr(team, 'id', None)) or {}).items()}}
+        try:
+            out['faDepth'] = int(brain.faPickDepth(team, faOrder)) if faOrder else None
+        except Exception:
+            pass
+        self._planMarketCache = {}
+        for pos in (Position.QB, Position.RB, Position.WR, Position.TE, Position.K):
+            plan = self.positionPlan(brain, team, pos, known, contractShift, faOrder=faOrder,
+                                     settled=settled)
+            keep = {}
+            for p in self._planSlotHolders(team, pos.value):
+                if int(getattr(p, 'termRemaining', 0) or 0) - int(contractShift) <= 1 \
+                        and getattr(p, 'id', None) in known:
+                    keep[str(p.id)] = {'name': getattr(p, 'name', None), 'kept': bool(known[p.id])}
+            out['positions'][pos.name] = {
+                'keep': keep,
+                'seasons': [[{'source': h['source'],
+                              'id': getattr(h['player'], 'id', None),
+                              'name': getattr(h['player'], 'name', None),
+                              'rating': round(float(h['rating']), 1)} for h in season]
+                            for season in plan]}
+        return out
+
+    def rookiePlanValue(self, brain, team, rookie, intent: dict = None, contractShift: int = 0,
+                        faOrder=None) -> float:
+        """What a rookie adds to this team's plan at his position: the sum over
+        ROOKIE_PLAN_HORIZON_SEASONS of its outlook with him minus without him
+        (`positionOutlook`), seasons past FO_STANDING_HORIZON_SEASONS at
+        ROOKIE_PLAN_LATE_SEASON_WEIGHT, times his position's weight. The longer view is
+        what lets a rookie the team expects to grow beat a starter who is aging or
+        holding steady (owner, 2026-11-13). A position the team has covered (a kept starter, a prospect
+        due to take over, a deep market for an open slot) shows little; an opening hole
+        a lot (owner, 2026-11-06: teams need to know their whole situation)."""
+        from managers.frontOfficeBrain import positionValue
+        import trading
+        from constants import (FO_STANDING_HORIZON_SEASONS, ROOKIE_PLAN_HORIZON_SEASONS,
+                               ROOKIE_PLAN_LATE_SEASON_WEIGHT)
+        horizon = max(int(FO_STANDING_HORIZON_SEASONS), int(ROOKIE_PLAN_HORIZON_SEASONS))
+        cache = self.__dict__.setdefault('_planCache', {})
+        key = (id(team), getattr(rookie.position, 'value', None), id(intent), contractShift, horizon)
+        if key not in cache:
+            cache[key] = self.positionOutlook(brain, team, rookie.position, intent,
+                                              contractShift, faOrder=faOrder, horizon=horizon)
+        base = cache[key]
+        withRookie = self.positionOutlook(brain, team, rookie.position, intent, contractShift,
+                                          extra=rookie, faOrder=faOrder, horizon=horizon)
+        weights = [1.0 if k <= int(FO_STANDING_HORIZON_SEASONS) else float(ROOKIE_PLAN_LATE_SEASON_WEIGHT)
+                   for k in range(1, horizon + 1)]
+        gain = sum(wt * max(0.0, w - b) for wt, w, b in zip(weights, withRookie, base))
+        try:
+            posW = positionValue(rookie)
+        except Exception:
+            posW = trading.averagePositionWeight()
+        return gain * posW
+
+    def rookiePlanMargin(self, brain, team, rookie, intent: dict = None, contractShift: int = 0,
+                         faOrder=None) -> float:
+        """The tie-break once no rookie left adds anything to the plan: how close he comes,
+        in his last window season, to the weakest slot holder at his position without him.
+        Negative when he is blocked; the least blocked is the best bet."""
+        from constants import FO_STANDING_HORIZON_SEASONS
+        horizon = max(1, int(FO_STANDING_HORIZON_SEASONS))
+        posValue = getattr(rookie.position, 'value', None)
+        nSlots = 2 if posValue == 3 else 1
+        base = self.positionOutlook(brain, team, rookie.position, intent, contractShift,
+                                    faOrder=faOrder)
+        tiltFn = getattr(brain, 'sideTilt', None)
+        tilt = float(tiltFn(team)) if callable(tiltFn) else 0.0
+        mine = self._planRating(brain, team, rookie, horizon, tilt, True)
+        return mine - base[-1] / nSlots
+
+    def blockedByOwnProspect(self, brain, team, rookie) -> bool:
+        """Does this team already hold a prospect at the rookie's position projected
+        (its own read of the ceiling) to be as good or better? Such a rookie is not
+        drafted while anyone else is available (owner, 2026-11-06)."""
+        posValue = getattr(getattr(rookie, 'position', None), 'value', None)
+        ceiling = self.rookieCeiling(brain, team, rookie)
+        return any(getattr(getattr(pr, 'position', None), 'value', None) == posValue
+                   and self.rookieCeiling(brain, team, pr) >= ceiling
+                   for pr in (getattr(team, 'prospects', None) or []))
+
+    def superstarLockedPositions(self, brain, team, intent: dict = None) -> set:
+        """See `keptStarPositions`: positions held by kept 5-star starters."""
+        from constants import ROOKIE_DRAFT_SUPERSTAR_RATING
+        return self.keptStarPositions(brain, team, ROOKIE_DRAFT_SUPERSTAR_RATING, intent)
+
+    def keptStarPositions(self, brain, team, minRating, intent: dict = None) -> set:
+        """Positions (Position enums) the draft skips for this team: every starting slot
+        there holds a superstar the team has no reason to replace (owner, 2026-11-04).
+        A superstar is rated at least `ROOKIE_DRAFT_SUPERSTAR_RATING` (the 5-star line),
+        not past his longevity (`classifyArc` regressing), not retiring, and either with
+        more than one season left or one the GM intends to re-sign next offseason
+        (`_walkYearResignIntent`, from `SeasonManager.walkYearResignIntent`: the
+        re-sign limit decides it until salaries start, the team's budget after). WR has
+        two slots, so it locks only when both hold one. `minRating` is the star line:
+        the 5-star lock (`superstarLockedPositions`) or the 4-star line the clear-need
+        preference reads (`preferClearNeed`)."""
+        from managers.frontOfficeBrain import ARC_REGRESSING
+        Position = FloosPlayer.Position
+        slotsByPos = {Position.QB: ['qb'], Position.RB: ['rb'], Position.WR: ['wr1', 'wr2'],
+                      Position.TE: ['te'], Position.K: ['k']}
+        roster = getattr(team, 'rosterDict', None) or {}
+        locked = set()
+        for pos, slots in slotsByPos.items():
+            def isSuperstar(p):
+                if p is None or getattr(p, 'willRetire', False):
+                    return False
+                if (getattr(p, 'termRemaining', 0) or 0) <= 1:
+                    # One season left: the position stays locked only if the GM intends
+                    # to re-sign him next offseason (`walkYearResignIntent`, set for
+                    # the draft). With no intent read, he counts as leaving.
+                    known = intent if intent is not None else (
+                        getattr(self, '_walkYearResignIntent', None) or {})
+                    if not known.get(getattr(p, 'id', None), False):
+                        return False
+                if float(getattr(p, 'playerRating', 0) or 0) < float(minRating):
+                    return False
+                classify = getattr(brain, 'classifyArc', None)
+                if callable(classify):
+                    try:
+                        if classify(p) == ARC_REGRESSING:
+                            return False
+                    except Exception:
+                        pass
+                return True
+            if all(isSuperstar(roster.get(s)) for s in slots):
+                locked.add(pos)
+        return locked
+
+    def preferClearNeed(self, brain, team, pool, pick, intent: dict = None):
+        """The pick, or a rookie of comparable upside at a position of clear need when
+        the pick would sit behind a star the team is keeping (owner, 2026-11-04; see
+        `ROOKIE_DRAFT_STAR_RATING`). Applied after the normal choice at every slot, so a
+        top pick and a need pick obey the same rule."""
+        if pick is None:
+            return pick
+        from constants import (ROOKIE_DRAFT_STAR_RATING, ROOKIE_DRAFT_CLEAR_NEED_RATING,
+                               ROOKIE_DRAFT_NEED_CEILING_GAP)
+        if pick.position not in self.keptStarPositions(brain, team, ROOKIE_DRAFT_STAR_RATING, intent):
+            return pick
+        floor = self.rookieCeiling(brain, team, pick) - float(ROOKIE_DRAFT_NEED_CEILING_GAP)
+        options = [r for r in pool
+                   if r is not pick and r.position != FloosPlayer.Position.K
+                   and r.position != pick.position
+                   and self.rookieCeiling(brain, team, r) >= floor
+                   and self._rookieNeedBar(brain, team, r, intent=intent)
+                   < float(ROOKIE_DRAFT_CLEAR_NEED_RATING)]
+        if not options:
+            return pick
+        return max(options, key=lambda r: (
             self.rookieCeiling(brain, team, r), float(getattr(r, 'playerRating', 0) or 0),
             -self.countTeamProspectsAtPosition(team, r.position)))
+
+    def chooseRookiePick(self, brain, team, eligible, slotNumber: int,
+                         preferNeed: bool = True, intent: dict = None,
+                         contractShift: int = 0, faOrder=None):
+        """The pick a team makes at this slot from `eligible`. The draft calls it for each
+        pick, and for the pick it would have made without the star rules (the log line
+        that says when they moved one); `expectedDraftees` calls it to predict the top
+        picks, so the prediction and the pick are one rule.
+
+        ⚠️ NEED AT EVERY PICK (owner, 2026-11-06: "teams just need to be picking by need
+        at all picks"). Each rookie is worth what he adds to the team's plan at his
+        position over the next seasons (`rookiePlanValue`, docs/TEAM_PLAN.md): its kept
+        starters, its prospects and when they take over, the free agent it can expect,
+        all read through its offense/defense tilt. The top picks used to take
+        the best prospect available whatever the need (`ROOKIE_DRAFT_BPA_SLOTS`, then a
+        ramp into need by pick 8); the board value (`rookieBoardValue`) now prices slots
+        and ranks the class publicly but no longer makes a pick.
+        ⚠️ NEVER BEHIND THE TEAM'S OWN PROSPECT (`blockedByOwnProspect`): a rookie its
+        pipeline already matches or beats at his position is skipped while anyone else
+        is available. The need value alone mostly does this (that prospect sets the
+        bar, so the rookie scores 0), but when no rookie left fills a need the
+        tie-break could still land on one.
+        Kickers are passed over at every slot unless a kicker is all that is left
+        (owner, 2026-11-20; it was the top `ROOKIE_DRAFT_TOP_SLOTS` from 2026-10-01).
+        Ties go to the rookie least blocked at his
+        position, then the higher ceiling, then a position the team is thin at. Then the
+        clear-need preference (`preferClearNeed`)."""
+        if not eligible:
+            return None
+        self._planCache = {}
+        self._planMarketCache = {}
+        faOrder = faOrder if faOrder is not None else getattr(self, '_draftFaOrder', None)
+        pool = [r for r in eligible if not self.blockedByOwnProspect(brain, team, r)] or list(eligible)
+        # ⚠️ NO KICKER WHILE ANY OTHER ROOKIE IS LEFT, AT EVERY SLOT (owner, 2026-11-20).
+        # A good kicker is rarely kept past his first deal (prod seasons 1-15, rated 84+ at
+        # contract end: QB 95% kept, RB 85%, WR 88%, TE 60%, K 32%), so a kicker pick mostly
+        # buys one contract. When no other rookie adds to the plan, the best non-kicker is
+        # still the pick: a prospect the plan never promotes is sold in season (usually
+        # for a first-round pick). It used to apply to the top ROOKIE_DRAFT_TOP_SLOTS only;
+        # in the season-15 mock the Oysters took Jimmy Mars 3rd (their plan had no other
+        # need) and two kickers went in the top 8.
+        pool = [r for r in pool if r.position != FloosPlayer.Position.K] or pool
+        keys = {id(r): (
+            round(self.rookiePlanValue(brain, team, r, intent, contractShift, faOrder), 6),
+            self.rookiePlanMargin(brain, team, r, intent, contractShift, faOrder),
+            self.rookieCeiling(brain, team, r),
+            -self.countTeamProspectsAtPosition(team, r.position)) for r in pool}
+        choice = max(pool, key=lambda r: keys[id(r)])
+        # Kept for the draft's per-pick log line (`rookieDraftPickGenerator`), best first.
+        self._lastRookiePickScores = sorted(((r, keys[id(r)]) for r in pool),
+                                            key=lambda x: x[1], reverse=True)
+        return self.preferClearNeed(brain, team, pool, choice, intent) if preferNeed else choice
+
+    def prospectRanking(self, brain=None, teams=None) -> list:
+        """The upcoming class ranked like a published prospect list: best first by the
+        PUBLIC read of what each prospect is worth (the consensus ceiling, vision 0, no
+        scouting error), with no team or need attached (owner, 2026-11-04: a ranking, not
+        a mock draft, which read as a team's pick). Position weighs in, so kickers fall.
+        Read-only. Only the consensus read is used, so no team's brain is needed.
+
+        ⚠️ TWO TIERS, MEASURED AGAINST THE STARTERS TEAMS HAVE (owner, 2026-11-13). A
+        prospect whose public ceiling beats the league's average starter at his position
+        (`averageStarterByPosition`, never below REPLACEMENT_RATING) ranks first, by how
+        far he beats him times position weight and a rookie-length term; the rest rank
+        below by `rookieBoardValue` (ceiling over replacement), as the whole list used to.
+        Against a flat 67 the top six of the season-14 class were all QBs, while league
+        QB starters average 81 and TEs 78: QBs went 4-8 picks below their rank and TEs as
+        many above it. Measured against the starters, the ranking's correlation with
+        where the class was drafted rose 0.82 -> 0.88 (14 replayed drafts).
+        ⚠️ DISPLAY ONLY: `rookieBoardValue` is unchanged, because it prices upcoming-draft
+        picks in trades and each team's own board, and the draft picks by need."""
+        import trading
+        from constants import REPLACEMENT_RATING
+        from managers.frontOfficeBrain import positionValue
+        consensus = _ConsensusBrain(brain)
+        rookies = [r for r in self.activePlayers if getattr(r, 'is_upcoming_rookie', False)]
+        bars = self.averageStarterByPosition(teams)
+
+        def key(r):
+            ceiling = self.rookieCeiling(consensus, None, r)
+            bar = max(float(REPLACEMENT_RATING), bars.get(getattr(r.position, 'value', None),
+                                                          float(REPLACEMENT_RATING)))
+            try:
+                posW = positionValue(r)
+            except Exception:
+                posW = trading.averagePositionWeight()
+            over = (ceiling - bar) * posW * trading.rookieTermForSkill(ceiling)
+            return (0 if over > 0 else 1, -max(0.0, over),
+                    -self.rookieBoardValue(consensus, None, r), -ceiling,
+                    -float(getattr(r, 'playerRating', 0) or 0))
+        return sorted(rookies, key=key)
+
+    def averageStarterByPosition(self, teams=None) -> dict:
+        """{position value: the league's average starter rating there}, every team's
+        rostered starters (both WR slots), for the public prospect ranking. Empty when the
+        league cannot be read, which leaves the ranking on replacement level."""
+        if teams is None:
+            try:
+                teams = getattr(self.serviceContainer.getService('team_manager'), 'teams', None)
+            except Exception:
+                teams = None
+        slots = {1: ['qb'], 2: ['rb'], 3: ['wr1', 'wr2'], 4: ['te'], 5: ['k']}
+        out = {}
+        for posValue, names in slots.items():
+            ratings = [float(getattr(p, 'playerRating', 0) or 0)
+                       for t in (teams or []) for p in ((getattr(t, 'rosterDict', None) or {}).get(s) for s in names)
+                       if p is not None]
+            if ratings:
+                out[posValue] = sum(ratings) / len(ratings)
+        return out
 
     def expectedDraftees(self, brain, team, slotOwners) -> list:
         """The rookies this club will take with its top picks in the upcoming draft.
 
         `slotOwners` is the draft order as owning teams (slot 1 first). The top
-        `ROOKIE_DRAFT_BPA_SLOTS` slots are SIMULATED: each owner in turn takes `bpaChoice`
-        off its own board, exactly as the draft will, so this club sees who the clubs
-        ahead take rather than assuming they take its own favorites. Their reads are
-        deterministic (`prospect_scouting`), so the prediction matches the draft unless a
-        trade moves a pick in between. Used by re-sign decisions, which run before the
-        draft.
+        `ROOKIE_DRAFT_TOP_SLOTS` slots are SIMULATED: each owner in turn makes the pick
+        the draft will make (`chooseRookiePick`) off its own board, so this club sees who
+        the clubs ahead take rather than assuming they take its own favorites. Their
+        reads are deterministic (`prospect_scouting`), so the prediction matches the
+        draft unless a trade moves a pick in between. Used by re-sign decisions, which
+        run before the draft.
 
         ⚠️ TOP SLOTS ONLY (owner, 2026-10-02: "when you have a top 3-5 pick, you should
-        have a good idea of which players will be available to you"). Later slots shade
-        toward need and depend on every club ahead, so a team there does not plan its
-        roster around a rookie it may not get. A first version read slot k as the k-th
-        best on the club's own board and was wrong at #3: the clubs ahead pick off their
-        own boards, so the Bees let a 74 QB walk for a QB who was already gone.
+        have a good idea of which players will be available to you"). Later slots depend
+        on every club ahead, so a team there does not plan its roster around a rookie it
+        may not get. A first version read slot k as the k-th best on the club's own
+        board and was wrong at #3: the clubs ahead pick off their own boards, so the Bees
+        let a 74 QB walk for a QB who was already gone.
+
+        ⚠️ EVERY WALK-YEAR STARTER IS ASSUMED TO STAY. The picks are made by need, and
+        the re-sign decision asking this is what decides whether those starters leave;
+        counting them as gone would have a team plan to let a starter walk for a rookie
+        it only drafts because the starter is walking. So a rookie is expected only
+        where he is the pick with the incumbents in place, and the re-sign check then
+        asks whether he replaces one.
         """
-        from constants import ROOKIE_DRAFT_BPA_SLOTS
+        from constants import ROOKIE_DRAFT_TOP_SLOTS
         available = [r for r in self.activePlayers if getattr(r, 'is_upcoming_rookie', False)]
         teamId = getattr(team, 'id', None)
+        owners = list(slotOwners or [])[:int(ROOKIE_DRAFT_TOP_SLOTS)]
+        # ⚠️ THE PREDICTED PICKS DO NOT DEPEND ON WHICH TEAM ASKS, so they are simulated once
+        # per state and shared: every team's re-sign read used to re-simulate them (an
+        # in-season trade pass spent 12s here, via the desk's re-sign projection). Keyed on
+        # what the simulation reads: the brain, the owners, the class, and each owner's
+        # roster contracts and prospects.
+        def _state(o):
+            roster = tuple(sorted((getattr(p, 'id', None), getattr(p, 'termRemaining', None))
+                                  for p in (getattr(o, 'rosterDict', None) or {}).values() if p is not None))
+            pros = tuple(sorted(getattr(p, 'id', None) for p in (getattr(o, 'prospects', None) or [])))
+            return (getattr(o, 'id', None), roster, pros)
+        try:
+            key = (id(brain), tuple(_state(o) for o in owners),
+                   tuple(sorted(getattr(r, 'id', None) for r in available)))
+        except Exception:
+            key = None
+        cache = self.__dict__.setdefault('_expectedDrafteesCache', {})
+        if key is not None and key in cache:
+            return [r for owner, r in cache[key] if getattr(owner, 'id', None) == teamId]
+        if len(cache) > 64:
+            cache.clear()
+        picks = []
         out = []
         try:
-            for owner in list(slotOwners or [])[:int(ROOKIE_DRAFT_BPA_SLOTS)]:
+            for slot, owner in enumerate(owners, start=1):
                 if not available:
                     break
-                eligible = [r for r in available if self.hasOpenProspectSlot(owner, r.position)]
-                pick = self.bpaChoice(brain, owner, eligible)
+                stays = {getattr(p, 'id', None): True
+                         for p in (getattr(owner, 'rosterDict', None) or {}).values()
+                         if p is not None and (getattr(p, 'termRemaining', 99) or 99) <= 1}
+                locked = self.superstarLockedPositions(brain, owner, stays)
+                eligible = [r for r in available if self.hasOpenProspectSlot(owner, r.position)
+                            and r.position not in locked]
+                pick = self.chooseRookiePick(brain, owner, eligible, slot, intent=stays,
+                                             contractShift=1, faOrder=slotOwners)
                 if pick is None:
                     continue
                 available.remove(pick)
+                picks.append((owner, pick))
                 if getattr(owner, 'id', None) == teamId:
                     out.append(pick)
         except Exception:
             return []
+        if key is not None:
+            cache[key] = picks
         return out
-
-    @staticmethod
-    def rookieNeedWeight(slot: int, draftLength: int) -> float:
-        """How much a pick weighs NEED against asset value (owner, 2026-10-01: early
-        picks take the best player available, and "the further back the draft goes, the
-        more teams draft by need"). 0 through `ROOKIE_DRAFT_BPA_SLOTS`, rising evenly to
-        1 at `ROOKIE_DRAFT_NEED_FULL_SLOT` (owner, 2026-10-17: need "outside of the top
-        couple picks"), or at the last pick in a draft shorter than that."""
-        from constants import ROOKIE_DRAFT_BPA_SLOTS, ROOKIE_DRAFT_NEED_FULL_SLOT
-        start = int(ROOKIE_DRAFT_BPA_SLOTS)
-        if slot <= start or draftLength <= start:
-            return 0.0
-        full = min(int(ROOKIE_DRAFT_NEED_FULL_SLOT), int(draftLength))
-        if full <= start:
-            return 1.0
-        return min(1.0, (slot - start) / float(full - start))
 
     def countTeamProspectsAtPosition(self, team, position) -> int:
         """How many prospects this team already holds at a given Position enum."""
@@ -4622,7 +5554,9 @@ class PlayerManager:
             openPositions = [pos for pos in (Position.QB, Position.RB, Position.WR,
                                              Position.TE, Position.K)
                              if self.hasOpenProspectSlot(team, pos)]
-            eligible = [r for r in available if r.position in openPositions]
+            locked = self.superstarLockedPositions(getattr(self, '_draftBrain', None), team)
+            eligible = [r for r in available
+                        if r.position in openPositions and r.position not in locked]
             if eligible:
                 candidates.append((team, eligible))
         if not candidates:
@@ -4634,6 +5568,14 @@ class PlayerManager:
             owns = {r.original_team_id for r in session.query(DraftPick).filter_by(
                 season=int(season) + 1, round_number=1).all()
                 if r.current_owner_id == r.original_team_id and not r.used}
+            # ⚠️ NEVER A TEAM'S LAST PICK IN ITS NEXT TWO DRAFTS (owner, 2026-11-04): it
+            # pays with next season's pick, so it must hold another in the window.
+            from collections import Counter
+            from constants import TRADE_PICK_SHORT_DRAFTS
+            window = range(int(season) + 1, int(season) + 1 + int(TRADE_PICK_SHORT_DRAFTS))
+            held = Counter(r.current_owner_id for r in session.query(DraftPick).filter(
+                DraftPick.season.in_(list(window)), DraftPick.used == False).all())  # noqa: E712
+            owns = {tid for tid in owns if held.get(tid, 0) >= 2}
         except Exception as e:
             logger.warning(f"Could not read next season's picks: {e}")
             owns = set()
@@ -4802,7 +5744,8 @@ class PlayerManager:
 
     def rookieDraftPickGenerator(self, rookies: List, draftOrder: List,
                                  leagueHighlights: list = None, brain=None,
-                                 season: int = None, leagueTeams: List = None):
+                                 season: int = None, leagueTeams: List = None,
+                                 resignIntent: dict = None):
         """The rookie draft — yields one event at a time for live broadcasting,
         mirroring `freeAgencyPickGenerator`.
 
@@ -4837,12 +5780,19 @@ class PlayerManager:
             from managers.frontOfficeBrain import FrontOfficeBrain
             brain = FrontOfficeBrain(self)
         self._draftBrain = brain
+        # The team plan reads the free agent each team can expect at its FA pick, and the
+        # FA draft runs in this same order; and the league's teams for the side tilt.
+        self._draftFaOrder = list(draftOrder)
+        if leagueTeams and not getattr(brain, 'leagueTeams', None):
+            brain.leagueTeams = list(leagueTeams)
+        # Who each team intends to re-sign next offseason, read by
+        # `superstarLockedPositions`; the caller clears it once the draft is over.
+        self._walkYearResignIntent = resignIntent or {}
         # A club's own draft position, used to price the future pick it would give up.
         slotByTeamId = {}
         for i, t in enumerate(draftOrder):
             slotByTeamId.setdefault(getattr(t, 'id', None), i + 1)
 
-        from constants import ROOKIE_DRAFT_BPA_SLOTS
         for slotNumber, onTheClock in enumerate(draftOrder, start=1):
             if not available:
                 break
@@ -4852,7 +5802,14 @@ class PlayerManager:
             openPositions = [pos for pos in (Position.QB, Position.RB, Position.WR,
                                              Position.TE, Position.K)
                              if self.hasOpenProspectSlot(team, pos)]
-            eligible = [r for r in available if r.position in openPositions]
+            # A position a superstar holds is not drafted at all, even by a top pick
+            # (owner, 2026-11-04). If nothing else is left the slot goes through the
+            # same trade-or-compensate path as a slot nobody can use.
+            locked = self.superstarLockedPositions(brain, team)
+            # The pool before the superstar lock, kept so a pick the two star rules
+            # changed can say what it would have been (logged below).
+            unlocked = [r for r in available if r.position in openPositions]
+            eligible = [r for r in unlocked if r.position not in locked]
             if not eligible:
                 reason = 'pipeline_full' if not openPositions else 'no_eligible_rookies'
                 # ⚠️ TRADE THE SLOT RATHER THAN BURN IT. A skipped pick is an asset
@@ -4908,27 +5865,57 @@ class PlayerManager:
 
             yield {'type': 'on_clock', 'team': team.name, 'teamAbbr': teamAbbr}
 
-            if slotNumber <= int(ROOKIE_DRAFT_BPA_SLOTS):
-                pick = self.bpaChoice(brain, team, eligible)
+            # ⚠️ A ROOKIE THE PLAN COUNTED ON IS DRAFTED IF HE IS STILL THERE (team plan
+            # stage 3, docs/TEAM_PLAN.md). The re-sign step let a starter go because this
+            # team expected to take him; the draft used to re-decide, by then seeing the
+            # full free-agent pool, and take someone else (season-13 snapshot: the Trains
+            # let a 76 WR go for Griffin Star, took Ivy Linguine #2, and the Jetskis took
+            # Griffin Star #3).
+            committed = PlayerManager.committedRookie(self, team, eligible)
+            self._lastRookiePickScores = None
+            pick = committed or self.chooseRookiePick(brain, team, eligible, slotNumber)
+            if committed is not None:
+                logger.info(f"Team plan: {team.name} drafts {committed.name} #{slotNumber} as planned")
             else:
-                # ⚠️ ASSET VALUE SHADING INTO NEED as the draft goes on: the same two
-                # `prospectValue` readings, one above replacement and one above what this
-                # club already has, so they blend on one scale. Tie-break (a pure-need
-                # pick where nobody left fills a need scores 0 for everyone) toward the
-                # rookie least blocked at his position, then the higher ceiling, then a
-                # position this club is thin at.
-                needW = self.rookieNeedWeight(slotNumber, len(draftOrder))
-                pick = max(eligible, key=lambda r: (
-                    (1.0 - needW) * self.rookieBoardValue(brain, team, r)
-                    + needW * self.rookieNeedValue(brain, team, r),
-                    self.rookieNeedMargin(brain, team, r) if needW > 0 else 0.0,
-                    self.rookieCeiling(brain, team, r),
-                    -self.countTeamProspectsAtPosition(team, r.position)))
+                # WHY THIS PICK (owner, 2026-11-22): a pick prod made could not be explained
+                # afterwards, because a replay draws the GMs' scouting misreads afresh. Each
+                # candidate's plan value, how blocked he is at his position (margin) and the
+                # team's read of his ceiling, best first, so the reasoning is in the log.
+                try:
+                    scores = self._lastRookiePickScores or []
+                    def _fmt(r, k):
+                        return (f"{r.name} ({r.position.name}, value {k[0]:.1f}, "
+                                f"margin {k[1]:.1f}, ceiling {k[2]:.0f})")
+                    chosen = next((k for r, k in scores if r is pick), None)
+                    others = [_fmt(r, k) for r, k in scores if r is not pick][:4]
+                    logger.info(
+                        f"Rookie draft pick: {team.name} #{slotNumber} took "
+                        + (_fmt(pick, chosen) if chosen else f"{pick.name} ({pick.position.name})")
+                        + ("; next: " + "; ".join(others) if others else ""))
+                except Exception as e:
+                    logger.debug(f"pick reasoning unavailable: {e}")
+            # Say when the star rules moved the pick (the superstar lock, or comparable
+            # upside at a clear need), and what it would have been without them.
+            try:
+                plain = self.chooseRookiePick(brain, team, unlocked, slotNumber,
+                                              preferNeed=False)
+                if plain is not None and plain is not pick:
+                    why = ('superstar lock' if plain.position in locked
+                           else 'clear need')
+                    logger.info(
+                        f"Rookie draft star rule: {team.name} #{slotNumber} took "
+                        f"{pick.name} ({pick.position.name}, ceiling "
+                        f"{self.rookieCeiling(brain, team, pick):.0f}) over {plain.name} "
+                        f"({plain.position.name}, ceiling "
+                        f"{self.rookieCeiling(brain, team, plain):.0f}) [{why}]")
+            except Exception as e:
+                logger.debug(f"star-rule comparison unavailable: {e}")
             available.remove(pick)
 
             pick.is_prospect = True
             pick.is_upcoming_rookie = False
             pick.drafting_team_id = team.id
+            pick.homeTeamId = team.id          # a 'hometown' free agent's discount goes here
             pick.prospect_seasons = 0
             pick.team = 'Prospect'
             if not hasattr(team, 'prospects') or team.prospects is None:
@@ -4956,26 +5943,25 @@ class PlayerManager:
 
             yield {'type': 'pick', **pickRecord}
 
-        # ⚠️ EVERYONE LEFT GOES TO FREE AGENCY, NOT BACK INTO LIMBO. The draft is the
-        # ONE thing that clears `is_upcoming_rookie`; a rookie left holding the flag is
-        # stranded forever — never rostered, never signable, invisible to the sim but
-        # still taking up space in the pool.
-        undrafted = []
-        for rookie in available:
-            rookie.is_upcoming_rookie = False
-            rookie.is_undrafted = True
-            rookie.team = 'Free Agent'
-            rookie.freeAgentYears = 0
-            if rookie not in self.freeAgents:
-                self.freeAgents.append(rookie)
-            if rookie not in self.activePlayers:
-                self.activePlayers.append(rookie)
-            self.addToPositionList(rookie)
-            undrafted.append(rookie.id)
+        # ⚠️ NOBODY IS LEFT IN LIMBO. The draft is the ONE thing that clears
+        # `is_upcoming_rookie`; a rookie left holding the flag is stranded forever. Since
+        # the class is bigger than the draft (ROOKIE_CLASS_PER_TEAM), the undrafted wash
+        # out, except those a position needs to stay at the supply floor, who become free
+        # agents (washOutUndrafted).
+        numTeams = len(leagueTeams or [])
+        if not numTeams:
+            try:
+                numTeams = len(getattr(self.serviceContainer.getService('team_manager'), 'teams', None) or [])
+            except Exception:
+                numTeams = 0
+        numTeams = numTeams or len(draftOrder)
+        outcome = self.washOutUndrafted(list(available), numTeams)
+        undrafted = outcome['kept']
 
         self.sortPlayersByPosition()
-        logger.info(f"Rookie draft complete: {len(picks)} drafted, "
-                    f"{len(undrafted)} undrafted to FA")
+        logger.info(f"Rookie draft complete: {len(picks)} drafted, {len(undrafted)} undrafted "
+                    f"kept as free agents (every kicker, plus position supply), {len(outcome['washedOut'])} "
+                    f"washed out")
         yield {'type': 'complete', 'picks': picks, 'undrafted': undrafted}
 
 
@@ -5333,14 +6319,30 @@ class PlayerManager:
             try:
                 from database.connection import get_session
                 from database.models import Player as _DBPlayer
+                from database import models as _M
                 session = get_session()
                 try:
+                    # ⚠️ AND WHAT HANGS OFF HIM: a follow, attention or a fan rating on a
+                    # player who no longer exists would show a dead name. He has no game,
+                    # played season or owned card (that is what made him removable), so
+                    # these are display rows only.
+                    for model in ('FollowedPlayer', 'PlayerAttention', 'AnomalyState',
+                                  'PlayerSentimentRating', 'PlayerRatingHistory',
+                                  'PlayerPersonalityHistory', 'PlayerSeasonStats',
+                                  'PlayerCareerStats', 'PlayerAttributes'):
+                        cls = getattr(_M, model, None)
+                        if cls is not None and hasattr(cls, 'player_id'):
+                            session.query(cls).filter(cls.player_id == pid).delete(
+                                synchronize_session=False)
                     session.query(_DBPlayer).filter(_DBPlayer.id == pid).delete()
                     session.commit()
+                except Exception:
+                    session.rollback()
+                    raise
                 finally:
                     session.close()
             except Exception as e:
-                logger.warning(f"Could not delete culled player {pid}: {e}")
+                logger.warning(f"Could not delete removed player {pid}: {e}")
 
     def _advanceProspectWindow(self) -> dict:
         """Increment prospect_seasons on every prospect; release washouts to the FA pool.
@@ -5405,9 +6407,44 @@ class PlayerManager:
             and getattr(player, 'freeAgentYears', 1) == 0
         )
 
+    @staticmethod
+    def _rosterIsFull(team) -> bool:
+        return all(team.rosterDict.get(k) is not None for k in ('qb', 'rb', 'wr1', 'wr2', 'te', 'k'))
+
+    @staticmethod
+    def _turnMadeAMove(events) -> bool:
+        """A signing or a promotion: something that changed the roster this turn."""
+        return any(ev.get('type') == 'pick' for ev in (events or []))
+
+    @classmethod
+    def _draftTeamIsDone(cls, rosterComplete: bool, events) -> bool:
+        """A team leaves the FA draft once its roster is full and a turn makes no move.
+        A team that just made one (filled a hole, or cut for an upgrade) gets another turn,
+        since the next free agent down the board may be worth another upgrade. Bounded: a
+        slot filled during the draft cannot be cut again (`_draftFilledSlots`)."""
+        return bool(rosterComplete) and not cls._turnMadeAMove(events)
+
+    def committedRookie(self, team, rookies):
+        """The upcoming rookie among `rookies` this team's plan counted on drafting (the
+        re-sign step let a starter go because it expected to take him), or None."""
+        committed = (getattr(self, '_prospectCommitments', None) or {}).get(getattr(team, 'id', None)) or {}
+        for r in rookies or []:
+            if getattr(r, 'id', None) in committed and getattr(r, 'is_upcoming_rookie', False):
+                return r
+        return None
+
+    def committedProspect(self, team, prospects):
+        """The prospect among `prospects` this team's plan has taking over (the re-sign
+        step let a starter go for him; docs/TEAM_PLAN.md, stage 3), or None."""
+        committed = (getattr(self, '_prospectCommitments', None) or {}).get(getattr(team, 'id', None)) or {}
+        for p in prospects or []:
+            if getattr(p, 'id', None) in committed and getattr(p, 'is_prospect', False):
+                return p
+        return None
+
     def _attemptRosterFill(self, team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
                           freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
-                          eventLog=None) -> bool:
+                          eventLog=None, allowUpgrades: bool = True) -> bool:
         """Sign or promote the best player available — comparing FAs *and*
         the team's prospects across all open roster slots.
 
@@ -5461,7 +6498,52 @@ class PlayerManager:
         # true-rating order, which is the pre-existing behavior.
         board = getattr(self, '_faDraftBoards', {}).get(getattr(team, 'id', None))
 
-        def _bestFaFor(faList, applyReleaseBlock, applyBoard):
+        # ⚠️ PAYROLL (docs/TREASURY_PAYROLL_PLAN.md §5): a team takes only free agents it
+        # can pay, and its GM weighs value against price. `affordMode` widens like the
+        # board tiers below: 'upkeep' (salaries and facility upkeep fit the budget), then
+        # 'payroll' (facilities give way first: the salary fits if upkeep goes unpaid),
+        # then None (nobody fits: take the cheapest so no slot is left empty, G6).
+        budget = _payrollBudget(team)
+        affordMode = ['upkeep']
+        seasonForTerm = self._currentSeasonNumber()
+
+        def _price(p, exclude=None):
+            """(salary, room) for signing p now: his asking salary and the most this
+            team can pay a contract of his term, keeping a minimum salary in reserve
+            for every other open slot. room is None when payroll is off."""
+            if budget is None:
+                return 0, None
+            salary = (payroll.minimumSalary() if getattr(p, '_minimumSalary', False)
+                      else payroll.askingSalary(p))
+            term = payroll.contractTerm(self, p, seasonForTerm)
+            openAfter = budget['open'] - (0 if exclude is not None else 1)
+            contracts = [c for c in budget['contracts']
+                         if exclude is None or c[2] is not exclude]
+            contracts = [(c[0], c[1]) for c in contracts]
+            contracts += [(budget['minimum'], 1)] * max(0, openAfter)
+            room = payroll.maxAffordable(contracts, term, budget['balance'], budget['income'],
+                                         budget['upkeep'],
+                                         includeUpkeep=(affordMode[0] == 'upkeep'))
+            return salary, room
+
+        def _affordable(p, exclude=None):
+            if budget is None or affordMode[0] is None:
+                return True
+            salary, room = _price(p, exclude)
+            return salary <= room
+
+        def _priceFactor(p, exclude=None):
+            """Value per Floobit: a player taking most of what the team can pay is
+            discounted, so a tight budget prefers a cheap 84 to an expensive 88 while a
+            rich team, for whom no salary is a large share, simply takes the best."""
+            if budget is None:
+                return 1.0
+            from constants import FO_SALARY_PRICE_WEIGHT
+            salary, room = _price(p, exclude)
+            share = min(1.0, salary / max(1.0, float(room))) if room and room > 0 else 1.0
+            return max(0.0, 1.0 - float(FO_SALARY_PRICE_WEIGHT) * share)
+
+        def _bestFaFor(faList, applyReleaseBlock, applyBoard, exclude=None):
             """The free agent this team most wants at a position.
 
             With a board, "most wants" is that GM's own valuation over the
@@ -5472,11 +6554,17 @@ class PlayerManager:
             if applyReleaseBlock:
                 eligible = [p for p in eligible
                             if not self._leftThisTeamThisOffseason(p, team)]
+            if budget is not None and affordMode[0] is None:
+                # Nobody fits the budget: the cheapest player keeps the slot filled.
+                return min(eligible, key=lambda p: payroll.askingSalary(p)) if eligible else None
+            eligible = [p for p in eligible if _affordable(p, exclude)]
             if applyBoard and board:
                 onBoard = [p for p in eligible if getattr(p, 'id', None) in board]
                 if onBoard:
-                    return max(onBoard, key=lambda p: board.get(p.id, 0.0))
+                    return max(onBoard, key=lambda p: board.get(p.id, 0.0) * _priceFactor(p, exclude))
                 return None
+            if budget is not None and eligible:
+                return max(eligible, key=lambda p: getattr(p, 'playerRating', 0) * _priceFactor(p, exclude))
             return eligible[0] if eligible else None
 
         # ⚠️ A CLUB MAY ALSO CUT FOR AN OBVIOUS UPGRADE AT A FILLED POSITION (owner,
@@ -5504,12 +6592,6 @@ class PlayerManager:
                 if posVal in firstOpenSlotByPos:
                     continue       # there is a hole here; filling it is not a cut
                 faList = POS_TO_FALIST.get(posVal, [])
-                best = _bestFaFor(faList, True, True)
-                if best is None:
-                    continue
-                bestVal = board.get(getattr(best, 'id', None))
-                if bestVal is None:
-                    continue
                 # replace the WEAKEST man at the position (WR has two slots)
                 # ⚠️ `filledThisDraft` COVERS FA SIGNINGS ONLY, so a prospect promoted
                 # into a slot — by this very function two rounds earlier, or by
@@ -5525,6 +6607,13 @@ class PlayerManager:
                 if not held:
                     continue
                 sl, incumbent, incVal = min(held, key=lambda h: h[2])
+                # The cut ends his contract, so his salary is freed for the upgrade.
+                best = _bestFaFor(faList, True, True, exclude=incumbent)
+                if best is None:
+                    continue
+                bestVal = board.get(getattr(best, 'id', None))
+                if bestVal is None:
+                    continue
                 # The incumbent's board value carries his standing (`buildDraftBoard`
                 # incumbents); the bar is this GM's, moved by its aggressiveness.
                 cutBar = (getattr(self, '_faCutBars', None) or {}).get(
@@ -5573,9 +6662,11 @@ class PlayerManager:
                     if bestFa is not None:
                         cands.append((slot, bestFa, 'fa'))
                     continue
-                # The better player this season among the team's own prospects.
-                best = max(posProspects, key=_seasonRating)
-                if _prospectTakes(best, bestFa):
+                # The better player this season among the team's own prospects, or the
+                # one the plan has taking over.
+                committed = PlayerManager.committedProspect(self, team, posProspects)
+                best = committed or max(posProspects, key=_seasonRating)
+                if committed is not None or _prospectTakes(best, bestFa):
                     cands.append((slot, best, 'prospect'))
                 else:
                     cands.append((slot, bestFa, 'fa'))
@@ -5598,10 +6689,16 @@ class PlayerManager:
                 posProspects = [p for p in prospects if p.position.value == posVal]
                 if not posProspects:
                     continue
-                best = max(posProspects, key=_seasonRating)
+                committed = PlayerManager.committedProspect(self, team, posProspects)
+                best = committed or max(posProspects, key=_seasonRating)
                 bestFa = _bestFaFor(POS_TO_FALIST.get(posVal, []), True, True)
-                if not _prospectTakes(best, bestFa):
+                if committed is None and not _prospectTakes(best, bestFa):
                     continue
+                if committed is not None:
+                    logger.info(f"Team plan: {team.name} promotes {best.name} "
+                                f"({getattr(best, 'playerRating', 0)}) as planned"
+                                + (f", over {bestFa.name} ({getattr(bestFa, 'playerRating', 0)})"
+                                   if bestFa is not None and not _prospectTakes(best, bestFa) else ""))
                 self._promoteProspectIntoSlot(team, best, slot, freeAgencyDict,
                                               leagueHighlights, eventLog)
                 promotedAny = True
@@ -5621,15 +6718,29 @@ class PlayerManager:
         # raw pool. The last tier is what stops destination preference from ever
         # costing a roster its player — if nobody who'd sign here is left, the
         # club signs whoever remains.
-        candidates = (_gather(applyReleaseBlock=True)
-                      or _gather(applyReleaseBlock=False)
-                      or _gather(applyReleaseBlock=True, applyBoard=False)
-                      or _gather(applyReleaseBlock=False, applyBoard=False))
+        def _gatherAll():
+            return (_gather(applyReleaseBlock=True)
+                    or _gather(applyReleaseBlock=False)
+                    or _gather(applyReleaseBlock=True, applyBoard=False)
+                    or _gather(applyReleaseBlock=False, applyBoard=False))
+        candidates = _gatherAll()
+        if budget is not None:
+            for mode in ('payroll', None):
+                if candidates:
+                    break
+                affordMode[0] = mode
+                candidates = _gatherAll()
+                if candidates:
+                    logger.info(f"Payroll: {team.name} could not afford a free agent with "
+                                f"its facility upkeep counted; widened to "
+                                f"{mode or 'the cheapest available'}")
+            # Upgrades are optional: only ever on a budget that keeps facilities paid.
+            affordMode[0] = 'upkeep'
         # ⚠️ APPENDED, NOT PART OF THE WIDENING CHAIN. The chain widens only when the tier
         # above it found NOTHING, and an upgrade is not a fallback for an unfillable hole --
         # it is an extra option that competes on value. Folding it into the `or` chain would
         # make it fire only when the club could fill nothing at all, which is backwards.
-        candidates = list(candidates) + _upgradeCandidates()
+        candidates = list(candidates) + (_upgradeCandidates() if allowUpgrades else [])
         if not candidates:
             # Nothing left to do: either the roster is full and no upgrade clears the bar
             # (complete), or slots are open and nothing can fill them (not complete).
@@ -5640,17 +6751,40 @@ class PlayerManager:
             valuation, for free agents AND prospects alike, so the comparison
             stays in one currency. Off-board fallbacks use the true rating."""
             player = c[1]
+            factor = 1.0
+            if c[2] in ('fa', 'upgrade'):
+                factor = _priceFactor(player, team.rosterDict.get(c[0]) if c[2] == 'upgrade' else None)
             if board:
                 pid = getattr(player, 'id', None)
                 if pid in board:
-                    return board[pid]
-            return getattr(player, 'playerRating', getattr(player.attributes, 'skillRating', 0))
+                    return board[pid] * factor
+            return getattr(player, 'playerRating', getattr(player.attributes, 'skillRating', 0)) * factor
 
         # Best player available, in this GM's own currency. The fan "fill order"
         # override that used to sit here (FA ballot position priority) is gone with
         # the binding-vote system — `_gmFaPositionPriority` was only ever assigned an
         # empty dict, so the override never fired.
-        slot, candidate, kind = max(candidates, key=_rating)
+        # ⚠️ AN UPGRADE THE TEAM CANNOT PAY FOR DROPS OUT OF THE CHOICE, it does not end the
+        # turn (2026-11-03). Fills and upgrades compete for one pick, so when the best was an
+        # upgrade whose cut fee the Treasury could not cover the turn returned with nothing
+        # signed, the same upgrade won every later turn too, and the draft hit its 100-round
+        # safety valve with the team's open slots still empty: a season of games crashing on
+        # a missing player (measured in the trade-market harness, old code and new).
+        from managers.frontOfficeBrain import cutFeeFor as _cutFeeFor
+        from managers.facilitiesManager import canPayCutFee as _canPayCutFee
+        while True:
+            slot, candidate, kind = max(candidates, key=_rating)
+            if kind != 'upgrade':
+                break
+            incumbent = team.rosterDict.get(slot)
+            if incumbent is None or _canPayCutFee(getattr(team, 'id', None),
+                                                  int(_cutFeeFor(incumbent))):
+                break
+            logger.info(f"FA draft upgrade: {team.name} cannot pay the cut fee for "
+                        f"{incumbent.name}; keeps him")
+            candidates = [c for c in candidates if not (c[2] == 'upgrade' and c[0] == slot)]
+            if not candidates:
+                return not firstOpenSlotByPos
         windowTerm = windowTerms.get((slot, getattr(candidate, 'id', None))) \
             if kind == 'fa' else None
 
@@ -5699,6 +6833,15 @@ class PlayerManager:
             # different position would otherwise have released a starter for nothing.
             incumbent = team.rosterDict.get(slot)
             if incumbent is not None:
+                # It costs the cut fee like every other cut (owner, 2026-11-01); a team that
+                # cannot pay it keeps its starter.
+                from managers.frontOfficeBrain import cutFeeFor
+                from managers.facilitiesManager import chargeCutFee
+                fee = int(cutFeeFor(incumbent))
+                if not chargeCutFee(getattr(team, 'id', None), fee):
+                    logger.info(f"FA draft upgrade: {team.name} cannot pay the {fee}F cut fee "
+                                f"for {incumbent.name}; keeps him")
+                    return not firstOpenSlotByPos
                 # ⚠️ ONE RELEASE IMPLEMENTATION. This inlined its own copy first, which is how
                 # the two drifted apart on the sort key alone; `releasePlayerToFreeAgency`
                 # already clears the slot, frees the shirt number, stamps `previousTeam` and
@@ -5782,8 +6925,11 @@ class PlayerManager:
                             f"{windowTerm[1].name} ({windowTerm[1].playerRating}) for "
                             f"{windowTerm[0]} season(s), his window")
             else:
-                selectedPlayer.term = self._getPlayerTerm(selectedPlayer)
+                # The term the budget check priced (a seeded roll, `payroll.contractTerm`).
+                selectedPlayer.term = payroll.contractTerm(
+                    self, selectedPlayer, self._currentSeasonNumber())
             selectedPlayer.termRemaining = selectedPlayer.term
+            _stampSigningSalary(selectedPlayer)
 
             transactionId = f"{team.name}_{selectedPlayer.name}"
             freeAgencyDict[transactionId] = {
@@ -5841,6 +6987,7 @@ class PlayerManager:
             team.prospects.remove(promoted)
         promoted.term = promotedTerm
         promoted.termRemaining = promotedTerm
+        payroll.stampSalary(promoted, prospect=True)
         # ⚠️ Promoting is a commitment for the season, so he cannot be cut again
         # later in this same offseason — including two rounds further into this very
         # draft, which `_draftFilledSlots` does not prevent because that set is
@@ -5943,6 +7090,7 @@ class PlayerManager:
         team.assignPlayerNumber(player)
         player.term = self._getPlayerTerm(player)
         player.termRemaining = player.term
+        _stampSigningSalary(player)
         txId = f"{team.name}_{player.name}"
         freeAgencyDict[txId] = {
             'name': player.name, 'pos': player.position.name,
@@ -5984,6 +7132,7 @@ class PlayerManager:
         # Set contract terms
         newPlayer.term = self._getPlayerTerm(newPlayer)
         newPlayer.termRemaining = newPlayer.term
+        _stampSigningSalary(newPlayer)
         
         # Assign to roster
         team.rosterDict[position] = newPlayer

@@ -767,6 +767,8 @@ async def get_team(team_id: int, response: Response):
                     'defensiveRatingStars': PlayerResponseBuilder.calculateStarRating(player.defensiveRating),
                     'defensivePosition': player.defensivePosition.value if player.defensivePosition else None,
                     'termRemaining': player.termRemaining,
+                    # Floobits a season, locked at signing; 0 = a contract from before payroll.
+                    'salary': int(getattr(player, 'salary', 0) or 0),
                     # Promoted prospect on his promotion contract: rostered or traded, never cut.
                     'protectedProspect': bool(getattr(player, 'onProspectContract', False)),
                     'tier': player.playerTier.name if hasattr(player.playerTier, 'name') else str(player.playerTier),
@@ -1095,9 +1097,11 @@ async def get_players(
         elif status == 'hof':
             players = floosball_app.playerManager.hallOfFame
         elif status == 'fa':
-            # Active FA pool excludes prospects — they're in team pipelines.
+            # Active FA pool excludes prospects (they're in team pipelines) and the
+            # upcoming draft class (nobody can sign them).
             players = [p for p in floosball_app.playerManager.freeAgents
-                       if not getattr(p, 'is_prospect', False)]
+                       if not getattr(p, 'is_prospect', False)
+                       and not getattr(p, 'is_upcoming_rookie', False)]
         elif status == 'prospects':
             players = [p for p in floosball_app.playerManager.activePlayers
                        if getattr(p, 'is_prospect', False)]
@@ -1220,23 +1224,120 @@ def _viewingClubFor(user):
 
 
 def _prospectProjection(player):
-    """A player's TRUE projection for fans: `{expected, ceiling}`, or None.
+    """A player's PUBLIC projection for fans: `{expected, low, high}`, or None.
 
-    expected = overall at trueSkill (natural development)
-    ceiling  = overall at potential (perfect development)
+    A RANGE, not a forecast (owner, 2026-11-02: a prospect's future is unknown).
+    `expected` is the consensus point and `low`/`high` the range the hidden talent the public
+    cannot see yet leaves around it (`Player.projectionRange(0)`): widest on draft day, one
+    number once a player's talent is known. It replaced `{expected, ceiling}`: with hidden
+    talent and development luck, the consensus ceiling was below the true ceiling for about
+    half of all prospects, so it promised a limit that did not exist.
 
-    ⚠️ FANS SEE THE TRUTH; ONLY THE CLUBS GUESS (owner, 2026-09-27). Each club's scouted
-    read (the scouting model) is what its GM acts on, and it is never presented anywhere.
-    Blurred bands made sense when fans voted on prospects as the GM; the front office is
-    autonomous now, so a fan is watching, not deciding. Serving per-club bands is also
-    what made the same prospect read 81/88 on his team page and 72/74 on his profile.
+    ⚠️ FANS SEE THE PUBLIC CONSENSUS (owner, 2026-10-30, docs/PROSPECT_UNCERTAINTY_PLAN.md):
+    the truth carries hidden talent only good scouts can see. ⚠️ The 2026-09-27 rule's real
+    point stands: ONE projection on every page, never a per-club band.
     """
+    if not _stillRising(player):
+        return None
     try:
-        return {"expected": round(float(player.computeExpectedRating()), 1),
-                "ceiling": round(float(player.computeCeilingRating()), 1)}
+        low, mid, high = player.projectionRange(0.0)
+        return {"expected": round(float(mid), 1), "low": round(float(low), 1),
+                "high": round(float(high), 1)}
     except Exception:
         return None
 
+
+def _stillRising(player) -> bool:
+    """Whether a player gets a projection at all: only while still rising (fixed
+    2026-11-05). A projection is where a developing player is heading. Aging lowers a
+    veteran's attributes but never his true skill, so projecting him toward it showed 94 of
+    98 veterans with 8+ seasons (season-11 snapshot) heading back UP, a 77 offense projected
+    to 88. Prospects always rise. Fails open, to the projection."""
+    if getattr(player, 'is_prospect', False) or getattr(player, 'is_upcoming_rookie', False):
+        return True
+    try:
+        from player_development import PlayerDevelopment, CareerPhase
+        return PlayerDevelopment.careerContext(player, 0).phase == CareerPhase.RISING
+    except Exception:
+        return True
+
+
+
+# The attributes the profile shows as att1..att3, per position (`buildPlayerWithAttributes`).
+_PROFILE_ATTRS = {
+    'QB': ('armStrength', 'accuracy', 'agility'),
+    'RB': ('speed', 'power', 'agility'),
+    'WR': ('speed', 'hands', 'reach'),
+    'TE': ('hands', 'power', 'agility'),
+    'K': ('legStrength', 'accuracy'),
+}
+
+
+def _projectionDetail(player):
+    """The PUBLIC projected range of offense, defense and each attribute the profile shows
+    (`Player.projectionDetail(0)`), shaped like the overall's `{expected, low, high}`
+    (owner, 2026-11-04). Attributes are keyed `att1`.. as the profile reads them, defensive
+    ones by their own key. None on failure or for a player no longer rising
+    (`_stillRising`), and the page then shows today's values only."""
+    if not _stillRising(player):
+        return None
+    try:
+        d = player.projectionDetail(0.0)
+        if not d:
+            return None
+        rng = lambda t: {"low": round(t[0]), "expected": round(t[1]), "high": round(t[2])}
+        pos = player.position.name if hasattr(player.position, 'name') else str(player.position)
+        return {
+            "offense": rng(d['offense']),
+            "defense": rng(d['defense']),
+            "attributes": {f"att{i}": rng(d['attributes'][a])
+                           for i, a in enumerate(_PROFILE_ATTRS.get(pos, ()), start=1)
+                           if a in d['attributes']},
+            "defensive": {k: rng(t) for k, t in d['defensive'].items()},
+        }
+    except Exception:
+        return None
+
+def _draftInfo(player):
+    """Who drafted this player and when, for the profile (owner, 2026-11-02).
+
+    {status: 'drafted', season, pick, teamId, teamName, teamCity, teamAbbr, teamColor}
+    from the `rookie_pick` recap row, the draft's own record: every pick since the draft
+    returned in season 6, written in pick order and kept across later offseasons.
+    ⚠️ NOT `drafting_team_id`, which promotion clears. The pick number is the row's place
+    among that season's picks. {status: 'class', season} for this season's incoming class,
+    {status: 'undrafted'} for a class player nobody picked, None for anyone from before the
+    draft (the league's founding players and the classes it skipped)."""
+    if getattr(player, 'is_upcoming_rookie', False):
+        sm = floosball_app.seasonManager if floosball_app else None
+        cs = getattr(sm, 'currentSeason', None) if sm else None
+        return {'status': 'class', 'season': getattr(cs, 'seasonNumber', None)}
+    try:
+        from database.connection import get_session
+        from database.models import SeasonRecapEvent
+        session = get_session()
+        try:
+            row = (session.query(SeasonRecapEvent)
+                   .filter(SeasonRecapEvent.event_type == 'rookie_pick',
+                           SeasonRecapEvent.player_id == player.id)
+                   .order_by(SeasonRecapEvent.id).first())
+            if row is None:
+                return {'status': 'undrafted'} if getattr(player, 'is_undrafted', False) else None
+            pick = (session.query(SeasonRecapEvent)
+                    .filter(SeasonRecapEvent.event_type == 'rookie_pick',
+                            SeasonRecapEvent.season == row.season,
+                            SeasonRecapEvent.id <= row.id).count())
+        finally:
+            session.close()
+    except Exception:
+        return None
+    team = next((t for t in (getattr(floosball_app.teamManager, 'teams', None) or [])
+                 if getattr(t, 'id', None) == row.team_id), None)
+    return {'status': 'drafted', 'season': row.season, 'pick': pick, 'teamId': row.team_id,
+            'teamName': getattr(team, 'name', None) or row.team_name,
+            'teamCity': getattr(team, 'city', None),
+            'teamAbbr': getattr(team, 'abbr', None) or row.team_abbr,
+            'teamColor': getattr(team, 'color', None)}
 
 @app.get("/api/players/{player_id}", response_model=Dict[str, Any])
 async def get_player(player_id: int, response: Response):
@@ -1277,12 +1378,25 @@ async def get_player(player_id: int, response: Response):
         # player, prospects included: see `_prospectProjection`.
         projection = _prospectProjection(player) or {}
         player_dict['expected'] = projection.get('expected')
-        player_dict['ceiling'] = projection.get('ceiling')
+        player_dict['projectionLow'] = projection.get('low')
+        player_dict['projectionHigh'] = projection.get('high')
+        player_dict['projectionDetail'] = _projectionDetail(player)
+        # Prospects only (owner, 2026-11-04); None for everyone else, without building
+        # the peer tables.
+        player_dict['scoutingReport'] = None
+        if getattr(player, 'is_prospect', False) or getattr(player, 'is_upcoming_rookie', False):
+            try:
+                import scouting_report
+                player_dict['scoutingReport'] = scouting_report.scoutingReport(
+                    player, scouting_report.buildPeerTables(floosball_app.playerManager.activePlayers))
+            except Exception:
+                pass
         player_dict['championships'] = player.leagueChampionships
         player_dict['mvpAwards'] = getattr(player, 'mvpAwards', [])
         player_dict['allProSeasons'] = getattr(player, 'allProSeasons', [])
         player_dict['isHof'] = bool(getattr(player, 'is_hof', False))
         player_dict['hofSeason'] = getattr(player, 'hof_season', None)
+        player_dict['draft'] = _draftInfo(player)
         # League records this player currently holds (shown on the profile).
         try:
             _rm = floosball_app.playerManager.serviceContainer.getService('records_manager')
@@ -5267,7 +5381,7 @@ async def get_stat_leaders(
 # Offensive slot -> the defensive slot that player also fills.
 _DEF_SLOT_FOR = {'QB': 'S', 'RB': 'LB', 'WR': 'CB', 'TE': 'DE'}
 _DEFENSIVE_POSITIONS = {'S', 'LB', 'CB', 'DE'}
-_PLAYER_STATUSES = ('active', 'fa', 'prospects', 'retired', 'followed')
+_PLAYER_STATUSES = ('active', 'fa', 'prospects', 'class', 'retired', 'followed')
 
 # The blobs a stat row is assembled from, and their empty shape.
 _STAT_GROUPS = ('passing', 'rushing', 'receiving', 'kicking', 'defense', 'returning')
@@ -5427,6 +5541,11 @@ def _statsPlayerRow(player, blobs, games, fantasyPoints, wpa, perf, defPerf,
 
 
 def _playerStatus(player, playerManager) -> str:
+    # The upcoming draft class has no team yet (its `team` is the string 'Upcoming
+    # Rookie'), so it used to fall through to 'fa' and fill the Free agents list with
+    # players nobody can sign (owner, 2026-11-02).
+    if getattr(player, 'is_upcoming_rookie', False):
+        return 'class'
     if getattr(player, 'is_prospect', False):
         return 'prospect'
     from floosball_player import PlayerServiceTime as _PST
@@ -5513,7 +5632,7 @@ async def get_stats_players(
         # are computed after the position and search filters and before status.
         facets = {key: 0 for key in _PLAYER_STATUSES}
         for p in candidates:
-            facets[{'prospect': 'prospects', 'retired': 'retired',
+            facets[{'prospect': 'prospects', 'retired': 'retired', 'class': 'class',
                     'active': 'active', 'fa': 'fa'}[_playerStatus(p, pm)]] += 1
             if p.id in followedIds:
                 facets['followed'] += 1
@@ -5521,7 +5640,8 @@ async def get_stats_players(
         if status == 'followed':
             selected = [p for p in candidates if p.id in followedIds]
         else:
-            wanted = {'active': 'active', 'fa': 'fa', 'prospects': 'prospect', 'retired': 'retired'}[status]
+            wanted = {'active': 'active', 'fa': 'fa', 'prospects': 'prospect', 'class': 'class',
+                      'retired': 'retired'}[status]
             selected = [p for p in candidates if _playerStatus(p, pm) == wanted]
 
         rows = []
@@ -6387,6 +6507,40 @@ def _gamesLive() -> bool:
     sm = floosball_app.seasonManager if floosball_app else None
     games = (sm.currentSeason.activeGames if sm and sm.currentSeason else None) or []
     return any(getattr(g, 'status', None) == FloosGame.GameStatus.Active for g in games)
+
+
+@app.get("/api/admin/team-plans")
+def admin_team_plans(season: Optional[int] = None, step: Optional[str] = None,
+                     team: Optional[int] = None, _auth: None = Depends(_checkAdminAuth)):
+    """Admin: each team's saved roster plan (docs/TEAM_PLAN.md, `TeamPlanSnapshot`), the
+    latest saved step by default. For viewing; no decision reads it."""
+    from sqlalchemy import func
+    from database.connection import get_session
+    from database.models import TeamPlanSnapshot, Team as _TeamRow
+    session = get_session()
+    try:
+        q = session.query(TeamPlanSnapshot)
+        if season is None:
+            season = session.query(func.max(TeamPlanSnapshot.season)).scalar()
+        if season is None:
+            return build_success_response({'season': None, 'step': None, 'steps': [], 'teams': []})
+        q = q.filter(TeamPlanSnapshot.season == season)
+        steps = [r[0] for r in session.query(TeamPlanSnapshot.step)
+                 .filter(TeamPlanSnapshot.season == season)
+                 .group_by(TeamPlanSnapshot.step)
+                 .order_by(func.max(TeamPlanSnapshot.created_at)).all()]
+        if step is None and steps:
+            step = steps[-1]
+        q = q.filter(TeamPlanSnapshot.step == step)
+        if team is not None:
+            q = q.filter(TeamPlanSnapshot.team_id == team)
+        names = {t.id: (t.name, getattr(t, 'abbr', None)) for t in session.query(_TeamRow).all()}
+        rows = [{'teamId': r.team_id, 'team': names.get(r.team_id, (None,))[0],
+                 'abbr': names.get(r.team_id, (None, None))[1], 'plan': r.plan_json,
+                 'savedAt': _utcIso(r.created_at)} for r in q.order_by(TeamPlanSnapshot.team_id).all()]
+        return build_success_response({'season': season, 'step': step, 'steps': steps, 'teams': rows})
+    finally:
+        session.close()
 
 
 @app.get("/api/admin/rules")
@@ -8121,6 +8275,54 @@ def contribute_to_facilities(team_id: int, payload: Dict[str, Any], user: _User 
         raise HTTPException(status_code=500, detail=str(e))
 
 
+
+def _teamPayroll(teamId: int) -> int:
+    try:
+        from managers import payroll
+        tm = floosball_app.teamManager if floosball_app else None
+        team = next((t for t in (tm.teams if tm else []) if t.id == teamId), None)
+        return payroll.seasonPayroll(team) if team else 0
+    except Exception:
+        return 0
+
+
+def _salaryEnabled() -> bool:
+    # Whether salaries are charging yet, not merely whether the feature exists: the
+    # first funded season shows no payroll (docs/TREASURY_PAYROLL_PLAN.md §5).
+    from managers import payroll
+    return payroll.salariesActive()
+
+
+def _payrollMinimum() -> int:
+    try:
+        from managers import payroll
+        return payroll.minimumSalary()
+    except Exception:
+        return 0
+
+def _payrollOutlook(session, teamId: int, season: int):
+    """In-season only: whether the team is on course to fall short of next season's
+    payroll at the season-end check (docs/TREASURY_PAYROLL_PLAN.md §5). None once the
+    check has run for this season (its payment-run marker is written right after) or
+    with payroll off."""
+    try:
+        from database.models import AppSetting
+        from managers import payroll, facilitiesManager
+        from standings_view import regularSeasonWeeks
+        marker = session.query(AppSetting).filter_by(key=facilitiesManager.PAYMENT_RUN_KEY).first()
+        if marker and marker.value in (str(season), f"done:{season}"):
+            return None
+        sm = floosball_app.seasonManager
+        tm = floosball_app.teamManager
+        team = next((t for t in (tm.teams if tm else []) if t.id == teamId), None)
+        weeks = regularSeasonWeeks(sm.currentSeason.schedule) if sm and sm.currentSeason else 0
+        shareUnit = facilitiesManager.computeShareUnit(session, season - 1)
+        return payroll.payrollOutlook(session, team, season, weeks or 28, shareUnit)
+    except Exception as e:
+        logger.warning(f"Payroll outlook failed for team {teamId}: {e}")
+        return None
+
+
 @app.get("/api/teams/{team_id}/facilities")
 def get_team_facilities(team_id: int):
     """Team facilities state (Markets→Facilities): levels + effects + upkeep,
@@ -8140,29 +8342,34 @@ def get_team_facilities(team_id: int):
         facRows = session.query(TeamFacility).filter_by(team_id=team_id).all()
         levels = {f.facility_key: f.level for f in facRows}
         openProjRows = session.query(FacilityProject).filter_by(team_id=team_id, status='open').all()
-        upgradingKeys = {p.facility_key for p in openProjRows}
+        # A facility fans built this year has its upkeep WAIVED at the next payment run.
+        builtThisYear = facilitiesManager.fanBuiltThisYear(session, team_id, season)
+        order = facilitiesManager.teamOrder(session, team_id, levels)
         facilities = []
         for f in facRows:
             cfg = FACILITY_CATALOG.get(f.facility_key, {})
-            # A facility under active upgrade has its upkeep WAIVED this season.
-            upgrading = f.facility_key in upgradingKeys
+            waived = f.facility_key in builtThisYear
             facilities.append({
                 'key': f.facility_key,
                 'name': cfg.get('name', f.facility_key),
                 'level': f.level,
                 'maxLevel': FACILITY_MAX_LEVEL,
                 'effect': cfg.get('effect'),
-                'upgrading': upgrading,
-                'upkeepCost': 0 if upgrading else facilitiesManager.upkeepCostFloobits(f.level, shareUnit),
+                'upgrading': waived,          # kept for older clients: "upkeep waived"
+                'builtThisYear': waived,
+                'upkeepCost': 0 if waived else facilitiesManager.upkeepCostFloobits(f.level, shareUnit),
                 'upkeepFunded': f.upkeep_funded or 0,
                 'upgradeCost': facilitiesManager.upgradeCostFloobits(f.level, shareUnit),
             })
-        projects = [{
+        projects = sorted([{
             'id': p.id, 'facilityKey': p.facility_key, 'kind': p.kind,
             'targetLevel': p.target_level,
             'cost': facilitiesManager.projectCostFloobits(p.cost_shares, shareUnit),
             'funded': p.funded, 'openedSeason': p.opened_season,
-        } for p in openProjRows]
+            'rank': order.index(p.facility_key) + 1 if p.facility_key in order else None,
+            # 'now' | 'payment_run' | 'next_season': when a fully funded bar builds
+            'buildsAt': facilitiesManager.projectBuildTiming(session, team_id, p.facility_key, season),
+        } for p in openProjRows], key=lambda x: x['rank'] or 99)
         return build_success_response({
             'teamId': team_id,
             'treasury': facilitiesManager.getTreasury(session, team_id),
@@ -8170,6 +8377,14 @@ def get_team_facilities(team_id: int):
             'shareUnit': round(shareUnit),
             'facilities': facilities,
             'projects': projects,
+            'order': order,
+            'paymentRunDone': facilitiesManager.paymentRunDone(session, season),
+            # Payroll (docs/TREASURY_PAYROLL_PLAN.md §5): this season's salaries, paid first
+            # at the payment run, and what a roster spot costs at least.
+            'payroll': _teamPayroll(team_id),
+            'minimumSalary': _payrollMinimum(),
+            'payrollOutlook': _payrollOutlook(session, team_id, season),
+            'salaryEnabled': _salaryEnabled(),
         })
     finally:
         session.close()
@@ -8249,65 +8464,69 @@ def get_league_facilities():
         session.close()
 
 
-@app.get("/api/teams/{team_id}/facilities/vote")
-def get_facility_vote(team_id: int, user: Optional[_User] = Depends(_getOptionalUser)):
-    """Facility vote ballot: the facilities eligible to be the team's next
-    project (not maxed, not already in progress) + the current user's vote.
-    Tallies are hidden while the season is live (anti-bandwagon)."""
+@app.get("/api/teams/{team_id}/facilities/ranking")
+def get_facility_ranking(team_id: int, user: Optional[_User] = Depends(_getOptionalUser)):
+    """The team's facility build order from its fans' ranked ballots, and the
+    current user's own ranking (owner, 2026-10-22). The payment run funds the
+    facilities in `order`, one upgrade per facility per year."""
     if floosball_app is None:
         raise HTTPException(status_code=503, detail="Application not initialized")
     from database.connection import get_session
-    from database.models import TeamFacility, FacilityProject
+    from database.models import TeamFacility
     from managers import facilitiesManager
+    from constants import FACILITY_CATALOG, FACILITY_MAX_LEVEL
     sm = floosball_app.seasonManager
     season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
     session = get_session()
     try:
         levels = {f.facility_key: f.level for f in
                   session.query(TeamFacility).filter_by(team_id=team_id).all()}
-        openKeys = {p.facility_key for p in
-                    session.query(FacilityProject).filter_by(team_id=team_id, status='open').all()}
-        candidates = facilitiesManager.voteCandidates(levels, openKeys)
-        # enrich each candidate with what winning it would cost: the build (to reach
-        # the target level) and the upkeep it would then carry each season.
+        ballots = facilitiesManager.teamBallots(session, team_id)
+        order = facilitiesManager.combinedOrder(levels, ballots)
         shareUnit = facilitiesManager.computeShareUnit(session, season - 1)
-        tallies = facilitiesManager.tallyFacilityVotes(session, team_id, season)
-        for c in candidates:
-            c['cost'] = facilitiesManager.upgradeCostFloobits(c['currentLevel'], shareUnit)
-            c['upkeep'] = facilitiesManager.upkeepCostFloobits(c['targetLevel'], shareUnit)
-            c['votes'] = tallies.get(c['key'], 0)
-        myVote = facilitiesManager.getFacilityVote(session, team_id, user.id, season) if user else None
+        facilities = []
+        for key in order:
+            lvl = levels.get(key, 0)
+            facilities.append({
+                'key': key, 'name': FACILITY_CATALOG[key].get('name', key),
+                'level': lvl, 'maxLevel': FACILITY_MAX_LEVEL,
+                'maxed': lvl >= FACILITY_MAX_LEVEL,
+                'cost': facilitiesManager.upgradeCostFloobits(lvl, shareUnit),
+                'upkeep': facilitiesManager.upkeepCostFloobits(min(lvl + 1, FACILITY_MAX_LEVEL), shareUnit),
+            })
+        mine = facilitiesManager.getRanking(session, team_id, user.id) if user else None
         return build_success_response({
             'teamId': team_id, 'season': season,
-            'candidates': candidates, 'myVote': myVote,
+            'order': order, 'ballots': len(ballots),
+            'facilities': facilities,
+            'myRanking': facilitiesManager.normalizeBallot(mine, levels) if mine else None,
         })
     finally:
         session.close()
 
 
-@app.post("/api/teams/{team_id}/facilities/vote")
-def post_facility_vote(team_id: int, payload: Dict[str, Any], user: _User = Depends(_getCurrentUser)):
-    """Cast/change the user's facility vote (one per fan/team/season). Favorite
-    team only. body: {facilityKey}."""
+@app.post("/api/teams/{team_id}/facilities/ranking")
+def post_facility_ranking(team_id: int, payload: Dict[str, Any], user: _User = Depends(_getCurrentUser)):
+    """Save the user's ranked ballot: every facility key, in priority order. Favorite
+    team only. Persists across seasons until changed. body: {ranking: [keys]}."""
     if floosball_app is None:
         raise HTTPException(status_code=503, detail="Application not initialized")
-    facilityKey = payload.get("facilityKey")
-    if not facilityKey:
-        raise HTTPException(status_code=400, detail="'facilityKey' is required")
+    ranking = payload.get("ranking")
     from database.connection import get_session
-    from database.models import User as _UserModel
+    from database.models import User as _UserModel, TeamFacility
     from managers import facilitiesManager
-    sm = floosball_app.seasonManager
-    season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
     session = get_session()
     try:
         dbUser = session.query(_UserModel).filter_by(id=user.id).first()
         if not dbUser or dbUser.favorite_team_id != team_id:
-            raise HTTPException(status_code=400, detail="You can only vote for your favorite team")
-        facilitiesManager.castFacilityVote(session, team_id, user.id, facilityKey, season)
+            raise HTTPException(status_code=400, detail="You can only rank your favorite team's facilities")
+        facilitiesManager.setRanking(session, team_id, user.id, ranking)
         session.commit()
+        levels = {f.facility_key: f.level for f in
+                  session.query(TeamFacility).filter_by(team_id=team_id).all()}
         return build_success_response({
-            'teamId': team_id, 'season': season, 'myVote': facilityKey,
+            'teamId': team_id, 'myRanking': ranking,
+            'order': facilitiesManager.teamOrder(session, team_id, levels),
         })
     except ValueError as e:
         session.rollback()
@@ -8906,20 +9125,50 @@ def get_transactions(response: Response, limit: int = Query(default=60, ge=1, le
             "buyerWhy": getattr(t, 'buyer_why', None),
         } for t in trades]
 
+        moveTypes = ('fa_pick', 'cut', 'resign', 'walked', 'promotion',
+                     'rookie_pick', 'retirement')
+        if not tradesHidden:
+            # ⚠️ SETTLED TRADES BELONG IN THE ACTIVITY FEED (owner, 2026-11-04). A trade
+            # writes one recap row per side; they are folded into ONE row below, carrying
+            # both sides, so it sits in the timeline where it happened.
+            moveTypes = moveTypes + ('trade',)
         movesQuery = (session.query(SeasonRecapEvent)
                       .filter(SeasonRecapEvent.season == season,
-                              SeasonRecapEvent.event_type.in_(
-                                  ('fa_pick', 'cut', 'resign', 'walked', 'promotion',
-                                   'rookie_pick', 'retirement'))))
+                              SeasonRecapEvent.event_type.in_(moveTypes)))
         if tradesHidden:
             # A cut, signing or promotion a trade forced carries the trade's id.
             movesQuery = movesQuery.filter(SeasonRecapEvent.trade_id.is_(None))
         moves = movesQuery.order_by(SeasonRecapEvent.id.desc()).limit(limit).all()
-        moveRows = [{
-            "type": m.event_type, "team": teamBlob(m.team_id) or {"name": m.team_name},
-            "playerId": m.player_id, "player": m.player_name,
-            "position": m.position, "rating": m.rating, "detail": m.detail,
-        } for m in moves]
+        feedTradeIds = {m.trade_id for m in moves if m.event_type == 'trade' and m.trade_id}
+        feedTrades = {t.id: t for t in trades if t.id in feedTradeIds}
+        missing = feedTradeIds - set(feedTrades)
+        if missing:
+            feedTrades.update({t.id: t for t in session.query(Trade).filter(Trade.id.in_(missing))})
+        feedOrigins = _pickOriginsFor(session, list(feedTrades.values()), teamBlob)
+        moveRows, seenTrades = [], set()
+        for m in moves:
+            if m.event_type == 'trade':
+                t = feedTrades.get(m.trade_id)
+                if t is None or t.id in seenTrades:
+                    continue
+                seenTrades.add(t.id)
+                moveRows.append({
+                    "type": "trade", "team": None, "playerId": None, "player": None,
+                    "position": None, "rating": None, "detail": None,
+                    "trade": {
+                        "id": t.id, "teamA": teamBlob(t.team_a_id), "teamB": teamBlob(t.team_b_id),
+                        "aGave": _tradeAssetsWithRatings((t.assets_json or {}).get('aGave', []),
+                                                         ratingById, feedOrigins),
+                        "bGave": _tradeAssetsWithRatings((t.assets_json or {}).get('bGave', []),
+                                                         ratingById, feedOrigins),
+                    },
+                })
+                continue
+            moveRows.append({
+                "type": m.event_type, "team": teamBlob(m.team_id) or {"name": m.team_name},
+                "playerId": m.player_id, "player": m.player_name,
+                "position": m.position, "rating": m.rating, "detail": m.detail,
+            })
     finally:
         session.close()
 
@@ -9033,6 +9282,304 @@ def _ratingsByPlayerId() -> dict:
     return out
 
 
+def _withContractInfo(assets, playersById, pickOutlooks=None) -> list:
+    """Trade-vote assets with what a voter needs to judge them (owner, 2026-11-04: fans
+    were frustrated by trades that sent away picks, not knowing what those picks were
+    likely to become). Every piece carries `expectedRating`, what it can be expected to be,
+    which the card shows as stars (owner, 2026-11-04): a roster player's next-season rating
+    (his projected settling point while still developing), a prospect's projected rating, a
+    pick's `outlook.expected`. Behind the card's Why?: a roster player's seasons left,
+    career stage (the profile's `computeCareerStage`) and next season; a prospect's range
+    and the seasons left to make the roster; what a pick is likely to fetch
+    (`_pickOutlooks`). Current values, like the ratings: an open vote
+    is about the players as they are now."""
+    pm = floosball_app.playerManager if floosball_app else None
+    for a in assets:
+        if a.get('kind') == 'pick':
+            outlook = (pickOutlooks or {}).get(a.get('id'))
+            if outlook:
+                a['outlook'] = outlook
+                if outlook.get('expected') is not None:
+                    a['expectedRating'] = outlook['expected']
+            continue
+        player = (playersById or {}).get(a.get('id')) if a.get('kind') in ('player', 'prospect') else None
+        if player is None:
+            continue
+        pos = getattr(getattr(player, 'position', None), 'name', None)
+        if pos:
+            a['position'] = pos
+        if a.get('kind') == 'prospect' or getattr(player, 'is_prospect', False):
+            proj = _prospectProjection(player)
+            if proj:
+                a['projection'] = {"low": proj["low"], "high": proj["high"]}
+                a['expectedRating'] = proj["expected"]
+            from constants import PROSPECT_DEVELOPMENT_WINDOW
+            left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(getattr(player, 'prospect_seasons', 0) or 0)
+            a['windowLeft'] = max(0, left)
+            continue
+        term = getattr(player, 'termRemaining', None)
+        if term is not None:
+            a['termRemaining'] = int(term)
+        a['seasonsPlayed'] = int(getattr(player, 'seasonsPlayed', 0) or 0)
+        try:
+            if pm is not None:
+                a['careerStage'] = pm.computeCareerStage(player)
+        except Exception:
+            pass
+        # A rising player's next season reads his public projection: the sim's own
+        # development aims at his TRUE skill, hidden talent included, which fans must not
+        # see until it is revealed (fixed 2026-11-05). Past his peak the aging model is
+        # public, so it reads that.
+        if _stillRising(player):
+            pub = _prospectProjection(player)
+            if pub:
+                a['nextSeason'] = int(round(max(pub["expected"], float(getattr(player, 'playerRating', 0) or 0))))
+        else:
+            try:
+                from constants import DEV_LUCK_NEUTRAL_BIAS
+                a['nextSeason'] = int(player.computeNextSeasonRating(int(round(DEV_LUCK_NEUTRAL_BIAS))))
+            except Exception:
+                pass
+        if a.get('careerStage') == 'developing':
+            proj = _prospectProjection(player)
+            if proj and proj["high"] > proj["low"]:
+                a['projection'] = {"low": proj["low"], "high": proj["high"]}
+                a['expectedRating'] = proj["expected"]
+        if 'expectedRating' not in a and a.get('nextSeason') is not None:
+            a['expectedRating'] = a['nextSeason']
+    return assets
+
+
+def _pickTypical(slot: float):
+    """What a pick around this slot typically becomes (`PICK_OUTCOME_BY_SLOT`), or None."""
+    from constants import PICK_OUTCOME_BY_SLOT
+    k = int(round(slot))
+    for (lo, hi), median, three, four in PICK_OUTCOME_BY_SLOT:
+        if lo <= k <= hi:
+            return {"band": [lo, hi], "medianBest": median,
+                    "threeStarShare": three, "fourStarShare": four}
+    return None
+
+
+def _pickOutlooks(session, trades, season: int) -> dict:
+    """{pickId: what a voter needs to judge the pick} for every pick in these trades.
+
+    {draftSeason, draftsOut, slot, slotFinal, expectedSlot, classProspect, typical}:
+    a pick in the upcoming draft (`draftsOut` 0) carries the original team's slot in the
+    draft order (`_rookieDraftOrder`) and the class prospect at that rank by the public
+    consensus, which is roughly who is there. A later pick carries the slot it is expected
+    to land at (`trading.expectedPickSlot`, the market's own regression of today's
+    standing toward the middle), since its class does not exist yet. Both carry what a pick
+    around that slot typically becomes on the current prospect model (`_pickTypical`).
+    ⚠️ NOT the league's own drafts: those ran under the prospect model before hidden talent
+    and the 48-player class (owner, 2026-11-04)."""
+    import trading
+    from database.models import DraftPick
+    ids = {a.get('id') for t in trades for side in ('aGave', 'bGave')
+           for a in ((t.assets_json or {}).get(side) or [])
+           if a.get('kind') == 'pick' and a.get('id') is not None}
+    if not ids:
+        return {}
+    try:
+        picks = session.query(DraftPick.id, DraftPick.season, DraftPick.original_team_id).filter(
+            DraftPick.id.in_(ids)).all()
+    except Exception:
+        return {}
+    try:
+        order, final, _ = _rookieDraftOrder()
+    except Exception:
+        order, final = [], False
+    n = len(order) or 32
+    pm = floosball_app.playerManager if floosball_app else None
+    klass = None
+    out = {}
+    for pid, pickSeason, orig in picks:
+        draftsOut = int(pickSeason or 0) - int(season or 0)
+        slotNow = (order.index(orig) + 1) if orig in order else None
+        entry = {"draftSeason": pickSeason, "draftsOut": draftsOut}
+        if slotNow is None:
+            out[pid] = entry
+            continue
+        if draftsOut <= 0:
+            entry["slot"] = slotNow
+            entry["slotFinal"] = bool(final)
+            expected = float(slotNow)
+            if klass is None:
+                klass = []
+                for p in (getattr(pm, 'activePlayers', None) or []):
+                    if getattr(p, 'is_upcoming_rookie', False):
+                        proj = _prospectProjection(p)
+                        if proj:
+                            klass.append((proj["expected"], proj, p))
+                klass.sort(key=lambda x: -x[0])
+            if klass:
+                _, proj, p = klass[min(slotNow, len(klass)) - 1]
+                entry["classProspect"] = {
+                    "rank": min(slotNow, len(klass)), "classSize": len(klass),
+                    "expected": proj["expected"], "low": proj["low"], "high": proj["high"]}
+        else:
+            expected = trading.expectedPickSlot(slotNow, draftsOut, n)
+            entry["expectedSlot"] = int(round(expected))
+        typical = _pickTypical(expected)
+        if typical:
+            entry["typical"] = typical
+        # ⚠️ ONE MEASURE FOR BOTH: the consensus projection at that slot, the real class's
+        # where it exists, else an average class's (`PICK_CONSENSUS_BY_SLOT`). The typical
+        # outcome reads higher and made every future pick look better than this year's.
+        from constants import PICK_CONSENSUS_BY_SLOT
+        if entry.get("classProspect"):
+            entry["expected"] = entry["classProspect"]["expected"]
+        else:
+            k = min(len(PICK_CONSENSUS_BY_SLOT), max(1, int(round(expected))))
+            entry["expected"] = PICK_CONSENSUS_BY_SLOT[k - 1]
+        out[pid] = entry
+    return out
+
+
+class _TradeVoteRequest(BaseModel):
+    approve: Optional[bool] = None      # True yes, False no, None withdraws the vote
+
+
+def _tradeVoteRow(session, p, teamBlob, ratingById, pickOrigins, myVotes, playersById=None,
+                  pickOutlooks=None) -> dict:
+    """One trade proposal for the Transactions page: what each side gives, why, when the
+    vote closes, the tally against the rule and the caller's own vote."""
+    from managers import tradeVotes
+    assets = p.assets_json or {}
+    lj, bj = p.listing_json or {}, p.bid_json or {}
+    if p.status == tradeVotes.OPEN:
+        v = tradeVotes.tally(session, p)
+    else:
+        v = dict(p.result_json or {})
+    teams = v.get('teams') or {}
+    def teamTally(tid):
+        t = teams.get(tid) or teams.get(str(tid)) or {}
+        return {"fans": t.get('fans', 0), "need": t.get('need', 0),
+                "yes": t.get('yes', 0), "no": t.get('no', 0)}
+    return {
+        "id": p.id, "season": p.season, "week": p.week, "phase": p.phase,
+        "status": p.status, "closeKind": p.close_kind, "closesAt": _utcIso(p.closes_at),
+        "resolvedAt": _utcIso(p.resolved_at), "tradeId": p.trade_id,
+        "teamA": teamBlob(p.team_a_id), "teamB": teamBlob(p.team_b_id),
+        "aGave": _withContractInfo(
+            _tradeAssetsWithRatings(assets.get('aGave', []), ratingById, pickOrigins), playersById,
+            pickOutlooks),
+        "bGave": _withContractInfo(
+            _tradeAssetsWithRatings(assets.get('bGave', []), ratingById, pickOrigins), playersById,
+            pickOutlooks),
+        "trigger": lj.get('trigger'), "sellerWhy": lj.get('why'), "buyerWhy": bj.get('why'),
+        "tally": {"yes": v.get('yes', 0), "no": v.get('no', 0),
+                  "passing": bool(v.get('passed')), "reason": v.get('reason'),
+                  "teamA": teamTally(p.team_a_id), "teamB": teamTally(p.team_b_id)},
+        "note": (p.result_json or {}).get('note') if p.status != tradeVotes.OPEN else None,
+        "myVote": myVotes.get(p.id),
+    }
+
+
+@app.get("/api/trade-votes")
+def get_trade_votes(response: Response, user: Optional[_User] = Depends(_getOptionalUser)):
+    """Trades waiting on the fans' approval vote, and this season's closed ones
+    (`managers/tradeVotes.py`). Everyone signed in can vote on every trade; see
+    `constants.py` "Fan approval votes on trades" for the rule. Tallies are shown while a
+    vote is open, so a team's fans can see how far they are from their bar. Hidden with
+    the rest of trading while it is off."""
+    response.headers["Cache-Control"] = _perUserCacheControl(user, "public, max-age=15")
+    if floosball_app is None:
+        raise HTTPException(503, "Application not initialized")
+    if _tradesHidden():
+        return build_success_response({"open": [], "closed": [], "enabled": False})
+    from constants import tradeVotesEnabled
+    from database.connection import get_session
+    from database.models import TradeProposal, TradeVote
+    from managers import tradeVotes
+
+    sm, tm = floosball_app.seasonManager, floosball_app.teamManager
+    season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
+    teamsById = {getattr(t, 'id', None): t for t in (getattr(tm, 'teams', None) or [])}
+
+    def teamBlob(teamId):
+        team = teamsById.get(teamId)
+        if team is None:
+            return None
+        return {"id": teamId, "name": team.name,
+                "abbr": getattr(team, 'abbr', team.name[:3].upper()),
+                "color": getattr(team, 'color', None)}
+
+    session = get_session()
+    try:
+        rows = (session.query(TradeProposal)
+                .filter((TradeProposal.status == tradeVotes.OPEN)
+                        | (TradeProposal.season >= season - 1))
+                .order_by(TradeProposal.id.desc()).limit(80).all())
+        myVotes = {}
+        if user is not None and rows:
+            myVotes = {pid: bool(a) for pid, a in session.query(
+                TradeVote.proposal_id, TradeVote.approve).filter(
+                TradeVote.user_id == user.id,
+                TradeVote.proposal_id.in_([r.id for r in rows])).all()}
+        ratingById = _ratingsByPlayerId()
+        pickOrigins = _pickOriginsFor(session, rows, teamBlob)
+        pm = floosball_app.playerManager
+        playersById = {getattr(pl, 'id', None): pl
+                       for pl in (getattr(pm, 'activePlayers', None) or [])}
+        # Only an open vote is about the pick as it stands; a closed one's draft has moved on.
+        pickOutlooks = _pickOutlooks(
+            session, [r for r in rows if r.status == tradeVotes.OPEN], season)
+        out = [_tradeVoteRow(session, r, teamBlob, ratingById, pickOrigins, myVotes,
+                             playersById, pickOutlooks if r.status == tradeVotes.OPEN else None)
+               for r in rows if r.status != tradeVotes.EXPIRED]
+        return build_success_response({
+            "open": [r for r in out if r["status"] == tradeVotes.OPEN],
+            "closed": [r for r in out if r["status"] != tradeVotes.OPEN][:30],
+            "enabled": tradeVotesEnabled(),
+            "myTeamId": getattr(user, 'favorite_team_id', None) if user else None,
+        })
+    finally:
+        session.close()
+
+
+@app.post("/api/trade-votes/{proposal_id}/vote")
+def cast_trade_vote(proposal_id: int, req: _TradeVoteRequest,
+                    user: _User = Depends(_getCurrentUser)):
+    """Vote yes or no on an open trade, change the vote, or withdraw it (`approve: null`)."""
+    if _tradesHidden():
+        raise HTTPException(404, "Trading is off")
+    from datetime import datetime as _dt
+    from database.connection import get_session
+    from database.models import TradeProposal, TradeVote
+    from managers import tradeVotes
+    session = get_session()
+    try:
+        p = session.get(TradeProposal, proposal_id)
+        if p is None:
+            raise HTTPException(404, "No such trade")
+        if p.status != tradeVotes.OPEN:
+            raise HTTPException(409, "This vote has closed")
+        row = session.query(TradeVote).filter_by(proposal_id=p.id, user_id=user.id).first()
+        if req.approve is None:
+            if row is not None:
+                session.delete(row)
+        elif row is None:
+            session.add(TradeVote(proposal_id=p.id, user_id=user.id, approve=bool(req.approve)))
+        else:
+            row.approve = bool(req.approve)
+            row.updated_at = _dt.utcnow()
+        session.commit()
+        v = tradeVotes.tally(session, p)
+        return build_success_response({
+            "id": p.id, "myVote": req.approve,
+            "tally": {"yes": v['yes'], "no": v['no'], "passing": v['passed'],
+                      "reason": v['reason']}})
+    except HTTPException:
+        raise
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Trade vote failed: {e}")
+        raise HTTPException(500, "Could not record the vote")
+    finally:
+        session.close()
+
+
 def _tradeAssetsWithRatings(assets, ratingById, pickOrigins=None) -> list:
     """A trade manifest side with each player/prospect's current rating attached, and each
     pick's ORIGINAL team (`pickOrigins`, from `_pickOriginsFor`).
@@ -9122,10 +9669,44 @@ def get_draft_class(response: Response,
     season = sm.currentSeason.seasonNumber if sm and sm.currentSeason else 0
     week = (sm.currentSeason.currentWeek if sm and sm.currentSeason else 0) or 0
 
+    # ⚠️ A PROSPECT RANKING, NOT A MOCK DRAFT (owner, 2026-11-04): ordered by the public
+    # read of what each prospect is worth, with no team attached. A mock draft read as a
+    # team's pick. The rank is the list order.
+    try:
+        # Only the public consensus read, so no GM brain (building the desk brain here
+        # also opened a database session it never closed).
+        ranked = floosball_app.playerManager.prospectRanking()
+    except Exception as e:
+        logger.warning(f"prospect ranking unavailable: {e}")
+        ranked = sorted((p for p in floosball_app.playerManager.activePlayers
+                         if getattr(p, 'is_upcoming_rookie', False)),
+                        key=lambda p: -(getattr(p, 'playerRating', 0) or 0))
+    # A scouting report per prospect, from the public projection against the starters at
+    # each position (`scouting_report`, owner 2026-11-04). The peer tables are built once.
+    import scouting_report
+    try:
+        peers = scouting_report.buildPeerTables(floosball_app.playerManager.activePlayers)
+    except Exception as e:
+        logger.warning(f"scouting peers unavailable: {e}")
+        peers = None
+
+    def _report(p):
+        if peers is None:
+            return None
+        try:
+            return scouting_report.scoutingReport(p, peers)
+        except Exception:
+            return None
+    # ⚠️ KICKERS ARE NOT DRAFTED (owner, 2026-11-20): no pick takes one while another rookie
+    # is left, and every undrafted kicker becomes a free agent. A numbered spot in the
+    # ranking would promise a pick that never comes, so kickers follow everyone else,
+    # unranked, flagged `headedToFreeAgency`.
+    def _isKicker(p):
+        return getattr(getattr(p, 'position', None), 'name', None) == 'K'
+    ranked = [p for p in ranked if not _isKicker(p)] + [p for p in ranked if _isKicker(p)]
     entries = []
-    for p in floosball_app.playerManager.activePlayers:
-        if not getattr(p, 'is_upcoming_rookie', False):
-            continue
+    for p in ranked:
+        kicker = _isKicker(p)
         entries.append({
             "playerId": getattr(p, 'id', None),
             "name": p.name,
@@ -9133,9 +9714,10 @@ def get_draft_class(response: Response,
             "rating": round(getattr(p, 'playerRating', 0), 1),
             "tier": p.playerTier.name if hasattr(p, 'playerTier') else None,
             "projection": _prospectProjection(p),
+            "scoutingReport": _report(p),
+            "rank": None if kicker else len(entries) + 1,
+            "headedToFreeAgency": kicker,
         })
-    # Ordered by what he is today; the projection sits beside it.
-    entries.sort(key=lambda e: -e["rating"])
     response.headers["Cache-Control"] = _perUserCacheControl(user, "public, max-age=60")
     return build_success_response({
         "season": season,
@@ -9278,36 +9860,15 @@ def get_player_rating_history(player_id: int):
                 "defensiveRating": getattr(player, 'defensiveRating', None),
             })
 
-    # Projected markers — dotted reference lines on the progression chart:
-    #   expected = top rating at trueSkill (natural development)
-    #   ceiling  = top rating at potential (perfect development)
-    # Only for active players (live attrs); hidden for undrafted prospects so the
-    # profile can't leak what the rookie-ballot scouting range deliberately blurs.
-    # True values for every active player, prospects included (see `_prospectProjection`).
-    expected = None
-    ceiling = None
-    if player is not None and hasattr(player, 'computeCeilingRating'):
-        try:
-            expected = player.computeExpectedRating()
-            ceiling = player.computeCeilingRating()
-        except Exception:
-            expected = None
-            ceiling = None
-    # The ceiling projection is from CURRENT attribute potentials, so a past-peak vet
-    # can have earlier seasons above it (their attributes — and the playmaking/xFactor
-    # terms — were higher then). The ceiling must be at least what they've already
-    # achieved, so floor it at their max plotted rating; the line never sits below a
-    # point. Expected is NOT floored — a declining vet legitimately sits below past peak.
-    if ceiling is not None and history:
-        maxHist = max((h.get("rating") or 0) for h in history)
-        if maxHist > ceiling:
-            ceiling = maxHist
-
+    # The projected range drawn on the progression chart: the same public projection as
+    # every other surface (`_prospectProjection`), so hidden talent stays hidden here too.
+    projection = _prospectProjection(player) if player is not None else None
     return build_success_response({
         "playerId": player_id,
         "history": history,
-        "expected": expected,
-        "ceiling": ceiling,
+        "expected": projection.get("expected") if projection else None,
+        "low": projection.get("low") if projection else None,
+        "high": projection.get("high") if projection else None,
     })
 
 
@@ -12140,21 +12701,12 @@ def _tradesHidden() -> bool:
 
 
 def _transactionsAvailable(cs) -> bool:
-    """Whether the Transactions page is open: from week 15 (the week the in-season trade
-    window opens), through the deadline, the playoffs and the offseason. Closed before that.
-    Same rule with trading off, when the page serves no trade sections (owner, 2026-10-16)."""
-    import trading
-    from constants import TRADE_MIN_CERTAINTY
-    sm = floosball_app.seasonManager if floosball_app else None
-    if cs is None:
-        return False
-    if cs.isComplete or getattr(sm, '_offseasonFlowPhase', None) is not None:
-        return True
-    week = int(getattr(cs, 'currentWeek', 0) or 0)
-    played = _regularSeasonWeeksPlayed(getattr(cs, 'seasonNumber', 0) or 0)
-    if played:
-        week = max(week, played)
-    return trading.contentionRamp(max(week, 1)) >= TRADE_MIN_CERTAINTY
+    """Whether the Transactions page is open: from the start of the season, through the
+    playoffs and the offseason (owner, 2026-11-02: fans should see the upcoming draft class
+    and the possible free agents all season). It used to open at week 15, with the
+    in-season trade window; the trade sections still follow trading itself (empty while
+    trading is off), not this."""
+    return cs is not None
 
 
 def _isRegularSeason() -> bool:
@@ -15740,7 +16292,8 @@ def bot_get_unvoted(_auth: None = Depends(_checkBotAuth)):
     """Open votes and, for users with DM reminders on, which of them each hasn't cast.
 
     Covers the rule vote (one window per game day, closing at that day's kickoff), the
-    MVP ballot and the Hall of Fame ballot. HoF is approval voting, so approving any one
+    MVP ballot, the Hall of Fame ballot and each open trade approval vote (kind 'trade',
+    with its `closeKind`). HoF is approval voting, so approving any one
     player counts as voted. Returns {votes: [{key, kind, label, closesAt}],
     missing: {discordId: [key, ...]}}; a vote's key changes with each window, so the
     bot can tell a new vote from one it already announced."""
@@ -15784,6 +16337,21 @@ def bot_get_unvoted(_auth: None = Depends(_checkBotAuth)):
             voters[key] = {uid for (uid,) in session.query(AwardVote.user_id).filter(
                 AwardVote.season == season, AwardVote.award_type == awardType,
                 AwardVote.user_id.in_(userIds)).distinct()}
+
+        # Trade approval votes, one per open trade (managers/tradeVotes.py).
+        if not _tradesHidden():
+            from database.models import TradeProposal, TradeVote
+            tm = floosball_app.teamManager
+            names = {getattr(t, 'id', None): t.name for t in (getattr(tm, 'teams', None) or [])}
+            for p in session.query(TradeProposal).filter(TradeProposal.status == 'open').all():
+                key = f"trade:{p.id}"
+                votes.append({"key": key, "kind": "trade",
+                              "label": f"the {names.get(p.team_a_id, '?')} and "
+                                       f"{names.get(p.team_b_id, '?')} trade",
+                              "closesAt": _utcIso(p.closes_at),
+                              "closeKind": p.close_kind})
+                voters[key] = {uid for (uid,) in session.query(TradeVote.user_id).filter(
+                    TradeVote.proposal_id == p.id, TradeVote.user_id.in_(userIds))}
 
         missing = {}
         for uid in userIds:

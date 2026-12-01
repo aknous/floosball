@@ -61,7 +61,7 @@ POTENTIAL_HEADROOM = 15
 # applied up front would show up in every team's scouted range and the player would go
 # first overall, which is the opposite of the story. It is held as a hidden number and
 # applied during a development season, after the draft, after teams have committed.
-LATE_BLOOM_ENABLED = True
+LATE_BLOOM_ENABLED = False   # retired 2026-10-30: folded into PROSPECT_TALENT_* (the upper tail), see below. Pending blooms already rolled still fire.
 # Per prospect, at class generation. At a 32-player class this is ~0.6 a season.
 LATE_BLOOM_CHANCE = 0.02
 # Points added to trueSkill AND potential on every trained attribute when it fires.
@@ -96,6 +96,90 @@ LATE_BLOOM_FIRE_PER_BIAS = 0.10
 # future 5-star looks like a solid 3-4-star as a rookie. Founding/FA-generated
 # (non-rookie) players skip the discount — they enter already at their level.
 PROSPECT_ENTRY_DISCOUNT = 11
+
+# ── Prospect uncertainty (docs/PROSPECT_UNCERTAINTY_PLAN.md, owner 2026-10-30) ──────────
+# A prospect's projection was his destiny: every trained attribute climbed to a fixed
+# trueSkill cap that fans and (within a few points) every GM could read, so redrafting a
+# class five seasons later kept the #1 pick 85% of the time and nobody from the last five
+# picks ever rose into the 5-15 range (NFL 2000-15, same test: 26% and 67%). Two sources
+# of uncertainty now, split three quarters / one quarter (owner):
+#
+# HIDDEN TALENT (what good scouts can see). At class generation every prospect draws a
+# shift `talentShift`, in attribute points, added to every trained attribute's trueSkill
+# AND potential (one shared draw, like the old late bloom: per-attribute draws average
+# away). The public consensus is computed as if it were 0; a team sees `vision` of it.
+# A two-part mixture: most prospects near 0 (CORE), a few far out (TAIL), either sign,
+# so most picks are roughly right and a few are badly wrong. Mean zero, so the league's
+# talent does not drift.
+PROSPECT_TALENT_SHIFT_ENABLED = True
+PROSPECT_TALENT_CORE_SD = float(_os.environ.get('FLOOS_TALENT_CORE_SD', '7.0'))
+PROSPECT_TALENT_TAIL_SHARE = float(_os.environ.get('FLOOS_TALENT_TAIL_SHARE', '0.3'))
+PROSPECT_TALENT_TAIL_SD = float(_os.environ.get('FLOOS_TALENT_TAIL_SD', '20.0'))
+PROSPECT_TALENT_SHIFT_MAX = 30          # clamp, attribute points
+# ⚠️ SIZED BY THE REDRAFT TEST (prospect_redraft_check.py, 2 seeds x 40 classes, average
+# environment), against the NFL reference: the consensus board keeps its #1 30-33% of the
+# time (NFL 26%), has a last-5 pick rise into 5-15 in 45-47% of classes (67%), drops 12-14%
+# of top-5 picks below 16th (8%), and ranks the redraft at 0.56-0.57 (0.56). An elite scout
+# ranks it at 0.86-0.88. About two thirds of the reshuffle is visible to an elite scout, not
+# the three quarters asked for: the development noise the engine already had (old model
+# 0.94) caps what any read can see, and shrinking DEV_LUCK_SD further barely moved it.
+# How much of the shift the public has seen, by career seasons (pro + pipeline). Revealed
+# gradually as he develops (owner: gradual, no reveal moment). Index past the end = 1.0.
+PROSPECT_TALENT_REVEALED = [0.0, 0.35, 0.65, 0.85, 1.0]
+# What fans are shown is a RANGE, not a forecast (owner, 2026-11-02: "the prospect's future is
+# unknown"). It is the consensus projection widened by the hidden talent the public cannot see
+# yet: +/- PROSPECT_RANGE_SPREAD attribute points (the interval holding 80% of the hidden-talent
+# mixture above) times the share still unrevealed, so it is widest on draft day and closes to one
+# number as a player develops (`Player.projectionRange`). Development luck is left out: at
+# DEV_LUCK_SD 0.8 a season it is about a rating point over a career.
+PROSPECT_RANGE_SPREAD = 13.0
+#
+# DEVELOPMENT LUCK (what nobody can see). Each offseason a RISING player's trueSkill and
+# potential take one shared step: N(drift, DEV_LUCK_SD), drift = (devBias - the league's
+# average devBias) x DEV_LUCK_DRIFT_PER_BIAS. A good coach + Training Facility pushes a
+# player toward his upside, a poor one wastes it (owner: the environment changes the
+# outcome). Zero on average at an average environment.
+DEV_LUCK_ENABLED = True
+# ⚠️ TALENT HAS TO SHOW UP INSIDE THE REVEAL WINDOW. A diamond with +20 hidden sits ~31
+# points under his true level at debut against everyone else's PROSPECT_ENTRY_DISCOUNT
+# (11), and the ordinary rising range (DEV_RISE_RANGE + devBias, ~+5 a season) cannot close
+# that in five seasons, so he was still climbing when the redraft judged him and an elite
+# scout read the class no better than an average one (0.83 rank correlation each). A
+# rising attribute further below its trueSkill than the debut gap grows faster by
+# DEV_CATCHUP_RATE of the excess a season (PlayerDevelopment._settle). An ordinary
+# prospect sits inside the gap and is untouched.
+DEV_CATCHUP_GAP = 11
+DEV_CATCHUP_RATE = float(_os.environ.get('FLOOS_DEV_CATCHUP', '0.35'))
+DEV_LUCK_SD = float(_os.environ.get('FLOOS_DEV_LUCK_SD', '0.8'))
+DEV_LUCK_DRIFT_PER_BIAS = float(_os.environ.get('FLOOS_DEV_LUCK_DRIFT', '0.6'))
+DEV_LUCK_NEUTRAL_BIAS = 3.4             # fallback only: the offseason sets PlayerDevelopment.leagueNeutralBias to the league's live mean (prod ~3.4, 2026-10-30)
+#
+# THE DEVELOPMENT ENVIRONMENT: coach 40%, Training Facility 60% (owner, 2026-10-30: fans
+# control the facilities and not the coach, so the facilities must carry more). devBias =
+# coach part (DEV_BIAS_COACH_MAX x (playerDevelopment - 60) / 40) + the Training level's
+# FACILITY_CATALOG value (0..3.6). Same maximum (6) and, at 2026-10-30 levels, the same
+# league average (~3.4) as the old coach 0-4 + facility 0-2, so players do not grow faster
+# or slower on average. See player_development.developmentBias.
+DEV_BIAS_COACH_MAX = 2.4
+# THE SCOUTING READ: coach 40%, Scouting Department 60%, the same reasoning. vision =
+# SCOUT_VISION_COACH_SHARE x coach lean + (1 - share) x the department's FACILITY_CATALOG
+# value (0..1). Best coach + level 5 sees everything; worst coach + level 5 sees 60%.
+SCOUT_VISION_COACH_SHARE = 0.4
+# ⚠️ AND A FLOOR (owner, 2026-10-31: soften the drop). Vision feeds EVERY GM read, free
+# agents and re-signs included, and with no floor the league average fell from ~0.78 to
+# ~0.49 at season-11 levels (eight teams with no department read at the coach's 40%
+# alone). Every GM now reads at least SCOUT_VISION_FLOOR; the 40/60 coach/department split
+# applies to the rest: worst coach + no department 0.25, best coach + none 0.55, worst
+# coach + level 5 0.70, best + level 5 1.0. League average ~0.62.
+SCOUT_VISION_FLOOR = 0.25
+#
+# THE CLASS IS BIGGER THAN THE DRAFT (owner, 2026-10-30): ROOKIE_CLASS_PER_TEAM prospects
+# per team, so the last picks are real choices and a diamond has somewhere to hide. The
+# undrafted wash out (removed, name back to the pool), except as many at each position as
+# that position needs to stay at the supply floor, who become free agents
+# (playerManager.washOutUndrafted). Without that a low-value position (kickers) would be
+# washed out every year and the floor would generate replacements with fresh names.
+ROOKIE_CLASS_PER_TEAM = 1.5
 
 # ---- Career-arc development (player_development.py) ----
 # Players rise toward a per-player PEAK season (a jittered fraction of their
@@ -424,6 +508,12 @@ MOMENTUM_NEUTRAL_ZONE = 5              # Abs momentum below this = no gameplay e
 MOMENTUM_SHIFT_THRESHOLD = 14          # Min abs delta for momentum shift highlight (against-the-grain only)
 MOMENTUM_CROSS_ZERO_THRESHOLD = 8      # Min abs delta when crossing zero for highlight
 MOMENTUM_DISPLAY_THRESHOLD = 5         # Min abs momentum to broadcast a team as having it (matches NEUTRAL_ZONE so UI never lies about mechanical impact)
+# A team whose game is settled gets little momentum (`Game._settledGameDampener`): its
+# momentum events are scaled by its pre-play win probability / ALIVE_WP, floored at
+# SETTLED_FLOOR. At the floor a touchdown moves the meter ~3, under the display and
+# cross-zero thresholds, so a garbage-time score takes neither the flame nor a shift tag.
+MOMENTUM_ALIVE_WP = 5.0                # Win probability (%) at which a team gets full momentum
+MOMENTUM_SETTLED_FLOOR = 0.15          # Momentum scale for a team with ~no chance left
 
 # Momentum event deltas (raw, before dampening)
 MOMENTUM_TD = 20
@@ -767,6 +857,12 @@ ONSIDE_AGGR_K = 0.8               # log-odds swing from a timid (-1) to a bold (
 # kicker to the NFL's 52-58 yard cliff.
 FOURTH_KICK_MID = 0.61
 FOURTH_KICK_SCALE = 0.043
+# A kick the coach's curve takes at least FOURTH_KICK_NO_PUNT_AT of the time is never a
+# punt (the go-rate remainder goes to the kick); at FOURTH_KICK_NO_PUNT_FROM or less the
+# go / kick / punt mix is unchanged; linear between. At the default midpoint that is a
+# ~76% make and a ~70% make. Owner 2026-11-12: no punting in range unless the kick is poor.
+FOURTH_KICK_NO_PUNT_FROM = 0.90
+FOURTH_KICK_NO_PUNT_AT = 0.97
 # The sim's median kicker's make curve (measured over the harness league), and the range
 # beyond which he cannot kick at all. Used to recover the kick share the NFL go table
 # implicitly assumes, so the go rate can be conditioned on THIS team's kicker.
@@ -1219,6 +1315,14 @@ CONTRIBUTION_TX_TYPES = ('team_contribution', 'facility_contribution')
 # ---- Team Funding (Patronage) ----
 FUNDING_DECAY_RATE = 0.5                # 50% carry-forward of previous effective funding
 FUNDING_BASELINE_PER_TEAM = 200             # League baseline revenue every team receives at season start
+# With payroll on the baseline is share-denominated (`payroll.leagueBaseline`), never under
+# the flat 200 above. Was 0.15 (owner, 2026-10-30: six minimum salaries plus upkeep on a
+# level-2 set). Raised to 0.25 (~1,460F at a 5,850F share unit) for retention (2026-11-01:
+# target ~60% of walk-year players rated 76+ staying): at 0.15 most teams lived on the
+# baseline and could not afford to keep anyone good once grandfathered contracts expired,
+# and retention among 76+ slid to 36-57%; at 0.25 it settles at 55-60% with no forced cuts,
+# and the money gap between the most- and least-fanned teams narrows slightly.
+FUNDING_BASELINE_SHARES = float(_os.environ.get('FLOOS_BASELINE_SHARES', '0.25'))
 # Tiers are assigned by a team's share of total league funding. A team's
 # ratio = effective_funding / (total_league_funding / num_teams). That is,
 # "how many fair-shares of the league's floobits does this team hold?"
@@ -2096,6 +2200,56 @@ RUN_MOVE_BONUS = 5         # (legacy) pre-emptive bonus, no longer used by _cont
 # league owns nothing, and those carriers are now genuinely worse at breaking a tackle
 # than the ones who have learned something.
 RUN_CONTACT_SAVE_OFFSET = 2.3   # points of base break chance made available to the save
+
+# Gap selection (`Play.selectRunGap`, 2026-11-23). Vision is how accurately the back
+# reads each gap; every back runs the CALLED gap unless another one looks clearly
+# better; leaving it costs quality because the defense is flowing while he cuts, and
+# agility is what makes the cut sharp; discipline is resisting the home-run bounce.
+# ⚠️ It replaced discipline TIERS that locked any back at 70+ into the called gap even
+# when it was stuffed, while a back under 70 read freely: crossing 70 cost 1.35 yards
+# a carry, more than any physical attribute, and vision did nothing for a disciplined
+# back. On prod's season-16 rosters that left xFactor (computed from focus and
+# discipline) at -0.42 against yards per carry and the overall rating at +0.27.
+RUN_GAP_READ_V2 = _os.environ.get('FLOOS_GAP_READ') != 'off'   # FLOOS_GAP_READ=off: the old discipline tiers
+# The run model's ingredients (gap quality, gap choice, the three gates, the TE's
+# blocking) read the GAME-DAY attribute copy, like the passing game. They read the
+# profile, so league compression never reached a back or his blocker.
+RUN_READS_GAME_ATTRIBUTES = _os.environ.get('FLOOS_RUN_GAME_ATTRS') != 'off'
+
+# QB passing skill (`Play.calculateThrowQuality`, `Play.selectPassTarget`, 2026-11-23).
+# Throw quality averaged the accuracy/arm blend 50/50 with X-Factor, so composure counted
+# as much as both throwing attributes; on the season-16 rosters completion rate tracked
+# accuracy at +0.24. The QB's read used vision tiers (jumps at 70 and 90).
+# The TE's blocking makes the hole (`Play.calculateGapQuality`, 2026-11-23). Each gap's
+# quality blended the back's own power/agility with the blocker's rating at 0.7 / 0.5 /
+# 0.4 / 0.2 blocking, so the back helped make his own hole and was counted twice (his
+# skill also decides the gap choice, the cut and every gate). A 100-power TE was worth
+# only +0.4 yards a carry over a 60.
+RUN_BLOCKING_V2 = _os.environ.get('FLOOS_RUN_BLOCKING') != 'off'
+RUN_GAP_BLOCKING_IMPACT = {'A-gap': 0.9, 'B-gap': 0.8, 'C-gap': 0.6, 'bounce': 0.2}
+# At the first contact (gate 1, not the bounce) the tackler's rating drops by this much
+# per point the blocker is above the PIVOT, the league's average TE blocking (78.2 on the
+# season-16 rosters, 77.5-80.8 across snapshots), so an average block changes nothing.
+RUN_BLOCK_CONTACT_K = 0.75
+RUN_BLOCK_CONTACT_PIVOT = 78
+QB_SKILL_V2 = _os.environ.get('FLOOS_QB_SKILL') != 'off'
+QB_THROW_XFACTOR_WEIGHT = 0.2      # X-Factor's share of a throw's base quality (was 0.5)
+# Arm strength's share of the throwing blend by depth (accuracy takes the rest). Was
+# 0.05 / 0.20 / 0.40 / 0.60 / 0.80, so arm only mattered on the quarter of throws that go long.
+QB_ARM_TIER_WEIGHTS = {'short': 0.10, 'medium': 0.35, 'long': 0.55, 'deep': 0.70, 'hailMary': 0.80}
+QB_READ_ERR_REF = 95               # vision where the read error is QB_READ_ERR_AT_REF
+QB_READ_ERR_AT_REF = 5.0           # ± openness points (old tiers: ±5 at 90+, ±15 at 70-89, ±25 below)
+QB_READ_ERR_PER_PT = 10 / 15
+RUN_GAP_VISION_ERR_REF = 92         # vision where the read error is RUN_GAP_VISION_ERR_AT_REF
+RUN_GAP_VISION_ERR_AT_REF = 5.0     # ± quality points; the old tiers' scale (±5/15/25 at 92/77/62)
+RUN_GAP_VISION_ERR_PER_PT = 10 / 15  # extra error per vision point below the reference
+RUN_GAP_VISION_ERR_MIN = 3.0
+RUN_GAP_VISION_ERR_MAX = 30.0
+RUN_GAP_SWITCH_MARGIN = 10.0        # how much better another gap must LOOK to leave the called one
+RUN_GAP_CUT_COST = 25.0             # quality lost cutting to another gap, at agility 60
+RUN_GAP_CUT_AGILITY_RELIEF = 0.6    # share of that cost an agility-100 back avoids
+RUN_GAP_BOUNCE_CUT_MULT = 2.0       # bouncing outside is a longer cut than a cutback
+RUN_GAP_BOUNCE_LURE_PER_PT = 0.6    # bounce overrated per discipline point under 80
 # Entry-state modifier on the gate-2 / gate-3 roll. The negatives are deliberately
 # steep: breaking a tackle should keep a run ALIVE, not routinely convert it into a
 # housecall. Without that, every broken tackle cascaded to the open field.
@@ -2360,16 +2514,27 @@ FACILITY_MAX_LEVEL = 5
 # facility_key -> {name, effect (which sim effect it drives), levels[0..5]}
 FACILITY_CATALOG = {
     'training':    {'name': 'Training Facility',    'effect': 'dev_bonus',
-                    'levels': [0, 0.4, 0.8, 1.2, 1.6, 2.0]},             # player-dev bias; every level a real step (resolved to int probabilistically in apply_offseason_training)
+                    'levels': [0, 0.72, 1.44, 2.16, 2.88, 3.6]},          # player-dev bias (player_development.developmentBias); facilities carry 60% of it (owner, 2026-10-30)
     'locker_room': {'name': 'Locker Room',          'effect': 'morale',
-                    'levels': [0.0, 0.004, 0.008, 0.012, 0.016, 0.020]},     # rating edge in every game (Game._applyFacilityEdge)
+                    'levels': [0.0, 0.007, 0.014, 0.021, 0.028, 0.035]},     # rating edge in every game (Game._applyFacilityEdge); its second job is LOCKER_ROOM_SETBACK_CUSHION
     'recovery':    {'name': 'Recovery Center',       'effect': 'fatigue_reduction',
                     'levels': [0.0, 0.15, 0.35, 0.55, 0.75, 0.90]},        # share of weekly fatigue gain removed (seasonManager._accumulateFatigue); L5 = nearly fresh all season
     'scouting':    {'name': 'Scouting Department',    'effect': 'scouting_bonus',
-                    'levels': [0, 4, 8, 12, 16, 20]},                    # points added to the GM's scouting judgment (60-100)
+                    'levels': [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]},           # department share of the GM's vision (frontOfficeBrain.scoutingVision); facilities carry 60% (owner, 2026-10-30)
     'stadium':     {'name': 'Stadium',               'effect': 'home_morale',
                     'levels': [0.0, 0.008, 0.016, 0.024, 0.032, 0.040]}, # rating edge in home games (Game._applyFacilityEdge)
 }
+
+# ⚠️ THE LOCKER ROOM'S SECOND JOB: IT ABSORBS SETBACKS (owner, 2026-10-30: the flat edge
+# alone "doesn't move the needle", and fans could not see it working). The share of every
+# confidence / determination LOSS a team's players take that the Locker Room absorbs, by
+# level: a losing streak's post-game hit (Player.postgameChanges), a hot team's complacency
+# drift (SeasonManager._applyMidseasonFormShift), a toxic room's pull
+# (_propagateAttitudeContagion), a cold stretch of the form layer (_updateTeamFormOffsets)
+# and an in-game mistake (Player.updateInGameConfidence). Gains are never touched, and
+# momentum is exempt so its offset can be removed exactly. Read through
+# Team.setbackCushion(), which honors FLOOS_FACILITY_FORCE like facilityEffect.
+LOCKER_ROOM_SETBACK_CUSHION = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5]
 
 # Migration: starting level for the four legacy-perk facilities by current tier.
 MIGRATION_TIER_START_LEVEL = {'MEGA_MARKET': 4, 'LARGE_MARKET': 3, 'MID_MARKET': 2, 'SMALL_MARKET': 1}
@@ -2418,6 +2583,155 @@ FACILITY_SHARE_CAP_PERCENTILE = 95.0
 # Below this many earning users a percentile is computed from too few points to mean
 # anything, and clipping would just lower the unit rather than de-skew it.
 FACILITY_SHARE_CAP_MIN_USERS = 8
+
+# ── Gate revenue and the league donation match (docs/TREASURY_PAYROLL_PLAN.md §4) ──────
+# The league pays each team's Treasury every regular-season week for its ACTIVE fans
+# (the Supporter rule: logged in within SUPPORTER_ACTIVITY_WINDOW_DAYS). No user Floobits
+# are spent. Gate revenue is meant to be a team's MAIN income and donations the top-up,
+# so a few active fans who never play fantasy can fund a competitive team (G3).
+#   gate = GATE_SHARES_PER_WEEK x shareUnit x (sum of fan weights) ** GATE_FAN_EXPONENT
+#          x GATE_STADIUM_MULT[stadium level]
+# ⚠️ PROVISIONAL SIZES (2026-10-22): the harness sets the base, the exponent and the
+# Stadium curve against G2/G3. At a 5,453F share unit, 0.02 is ~109F a week, ~3,050F a
+# season, for one fan at weight 1.0 and a level-0 Stadium.
+GATE_REVENUE_ENABLED = True
+# Halved from 0.02 (owner, 2026-11-01): at 0.02 the best-fanned teams out-earned everything money
+# could buy and the most-fanned quarter won ~8.5 more games a season than the least; at 0.01 the top
+# team's gate is ~13,000F a season and the gap ~6 wins, the owner's target for now.
+GATE_SHARES_PER_WEEK = float(_os.environ.get('FLOOS_GATE_SHARES', '0.01'))
+# 0.85 (owner, 2026-10-23): a second fan adds ~80% of the first. At 0.6 it added only 51%,
+# so one fantasy donor out-funded a second fan joining, against G3. Still concave, so the
+# first fan is worth the most and 17 fans do not earn 17x one.
+GATE_FAN_EXPONENT = 0.85
+# A fan's weight: 1.0 for being active, plus a boost for taking part in the site's games
+# that week, indexed by how many of the activities they did (owner, 2026-10-22): manual
+# pick-em picks (auto-picks don't count), a fielded fantasy lineup, cards in the Showcase,
+# watching games (a completed cheer-bar segment that week; owner, 2026-10-23).
+# Tops out at two, so no single game is required and nobody has to do everything.
+GATE_PARTICIPATION_BOOST = [0.0, 0.35, 0.5]
+GATE_STADIUM_MULT = [1.0, 1.08, 1.16, 1.26, 1.38, 1.5]   # by Stadium level 0-5
+# The league matches each fan's donations to their team (direct facility contributions
+# and the season-end deposit) at DONATION_MATCH_RATE, on the first
+# DONATION_MATCH_CAP_SHARES of a share unit each season (owner, 2026-10-22). Small donors
+# get the biggest boost; nobody's money is turned away. Proposal 2:1 on ~1,000F.
+DONATION_MATCH_ENABLED = True
+DONATION_MATCH_RATE = 2.0
+DONATION_MATCH_CAP_SHARES = 0.18
+# ── Payroll (docs/TREASURY_PAYROLL_PLAN.md §5) ──────────────────────────────────────────
+# A contract carries a salary, locked at signing and paid from the Treasury at every
+# offseason payment run (before facility upkeep). Share-denominated at signing:
+#   salary = shareUnit x (SALARY_MIN_SHARES
+#                         + SALARY_TOP_SHARES x POSITION_VALUE[pos] x x ** SALARY_EXPONENT)
+#   x = (rating - SALARY_FLOOR_RATING) / (100 - SALARY_FLOOR_RATING), clamped to 0..1
+# SIZED TO WHAT TEAMS HAVE (owner, 2026-11-01: "we really need to fix the problem of high skill
+# players not getting signed"): top 0.6 / exponent 3.5. The steeper 2.26 / 4.0 (and even the
+# original 0.95 / 2.75) priced a star at 3-4x a typical team's whole salary budget (the
+# 0.25-share baseline less facility upkeep, ~1,000-1,500F a season at a 5,850F share unit), so
+# only the few fan-rich teams could sign one and 15-16 players rated 84+ went unsigned. Now a
+# QB asks ~120F at 78, ~370F at 84, ~1,000F at 90, ~1,340F at 92 and ~2,000F at 95: an average
+# team can carry one star and a solid cast (a 92 WR + five 80s ~1,670F), six 92s still cost
+# ~5,700F. Convex: a 92 costs ~11x a 78. A WR or RB about three quarters of the QB price, a
+# kicker about a third. The asking price is then scaled by comparable contracts (`marketRate`).
+# The minimum, ~55F, is what every roster spot costs at least.
+SALARY_ENABLED = True
+# Whether contracts ever CHARGE salaries (owner, 2026-11-02: the treasury, facilities and
+# prospects ship now; salaries and the free agency market are not ready). Off, salaries never
+# start: `payroll.salariesActive()` is False, nothing is stamped toward a start, and the market
+# stays dormant, while SALARY_ENABLED keeps the share-denominated league baseline the facilities
+# are priced against. Turned on later, the next season to start is the first funded one and
+# salaries charge from its end, so teams get a full season's warning.
+SALARIES_CHARGE_ENABLED = False
+SALARY_MIN_SHARES = 0.01
+SALARY_FLOOR_RATING = 68
+SALARY_TOP_SHARES = float(_os.environ.get('FLOOS_SALARY_TOP', '0.6'))
+SALARY_EXPONENT = float(_os.environ.get('FLOOS_SALARY_EXP', '3.5'))
+# A prospect promoted onto the roster signs for this share of his asking salary (never
+# under the minimum), so the draft stays the poor team's route to talent.
+SALARY_PROSPECT_FRACTION = 0.25
+# A team budgets future seasons on this share of what it brought in last season (league
+# baseline, gate revenue, the donation match and fan donations), so a signing is made
+# against income it can count on rather than its best season.
+PAYROLL_INCOME_CAUTION = 0.75
+# Value per Floobit in the FA draft: a free agent's board value is cut by this share of
+# the fraction of the team's room his salary takes, so a tight budget prefers a cheap 84
+# to an expensive 88 and a rich team simply takes the best. Provisional.
+FO_SALARY_PRICE_WEIGHT = 0.5
+
+# ---- Free agency market (docs/FREE_AGENCY_MARKET_PLAN.md) ----
+# A signing period where players choose replaces the FA draft once salaries charge
+# (`faMarket.marketActive`: this switch AND `payroll.salariesActive()`). Teams offer
+# contracts, each player holds his best offer (salary + his motive's pull), an outbid team
+# can match or beat, and nothing is final until no team has a move left. Leftover players
+# lower their asking salary and the market reopens; holes still open after that are filled
+# by the FA draft's machinery with upgrades off. PROVISIONAL SIZES: the synthetic-fan
+# harness sets them.
+FA_MARKET_ENABLED = True
+FA_MARKET_ROUNDS = 4            # market passes; each later one only for leftovers
+FA_ASK_DECAY = 0.15             # an unsigned player's asking salary falls this share a pass
+FA_MIN_RAISE = 0.05             # a raise beats the leading offer by this share of his ask
+FA_MAX_BID_EDGE = 0.5           # walk-away price = ask x (1 + this x edge over the next option)
+# ...never above this multiple of the ask (owner, 2026-11-01: "ideally prices in bidding wars
+# dont go to 2x"; at an edge weight of 1.0 and no cap, top salaries ran to ~2x the ask).
+FA_MAX_BID_CAP = 1.4
+FA_LIST_LENGTH = 8              # free agents a team will try for one slot
+FA_PLAN_TOP = 5                 # candidates per slot the roster plan weighs (owner, 2026-11-01)
+# Motives: the pull, as a share of the player's asking salary, toward the teams he likes.
+FA_HOMETOWN_DISCOUNT = 0.20     # for his home team (the team that drafted him)
+FA_WINNER_PULL = 0.20           # x the team's recent success, 0-1 relative to the league
+FA_COMFORT_PULL = 0.20          # x the team's Appeal, 0-1 relative to the league
+FA_OPPORTUNITY_ASK = 0.85       # an 'opportunity' player signs the first offer at this share
+FA_HISTORY_SEASONS = 5          # seasons of titles and playoff runs a 'winner' looks at
+# Comparable contracts (owner, 2026-11-01: "contracts are based on what a comparable player
+# recently received ... an incentive to not overspend"). A player's asking salary is the curve
+# price times a market rate: 1 plus the premium recent market contracts at his position and a
+# similar rating paid over the ask they were offered against, shrunk toward 1.0 and capped. An
+# overpay raises comparable players' prices (in later market passes, next offseason's re-sign
+# offers and asks); prices return to the curve as those contracts age out.
+FA_COMP_SEASONS = 2             # offseasons of contracts that count
+FA_COMP_RECENCY = 0.5           # weight of last offseason's contracts against this one's
+FA_COMP_RATING_WINDOW = 5       # a contract counts fully at the same rating, not at all 5 away
+FA_COMP_PRIOR = 3.0             # as if this many contracts at exactly the curve price
+FA_COMP_MIN = 0.6
+FA_COMP_MAX = 1.6
+# The last call (owner, 2026-11-01): after the market's passes, every unsigned player rated
+# FA_LAST_CALL_MIN_RATING or more gets one-season offers from each team with a hole at his
+# position or that he would upgrade, at what its budget can spend, down to FA_LAST_CALL_FLOOR of
+# his curve price; he takes the best. A good player never sits out a season.
+FA_LAST_CALL_ENABLED = True
+FA_LAST_CALL_MIN_RATING = 76
+FA_LAST_CALL_FLOOR = 0.4
+# The re-sign head start (owner, 2026-11-01): a team offers its walk-year players first, at
+# their asking salary less their pull toward it. A player accepts if offer + pull reaches
+# what he thinks he is worth this offseason, a share of his ask drawn in this range (seeded
+# per player and season); otherwise he tests free agency, where his old team can still bid.
+# Retention (owner, 2026-11-01: players jumping teams makes it hard to have favorite players;
+# target ~60% of walk-year players staying). Three levers:
+#   - LOYALTY: every player is pulled toward the team he has played for, FA_LOYALTY_PER_SEASON
+#     of his ask per consecutive season there, up to FA_LOYALTY_MAX, on top of his motive (in the
+#     re-sign offer and in the market);
+#   - a team re-signing a player it wants offers enough to cover FA_RESIGN_OFFER_REACH of the
+#     way up his range of self-worth, never past FA_MAX_BID_CAP times his ask, rather than the
+#     bare minimum he might accept;
+#   - a re-sign must fit the budget over its first FA_RESIGN_BUDGET_SEASONS seasons, not its
+#     whole term (later seasons are the season-end payroll check's to catch).
+FA_LOYALTY_PER_SEASON = 0.05
+FA_LOYALTY_MAX = 0.20
+FA_RESIGN_OFFER_REACH = 0.5
+FA_RESIGN_BUDGET_SEASONS = 2
+FA_RESIGN_RESERVATION = {
+    'hometown': (0.85, 1.00),
+    'opportunity': (0.85, 0.85),
+    'winner': (0.95, 1.15),
+    'comfort': (0.95, 1.15),
+}
+# Every motive starts at weight 1; a personality adds to the motives it leans toward.
+FA_MOTIVE_PERSONALITY = {
+    'hometown':    {'wholesome': 3, 'knight': 3, 'stoic': 2, 'melancholy': 2, 'poetic': 1},
+    'winner':      {'fiery': 3, 'perfectionist': 3, 'trash_talker': 3, 'dramatic': 2, 'lively': 1},
+    'comfort':     {'vain': 3, 'cool': 3, 'prankster': 2, 'fossil': 2, 'android': 1},
+    'opportunity': {'chill': 3, 'goofy': 3, 'oblivious': 3, 'cursed': 2, 'unhinged': 1},
+}
+
 # Rookie draft vote — reuses existing GM_VOTE_COST/GM_VOTES_PER_SEASON infra
 GM_ROOKIE_DRAFT_MAX_RANKINGS = 12  # Fans may rank up to this many rookies
 
@@ -2552,6 +2866,14 @@ _RETENTION_OFF = _os.environ.get('FLOOS_RETENTION') == 'off'
 RESIGN_ONCE_ENABLED = False
 RESIGN_ONCE_LIMIT = 2             # re-signs allowed with the SAME team before a forced walk
                                   # (only consulted while RESIGN_ONCE_ENABLED)
+# ⚠️ OFF WHILE PAYROLL IS ON (owner, 2026-10-22, docs/TREASURY_PAYROLL_PLAN.md §5): the
+# treasury limits retention instead, so a rich team keeps its stars and pays for them and a
+# poor team keeps who it can afford. Removed in the same release as salaries, not before.
+# ⚠️ The trade market's `_cannotKeep` still reads RESIGN_LIMIT_PER_OFFSEASON directly;
+# trading is off, and it needs to read payroll before trading returns.
+# Whether the re-sign limit exists at all; once salaries start charging
+# (`payroll.salariesActive`) the Treasury limits retention instead and it is lifted
+# (`SeasonManager._resignLimitOn`).
 RESIGN_LIMIT_ENABLED = not _RETENTION_OFF
 RESIGN_LIMIT_PER_OFFSEASON = 2    # max players a team may re-sign per offseason
 
@@ -2938,7 +3260,7 @@ FA_SELF_DEV_YEARS_CAP = 2     # ... up to this much, so nobody trains into a sup
 # coached formula's own ceiling, (100 - 60) / 10, so the two cannot drift apart: an
 # unsigned player can at best match the best coach in the league and never beat one who
 # also has a funded training facility.
-FA_SELF_DEV_TOTAL_CAP = 4
+FA_SELF_DEV_TOTAL_CAP = 2   # the coach's share alone tops out at DEV_BIAS_COACH_MAX (2.4); see below
 
 # ---- Coach generation: specialists, not uniformly good/bad (AFO plan Part B) ----
 # Coaches used to draw every attribute from normal(center, 10) around ONE
@@ -2993,19 +3315,34 @@ COACH_FANTRUST_INDEPENDENT_MAX = 70   # ignores them entirely
 # ONLY as the position-supply deficit fill, and any class left in the database is
 # released into free agency on load rather than being stranded there forever.
 ROOKIE_DRAFT_ENABLED = True
-# The top N slots of the rookie draft take the BEST PROSPECT AVAILABLE by the club's own
-# read of his ceiling, ignoring position value and roster need, kickers excluded (owner,
-# 2026-10-01: "with high picks, prospects are assets"). A top pick is the one chance at a
-# headline prospect, and on the old board the QB multiplier let a 75-ceiling quarterback
-# go #2 while a 99 went #4. After these slots the board shifts from asset value toward
-# NEED (playerManager.rookieNeedWeight).
-# ⚠️ 5 -> 2, AND PURE NEED BY PICK 8 INSTEAD OF THE LAST PICK (owner, 2026-10-17:
-# "hopefully teams are drafting based on need outside of the top couple picks"). At 5
-# slots with a linear ramp to #32, need was ~19% of the decision at #10 and ~44% at #17,
-# and 16% of the picks after #5 landed behind a 4-star+ starter, where a good prospect
-# washes out (prod: Hersh Pruitt #8 behind a 92 TE; SEA's two RBs behind an 84-88).
-ROOKIE_DRAFT_BPA_SLOTS = 2
-ROOKIE_DRAFT_NEED_FULL_SLOT = 8
+# EVERY PICK IS MADE BY NEED (owner, 2026-11-06: "teams just need to be picking by need
+# at all picks"; `playerManager.chooseRookiePick`). The top slots used to take the best
+# prospect available whatever the need (5 slots from 2026-10-01, 2 from 2026-10-17, then
+# a ramp to pure need at pick 8). The top N slots keep two jobs: they never take a
+# kicker unless a kicker is all that is left (owner, 2026-10-01), and they are the picks
+# the re-sign check predicts a team will make (`playerManager.expectedDraftees`; owner,
+# 2026-10-02: a team with a top pick "should have a good idea of which players will be
+# available").
+ROOKIE_DRAFT_TOP_SLOTS = 2
+# ⚠️ NO PICK GOES TO A POSITION A SUPERSTAR HOLDS, NOT EVEN A TOP PICK (owner,
+# 2026-11-04: a top-3 team with a 5-star starter in his prime "and no plans to replace
+# them" should not draft there). A rookie behind him washes out unless he is traded, and
+# a trade may never come. A position is locked when every starting slot there holds a
+# player rated at least this (the 5-star line) who is not past his longevity, not
+# retiring and has more than one season left (`playerManager.superstarLockedPositions`).
+ROOKIE_DRAFT_SUPERSTAR_RATING = 92
+# ⚠️ A CLEAR NEED BEATS THE BEST PLAYER AVAILABLE WHEN THE UPSIDE IS COMPARABLE (owner,
+# 2026-11-04). When the pick a team would make plays behind a STAR it is keeping (rated
+# at least the first line, the 4-star line, same rules as the superstar lock) and a
+# rookie within `ROOKIE_DRAFT_NEED_CEILING_GAP` ceiling points of him plays a position of
+# CLEAR NEED (what he must beat there, `_rookieNeedBar`, is under the second line, the
+# 3-star line, i.e. a starter of 2 stars or below, an open or departing slot, and no
+# better prospect in the pipeline), the team takes the best of those instead. The gap
+# is half a star tier, the "roughly matches" gap the promotion rules use
+# (`FO_PROSPECT_LAST_WINDOW_TODAY_GAP`). Kickers never take a pick this way.
+ROOKIE_DRAFT_STAR_RATING = 84
+ROOKIE_DRAFT_CLEAR_NEED_RATING = 76
+ROOKIE_DRAFT_NEED_CEILING_GAP = 4.0
 
 
 def rookieDraftEnabled() -> bool:
@@ -3053,12 +3390,26 @@ def rookieDraftEnabled() -> bool:
 # the free-agent pool) move slowly within a day.
 FO_DESK_PROJECTION_TTL_SECS = 600
 
+# ⚠️ RE-PRICED 2026-11-24 FROM WHAT WINS IN THIS ENGINE (owner: "change how teams value each
+# position"). The table above was set off an older `FLOOS_POS_FORCE` measurement that scaled
+# only the game-day copy (so it undercounted backs, whose run model then read the profile) and
+# ran under league compression. Re-measured on the attribute-pass engine (compression off, run
+# game on the game-day copy): every attribute of one slot's WHOLE player (both ways) scaled
+# +12% on half the league and -12% on the other, 4,000 games on the season-16 week-0 rosters,
+# divided by the rating gap that produced (~17.5 points at every slot): wins per rating point
+# RB 0.59 / WR 0.56 / QB 0.44 / TE 0.43 / K 0.18, i.e. relative to the best RB 1.00 / WR 0.95 /
+# QB 0.75 / TE 0.74 / K 0.30 (each about ±0.06 of noise). Was QB 1.00 / RB 0.78 / WR 0.72 /
+# TE 0.60 / K 0.35. ⚠️ A receiver's value is mostly his CORNERBACK role and a QB's defensive
+# role (safety) is the smallest; on offense alone the order is RB > QB > TE > WR. ⚠️ Owner
+# chose to price what wins HERE rather than make QBs matter more (as in the NFL); the engine's
+# backs swing ~1.8x the NFL's true spread in yards per carry, to be revisited with the physical
+# engine. The order RB > WR > QB keeps the owner's 2026-09-13 RB-WR-TE priority.
 POSITION_VALUE = {
-    'QB': 1.00,
-    'RB': 0.78,
-    'WR': 0.72,
-    'TE': 0.60,
-    'K':  0.35,
+    'QB': 0.75,
+    'RB': 1.00,
+    'WR': 0.95,
+    'TE': 0.74,
+    'K':  0.30,
 }
 
 # Scouting -> career-arc vision. A GM's read of a player is a blend of the
@@ -3378,6 +3729,19 @@ FO_STANDING_ENABLED = True
 # decline is extended over the rest of this horizon. A developing starter needs no such
 # term, because his value already credits growth toward his ceiling.
 FO_STANDING_HORIZON_SEASONS = 3
+# A rookie pick looks further ahead than the rest of the plan (owner, 2026-11-13: teams
+# "have a ceiling expectation for their prospects, so they should be able to see that
+# after 3 seasons theres probably more upside than an ageing or holding steady veteran").
+# `rookiePlanValue` sums its gain over ROOKIE_PLAN_HORIZON_SEASONS, each season past
+# FO_STANDING_HORIZON_SEASONS counted at ROOKIE_PLAN_LATE_SEASON_WEIGHT: those seasons
+# fall past the prospect window, the ceiling read, the veteran's aging and the market are
+# all further from today, and a season further out is worth less to a GM now.
+ROOKIE_PLAN_HORIZON_SEASONS = 5
+ROOKIE_PLAN_LATE_SEASON_WEIGHT = 0.5
+# Free agents are priced over the contract they would sign, not next season alone
+# (`FrontOfficeBrain.contractValue`, owner 2026-11-01): the average projected value across
+# its seasons, so a veteran's declining years cost and a rising player's later years count.
+FO_CONTRACT_VALUE_ENABLED = True
 # Rating points a starter's standing moves for playing a full FO_RESULTS_PERF_SCALE
 # over (or under) his rating last season, at a neutral GM. Sized to about one cut
 # margin: a season of clearly better football than the sheet says is worth roughly
@@ -3449,8 +3813,8 @@ LAST_WINDOW_PROMOTE_ENABLED = True
 # trade ASSET precisely because that spread let the richest club fund the entire market;
 # as a COST the same spread constrains the poor instead of empowering the rich. A club
 # cannot buy a player with Treasury, only ROSTER SPACE, and a club that churns talent
-# pays for it — Treasury's other claim is facility upkeep (`resolveSeasonEnd` spends it
-# at season end), so cutting freely costs a facility level later. No extra rule needed.
+# pays for it — Treasury's other claim is facility upkeep (`resolvePaymentRun` spends it
+# in the offseason payment run), so cutting freely costs a facility level later. No extra rule needed.
 #
 # ⚠️ FLOORED AT ZERO, NEVER A DEBT: a club that cannot pay simply cannot cut. Letting the
 # fee go negative hands a broke club unlimited roster churn, the opposite of the intent.
@@ -3485,6 +3849,10 @@ TRADE_CUT_FEE_WEIGHT = 0.25
 # the anchor every surplus-over-replacement number in the front office and the trade
 # market prices against, and it is measured off the pool rather than guessed.
 REPLACEMENT_RATING = 67.0
+# Share of the distance to 1500 a team's ELO gives back at the season reset
+# (`teamManager.updateEloRatings`). The trade market's offseason prior reads the same
+# number (`trading.priorContention`) so the two cannot drift.
+ELO_SEASON_REGRESSION = 0.5
 
 # ============================================================================
 # IN-SEASON AND OFFSEASON TRADING  (docs/TRADING_PLAN.md)
@@ -3570,6 +3938,36 @@ def tradingEnabled(session=None) -> bool:
                 session.close()
     except Exception:
         return bool(TRADING_ENABLED)
+
+# ---- Fan approval votes on trades (owner, 2026-10-30) ----
+# A trade the market agrees is a PROPOSAL until fans approve it (`managers/tradeVotes.py`).
+# Everyone signed in can vote on every trade; the trade goes through only if, when the vote
+# closes:
+#   - the league-wide vote has more yes than no, and
+#   - each team involved with fans gets at least `TRADE_VOTE_FAN_FRACTION` of its fans
+#     (minimum 1) voting yes, and its own fans do not vote it down (more no than yes).
+# "Fans" means ACTIVE fans: signed in since the trade's season started (an offseason trade
+# runs under the season that just ended), or voted on this trade (`tradeVotes.activeFanCounts`,
+# owner 2026-11-11; was the 14-day SUPPORTER_ACTIVITY_WINDOW_DAYS, which spans two seasons).
+# A team with no active fans needs no fan approvals of its own: the league-wide yes it already
+# needs is the "anyone can approve it" the owner asked for. No vote, or too few fan
+# approvals, and the trade fails.
+# Votes close at the next roster event: in season at the deadline day's first kickoff
+# (week GM_ACTIVE_WEEK); the offseason pass after the front office at the rookie draft;
+# the pass after the FA draft when the next season starts. Nothing trades on draft day.
+TRADE_VOTES_ENABLED = True
+TRADE_VOTE_FAN_FRACTION = 0.34      # the per-team fan-rating quorum, SENTIMENT_QUORUM_FAN_FRACTION
+
+
+def tradeVotesEnabled() -> bool:
+    """Whether market trades wait for a fan vote. `NO_TRADE_VOTES=1` turns the vote off so
+    a trade settles the moment the market agrees it, which the market harnesses need: a
+    sim has no fans, so every proposal would fail for want of votes."""
+    import os
+    if os.environ.get('NO_TRADE_VOTES', '').lower() in ('1', 'true', 'yes'):
+        return False
+    return bool(TRADE_VOTES_ENABLED)
+
 
 # ---- Why trades happen ----
 # ⚠️ THE ENGINE IS CONTRACT CONGESTION, NOT GM DISAGREEMENT. The obvious model — two GMs
@@ -3700,6 +4098,28 @@ TRADE_NEED_SENSITIVITY = 2.5
 # between his two halves: a player 20 points better defensively than offensively is worth
 # up to 10 points more to a club that badly needs defense, and 10 less to one that does not.
 TRADE_NEED_MAX_TILT = 1.0
+
+# ---- A coach's offense/defense preference (docs/TEAM_PLAN.md) ----
+# Owner, 2026-11-06: "coaches should have a preference, are they a defensive minded team,
+# offensive, or both?" Read off the attributes every coach already has: defensiveMind minus
+# offensiveMind over FO_SIDE_COACH_SPAN (the full 60-100 attribute range) is the lean, -1
+# offense to +1 defense, and FO_SIDE_COACH_WEIGHT is how much of the side tilt it can supply
+# (`FrontOfficeBrain.sideTilt`, added to the team's own need, `sideNeedTilt`). At 0.5 the
+# most one-sided coach moves a player's read by a quarter of the gap between his offense
+# and defense; a coach with equal minds is neutral.
+FO_SIDE_COACH_SPAN = 40.0
+FO_SIDE_COACH_WEIGHT = 0.5
+# A team planning a later offseason (docs/TEAM_PLAN.md) cannot count on another team's
+# player reaching free agency if he is rated at least this (the 4-star line) and not past
+# his longevity: his team is likely to re-sign him (owner, 2026-11-06). A deal ending after
+# next season is decided by the GM's own re-sign read instead (`walkYearResignIntent`).
+FO_MARKET_KEEP_RATING = 84
+# The team plan's commitments (docs/TEAM_PLAN.md, stage 3): when the re-sign step lets a
+# starter walk because a prospect (or a top-pick rookie) will take over, the FA draft and
+# the washout last look honor it. Saved as {"season": N, "teams": {teamId: {playerId:
+# positionValue}}} so a restart between step 3 and the FA draft keeps it. Season-scoped:
+# `clear_db` deletes it.
+PROSPECT_COMMITMENTS_SETTING = 'prospect_commitments'
 
 # ---- The core a club builds around is NOT a trade asset ----
 # ⚠️ BEING HIGHLY RATED IS NOT THE SAME AS BEING AVAILABLE (owner, 2026-09-15: "teams
@@ -3871,8 +4291,17 @@ TRADE_WINDOW_ENABLED = True
 # fading man is: QB 24%, RB 19%, WR 17%, TE 14%, K 8%. At 0.30 nothing short of two starters
 # qualified and an aging franchise quarterback — the textbook closing window — read as wide
 # open. The measured median regressing share is 17%, so this sits just above it.
-TRADE_WINDOW_DECLINE_HIGH = 0.22
-TRADE_WINDOW_ASCENT_HIGH = 0.70     # this much still climbing = the window is ahead
+# ⚠️ RE-SIZED 0.22 -> 0.20 WITH THE 2026-11-24 POSITION_VALUE RE-PRICE: the six now weigh
+# 4.69 and one fading man is RB 21.3%, WR 20.3%, QB 16.0%, TE 15.8%, K 6.4%, so at 0.22 no
+# single fading starter could close a window. Same intent: one fading player at the most
+# valuable position closes it, a fading kicker does not (and now neither does a QB alone).
+TRADE_WINDOW_DECLINE_HIGH = 0.20
+# ⚠️ A MAJORITY STILL RISING (2026-11-02; was 0.70). The old bar was set off a spread measured
+# while `classifyArc` called every past-peak player with headroom "developing"; with the label
+# meaning "still rising" no non-contender on the season-11 prod snapshot reached 0.70 (max
+# 0.68), so the window could never open. 'Opening' is a team most of whose weighted starters
+# are still climbing.
+TRADE_WINDOW_ASCENT_HIGH = 0.50
 
 # ⚠️ IT MOVES `nowWeight`, WHICH IS THE ONE DIAL THE WHOLE MARKET ALREADY TURNS ON. A
 # closing contender pays up because next season is worse — the alternative to winning now is
@@ -3925,6 +4354,12 @@ TRADE_PICK_PREMIUM_TOP_SLOTS = 3
 #      the PRIME arc, with `TRADE_TOP_PICK_STAR_MIN_TERM` seasons of contract.
 # Future-draft picks are unaffected: their class does not exist yet.
 TRADE_HEADLINE_PICK_SLOTS = 5
+# ⚠️ THE TOP THREE ARE HEADLINE PICKS IN ANY CLASS (owner, 2026-11-04: "a trade for a top 3
+# pick must have a return that guarantees a 4-5 star impact player, not just a bunch of
+# middle picks and average prospects that equal a star player in total value"). This
+# overrides the 2026-10-01 weak-class exception for slots 1-3; slots 4 to
+# TRADE_HEADLINE_PICK_SLOTS stay headline only when the class projects a 5-star there.
+TRADE_HEADLINE_PICK_ALWAYS_SLOTS = 3
 TRADE_HEADLINE_PICK_CEILING = 92
 TRADE_TOP_PICK_PIECE_DECAY = 0.5
 TRADE_TOP_PICK_STAR_RATING = 84
@@ -4073,6 +4508,64 @@ TRADE_MAX_PIECES = 3                # a trade should read as a sentence
 # is what makes an early pick a real asset and gives the market denominations to settle a
 # gap with.
 TRADE_PICK_HORIZON_SEASONS = 2      # how far out a pick may be traded
+
+# What a pick in each slot band typically becomes, shown to fans on trade votes (owner,
+# 2026-11-04: fans could not tell what a traded pick was worth). Rows are
+# ((first, last), median best rating, share reaching 3 stars, share reaching 4 stars): the
+# best rating a drafted player reaches within five seasons. MEASURED on the CURRENT prospect
+# model, not the league's own drafts, which ran under the old one (owner): 200 generated
+# 48-player classes, drafted 32 deep off an average scout's board (vision 0.5; the league
+# averages ~0.6) and developed in the league's average environment (coach development 83,
+# Training Facility level 3; prod season 11: 82.8 and 2.9). ⚠️ It drafts on rating alone,
+# so it ignores position value and need, and it reads the best rating reached rather than a
+# roster spot. Re-measure whenever prospect generation, development or the class size moves:
+#   .venv/bin/python prospect_redraft_check.py --classes 100 --quick --by-slot --seed 1
+# The public consensus projection of the prospect at each slot (index 0 = pick 1), averaged
+# over generated 48-player classes, for a trade vote's star column on a pick whose class does
+# not exist yet. ⚠️ THE SAME MEASURE AS AN UPCOMING PICK'S STARS (the real class prospect's
+# consensus projection), so a future pick and this year's pick at one slot read alike;
+# PICK_OUTCOME_BY_SLOT's best-rating-reached runs a few points higher and would make every
+# future pick look better than the current draft (owner review, 2026-11-04). Re-measure with:
+#   .venv/bin/python prospect_redraft_check.py --consensus-by-slot --classes 200 --seed 1
+PICK_CONSENSUS_BY_SLOT = (93, 90, 89, 88, 87, 86, 85, 84, 84, 83, 83, 82, 82, 81, 81, 80,
+                          80, 79, 79, 78, 78, 77, 77, 77, 76, 76, 75, 75, 75, 74, 74, 73)
+
+# ⚠️ WHAT THE MARKET PRICES A PICK IN A FUTURE DRAFT ON (`trading.pickSlotSkill`, owner
+# 2026-11-04): the ceiling an average GM reads at each class rank (index 0 = pick 1), the
+# same read the draft board and an upcoming pick's price use (`_ceilingRating`: the
+# projection's ceiling at the GM's vision plus its standing scouting error). It replaced
+# an order-statistic formula fitted to the OLD model (32-player classes, no hidden talent),
+# which put pick 24 at 72 and pick 32 at 57 against 80 and 76 here, so the market priced a
+# future late pick at about nothing while the same slot in the upcoming draft was worth a
+# real prospect. Measured at the league's average vision (0.62); 0.45 and 0.85 move it by
+# under a point. Re-measure whenever prospect generation, scouting or the class size moves:
+#   .venv/bin/python prospect_redraft_check.py --ceiling-by-slot 0.62 --classes 200 --seed 1
+PICK_CEILING_BY_SLOT = (95.1, 92.9, 91.5, 90.4, 89.5, 88.8, 88.1, 87.4, 86.8, 86.2, 85.7,
+                        85.2, 84.6, 84.1, 83.7, 83.2, 82.7, 82.3, 81.9, 81.5, 81.0, 80.5,
+                        80.1, 79.7, 79.2, 78.8, 78.4, 78.0, 77.5, 77.1, 76.6, 76.2)
+
+PICK_OUTCOME_BY_SLOT = (
+    ((1, 3), 92, 1.00, 0.99),
+    ((4, 8), 87, 1.00, 0.85),
+    ((9, 16), 84, 0.98, 0.51),
+    ((17, 24), 80, 0.86, 0.13),
+    ((25, 32), 76, 0.57, 0.03),
+)
+
+# ⚠️ NOBODY USED TO WATCH THE CUPBOARD (owner, 2026-11-03: "there should be some decisions to
+# rebuild pick supply"). A team is SHORT when it holds no pick in any of the next
+# TRADE_PICK_SHORT_DRAFTS drafts (the drafts still to be held, so after the draft has run the
+# window starts next season). A short team lists a player it does not need for a return
+# that must include one (`pick_restock`; a contender only in the offseason).
+# ⚠️ THE PREMIUM A SHORT TEAM PUT ON A PICK IT WAS OFFERED (`TRADE_PICK_SCARCITY_PREMIUM`,
+# 1.5x) IS REMOVED (owner, 2026-11-04): once no trade may take a team's last window pick
+# (below), it could only act on a cupboard emptied before that rule.
+TRADE_PICK_SHORT_DRAFTS = 2
+TRADE_PICK_RESTOCK_ENABLED = True   # read lazily, so a harness can switch it off
+# ⚠️ AND NO TRADE MAY TAKE A TEAM'S LAST PICK IN THOSE DRAFTS (owner, 2026-11-04): a
+# bundle skips it (`TradeMarket._assemble`), a restock payment and the draft-day slot sale
+# (`playerManager.findPickBuyer`) need a second one. Pricing the emptied cupboard instead
+# changed nothing measurable, so it was replaced by this rule.
 
 # ⚠️ A FUTURE PICK IS DISCOUNTED BY SLOT, NOT FLAT, and the measurement says why. Variance
 # by slot over 6,000 simulated classes, as a fraction of the surplus that slot delivers:
@@ -4879,7 +5372,11 @@ GAME_FORMAT_DESCRIPTIONS = {
 BASE_FATIGUE_PER_WEEK = 0.0063      # weekly fatigue gain with no Recovery Center
 FATIGUE_RESILIENCE_SCALE = 0.8      # How much resilience reduces fatigue rate
 FATIGUE_RESILIENCE_CEILING = 1.4    # Max multiplier for low-resilience players
-FATIGUE_PHYSICAL_IMPACT = 0.5       # Was 0.6 (owner, 2026-10-05): eased once the Recovery Center made fatigue heavy; the gauge fans see is unchanged
+# 0.5 -> 0.3 (owner, 2026-10-30: rebalance so no single facility carries the set). At 0.5 a
+# level-5 Recovery Center was worth ~4.9 of the full set's ~6.4 wins. The fatigue GAUGE fans
+# see is unchanged (level 0 still ends the season ~0.21 fatigued, level 5 ~0.02); only what
+# that fatigue costs on the field is smaller. Env override for the facility harness.
+FATIGUE_PHYSICAL_IMPACT = float(_os.environ.get('FLOOS_FATIGUE_IMPACT', '0.3'))
 FATIGUE_MENTAL_IMPACT = 0.2         # Was 0.3 — softened to match
 
 # Playoff bye reprieve: the top-2 seeds rest through round 1, so their players
@@ -4904,7 +5401,15 @@ MENTAL_FLOOR_RATIO = 0.85           # 15% max aggregate reduction from baseline
 # auto-win gap without erasing skill order. Profile ratings stay
 # untouched; only `gameAttributes` is compressed. Set factor=1.0 to
 # disable.
-LEAGUE_COMPRESSION_FACTOR = float(_os.environ.get('FLOOS_COMPRESSION', '0.45'))  # 1.0 = none, 0.5 = aggressive
+# ⚠️ OFF since 2026-11-23 (owner). It covered 12 attributes but not the locker-room
+# ones, and until RUN_READS_GAME_ATTRIBUTES it never reached the running game at all,
+# so backs played at full strength while passers and receivers played at 45% of their
+# gap. Measured on the season-16 rosters, 8,000 games a side, off vs 0.45: upsets (a
+# team 3+ worse by average starter rating winning) 36.7% -> 25.6%, 21+ blowouts 18.1%
+# -> 23.2%, one-score games 44.9% -> 39.6%, scoring 41.4 -> 41.1; over 50 full seasons
+# the within-season win SD 4.17 -> 4.89 and the best record took the title 40% -> 44%.
+# With it off, LEAGUE_COMPRESSION_MEAN below does nothing.
+LEAGUE_COMPRESSION_FACTOR = float(_os.environ.get('FLOOS_COMPRESSION', '1.0'))  # 1.0 = none, 0.45 = the old setting
 # Center of the compression curve — this is the effective baseline every player
 # plays at, so it also sets the league's overall scoring level (higher = more
 # offense). Raised 80 -> 84 to recover the scoring the attribute remap cost:
@@ -4954,6 +5459,10 @@ def physicalAttribute(v):
 # time to get lined up and get the ball off. Was implicitly ~7s (a full play), which
 # undercounted the last snap in tight windows.
 FINAL_SNAP_SECS = 2
+# An end-of-game field goal that ties or takes the lead snaps with about this much left
+# (`_classifyTempoIntent` 'setupFG'; the coach's clock IQ moves it up to 2s either way).
+# The kick takes 4-6s and a kickoff takes no time, so the kick ends the game.
+FG_DRAIN_SNAP_TARGET_SECS = 3
 
 # "There is no snap after this one" — the window `_lastSnapBeforeBreak` uses to take a
 # makeable end-of-half field goal on ANY down (`downsPerSeries` is mutable, 3 to 5, so
@@ -5227,6 +5736,9 @@ POWERUP_EXTRA_SWAP = {
     "description": "+1 roster swap to make an additional player change.",
     "price": 50,
 }
+# RETIRED (owner, 2026-11-18): Annulment is no longer needed. Removed from
+# POWERUP_CATALOG so it can't be bought; kept for display of historical purchases.
+# Overrides already written still apply to the week they were bought for.
 POWERUP_MODIFIER_NULLIFIER = {
     "slug": "modifier_nullifier",
     "displayName": "Annulment",
@@ -5265,7 +5777,7 @@ POWERUP_FORTUNES_FAVOR = {
 POWERUP_INCOME_BOOST = {
     "slug": "income_boost",
     "displayName": "Endowment",
-    "description": "+25% on all Floobit income for 4 weeks — fantasy, pick-em, showcase, and supporter dividends.",
+    "description": "+25% on all Floobit income (fantasy, pick-em, showcase, and supporter dividends) for 4 weeks.",
     "price": 100,
     "durationWeeks": 4,
     "seasonLimit": 2,
@@ -5274,10 +5786,10 @@ POWERUP_INCOME_BOOST = {
     "boostMultiplier": INCOME_BOOST_MULTIPLIER,
 }
 
-# extra_swap + temp_flex retired in the fantasy/cards fusion (see notes above) — not
-# listed here so the shop never offers them; their defs remain for historical display.
+# extra_swap + temp_flex retired in the fantasy/cards fusion, modifier_nullifier
+# (Annulment) on 2026-11-18 (see notes above). Not listed here so the shop never
+# offers them; their defs remain for historical display.
 POWERUP_CATALOG = {
-    "modifier_nullifier": POWERUP_MODIFIER_NULLIFIER,
     "temp_card_slot": POWERUP_TEMP_CARD_SLOT,
     "fortunes_favor": POWERUP_FORTUNES_FAVOR,
     "income_boost": POWERUP_INCOME_BOOST,
