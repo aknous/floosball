@@ -2131,6 +2131,13 @@ def _backfillEffectParams(primary: dict, effectName: str) -> bool:
     Returns True if `primary` was changed. Add a case when an effect's keys change; a
     key RENAME with the same meaning belongs here too.
     """
+    if effectName == 'crescendo':
+        # Plain-language pass (2026-11-30): the stored noun was the abbreviation.
+        noun = {'TD': 'touchdown', 'FG': 'field goal'}.get(primary.get('scoreNoun'))
+        if noun:
+            primary['scoreNoun'] = noun
+            return True
+        return False
     if effectName == 'honor_roll':
         changed = False
         maxMult = primary.get('maxMult')
@@ -2272,6 +2279,26 @@ def _refreshCardEffectText():
         "clockwork", "dead_eye", "dominion", "getaway", "iron_man", "landslide",
         "odyssey", "stratosphere", "tenure", "undertaker",
         "beast_of_burden", "custody", "rhythm",
+        # Flavor openers (2026-11-30): too many cards opened "X pays." Text only.
+        "automatic", "no_passengers",
+        # Stat amplifiers name the same stats the cards they feed use (2026-11-30).
+        "surveyor", "stampede",
+        # Plain-language pass (2026-11-30): fewer football abbreviations and terms in card
+        # text (touchdown not TD, field goal not FG, catches not receptions, and so on).
+        # Text only, no mechanic moved; Grinder also stops claiming "half" for its 88% bar.
+        "ace_up_the_sleeve", "air_raid", "alchemy", "altitude", "attention", "automatic",
+        "avalanche", "backfield_buddies", "barrage", "battering_ram", "beast_of_burden",
+        "bombardier", "breakaway", "cadence", "cha_ching", "clockwork", "closer",
+        "coffin_corner", "cornucopia", "crescendo", "custodian", "custody", "dead_eye",
+        "double_trouble", "doubler", "end_zone", "feeding_frenzy", "freight",
+        "garbage_time", "goal_line_vulture", "good_neighbor", "grinder", "gunslinger",
+        "haymaker", "highpoint", "houdini", "house_call", "industrious", "iron_man",
+        "jailbreak", "landslide", "lead_blocker", "leg_day", "marksman", "mismatch",
+        "no_passengers", "on_fire", "paydirt", "pedigree", "pinpoint", "possession",
+        "promised_land", "range", "rhythm", "runback", "safety_blanket", "salvo",
+        "sharpshooter", "slippery", "sniper", "snowball_fight", "spotlight_moment",
+        "squire", "stack", "tenure", "three_pointer", "touchdown_jackpot",
+        "touchdown_pinata", "undertaker", "walk_off", "workhorse",
     }
 
     # Same FullMult → Delta synthesis buildEffectConfig does. Keep these
@@ -2310,6 +2337,10 @@ def _refreshCardEffectText():
             out = out.replace("{statDisplay}", STAT_DISPLAY_NAMES.get(statKey, statKey))
         return _re.sub(r'\{[a-zA-Z_]+\}', '?', out)
 
+    from managers.cardEffects import POSITION_CONDITIONALS
+    conditionalLabels = {(c["stat"], c["threshold"]): c["label"]
+                         for conds in POSITION_CONDITIONALS.values() for c in conds}
+
     conn = engine.connect()
     try:
         rows = conn.execute(text("SELECT id, effect_config FROM card_templates")).fetchall()
@@ -2317,7 +2348,23 @@ def _refreshCardEffectText():
         for row in rows:
             cfg = _json.loads(row[1]) if isinstance(row[1], str) else row[1]
             effectName = cfg.get("effectName", "")
+            # The position match-bonus label is stored on every card and shown in the
+            # points breakdown, so a label reworded in POSITION_CONDITIONALS (plain-language
+            # pass, 2026-11-30) has to be carried onto cards already minted.
+            cond = cfg.get("conditional")
+            labelChanged = False
+            if isinstance(cond, dict):
+                current = conditionalLabels.get((cond.get("stat"), cond.get("threshold")))
+                if current and cond.get("label") != current:
+                    cond["label"] = current
+                    labelChanged = True
             if effectName not in refreshEffects:
+                if labelChanged:
+                    conn.execute(
+                        text("UPDATE card_templates SET effect_config = :cfg WHERE id = :id"),
+                        {"cfg": _json.dumps(cfg), "id": row[0]},
+                    )
+                    updated += 1
                 continue
             primary = cfg.get("primary", {}) or {}
             paramsChanged = _backfillEffectParams(primary, effectName)
@@ -2325,7 +2372,7 @@ def _refreshCardEffectText():
                 cfg["primary"] = primary
             newTooltip = _renderTemplate(EFFECT_TOOLTIPS.get(effectName, ""), primary)
             newDetail = _renderTemplate(EFFECT_DETAIL_TEMPLATES.get(effectName, ""), primary)
-            if (not paramsChanged and cfg.get("tooltip") == newTooltip
+            if (not paramsChanged and not labelChanged and cfg.get("tooltip") == newTooltip
                     and cfg.get("detail") == newDetail):
                 continue
             cfg["tooltip"] = newTooltip
@@ -3500,7 +3547,7 @@ def _seedAchievements():
              "description": "Vault 5 cards of players on your favorite team.",
              "reward_config": {"floobits": 100, "packs": [], "powerups": [], "deferred": False}},
             {"key": "full_spectrum", "name": "Full Spectrum", "category": "collection", "scope": "once", "sort_order": 320, "target": 1,
-             "description": "Vault the base, holographic, prismatic and diamond print of a single player.",
+             "description": "Vault the metallic, holographic, prismatic and diamond print of a single player.",
              "reward_config": {"floobits": 150, "packs": ["grand"], "powerups": [], "components": {"synth": 1}, "deferred": False}},
             {"key": "all_pro_set", "name": "All-Pro Set", "category": "collection", "scope": "once", "sort_order": 330, "target": 1,
              "description": "Vault every All-Pro card from a single season.",
@@ -3740,6 +3787,12 @@ def _seedAchievements():
             {"key": "soothsayer", "name": "Soothsayer", "category": "secret", "scope": "once", "sort_order": 590, "target": 1,
              "description": "Finish #1 overall on the season prognostication leaderboard.",
              "reward_config": {"floobits": 0, "packs": [], "powerups": [], "deferred": False}},
+            {"key": "lions_share", "name": "Lion's Share", "category": "secret", "scope": "once", "sort_order": 585, "target": 1,
+             "description": "Finish #1 on the weekly fantasy leaderboard in half the weeks of a regular season.",
+             "reward_config": {"floobits": 150, "packs": ["grand"], "powerups": [], "components": {"synth": 1}, "deferred": False}},
+            {"key": "wire_to_wire", "name": "Wire to Wire", "category": "secret", "scope": "once", "sort_order": 586, "target": 1,
+             "description": "Finish #1 on the weekly fantasy leaderboard every week of a regular season.",
+             "reward_config": {"floobits": 250, "packs": ["exquisite"], "powerups": [], "components": {"synth": 1}, "deferred": False}},
             {"key": "zenith", "name": "Zenith", "category": "secret", "scope": "once", "sort_order": 600, "target": 1,
              "description": "Earn a Perfect Week and 800+ fantasy points in the same week.",
              "reward_config": {"floobits": 150, "packs": ["grand"], "powerups": [], "components": {"synth": 1}, "deferred": False}},
@@ -3790,7 +3843,7 @@ def _seedAchievements():
              "description": "Set team funding to 100% and receive an end-of-season auto-contribution payout.",
              "reward_config": {"floobits": 100, "packs": [], "powerups": [], "deferred": False}},
             {"key": "completist", "name": "Completist", "category": "secret", "scope": "once", "sort_order": 710, "target": 1,
-             "description": "Own all four editions (base, holographic, prismatic, diamond) of the same player.",
+             "description": "Own the metallic, holographic, prismatic and diamond cards of the same player in one season.",
              "reward_config": {"floobits": 150, "packs": [], "powerups": [], "deferred": False}},
             {"key": "anthology", "name": "Anthology", "category": "secret", "scope": "once", "sort_order": 720, "target": 1,
              "description": "Buy one of every pack type in a single season.",

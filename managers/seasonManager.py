@@ -11436,6 +11436,55 @@ class SeasonManager:
         except Exception as e:
             logger.error(f"Gate revenue accrual failed (s{season} w{week}): {e}")
 
+    @staticmethod
+    def _bankedLineupPlayerIds(session, userId: int, season: int, week: int) -> list:
+        """The players a user's lineup actually scored in a settled week, read from the
+        breakdown banked with the week's card bonus ([] if there is none).
+
+        ⚠️ Not `FantasyRoster` / `FantasyRosterPlayer`: the fusion left those tables
+        unwritten, and Giant Slayer read them, so it could never fire. Not the snapshot's
+        `players` list either, which can carry a 'Prior Lineups' row."""
+        import json as _json
+        from database.models import WeeklyCardBonus
+        row = session.query(WeeklyCardBonus).filter_by(
+            user_id=userId, season=season, week=week).first()
+        if not row or not row.breakdowns_json:
+            return []
+        try:
+            parsed = _json.loads(row.breakdowns_json)
+        except Exception:
+            return []
+        breakdowns = parsed.get("breakdowns", []) if isinstance(parsed, dict) else parsed
+        return list(dict.fromkeys(
+            b.get("playerId") for b in (breakdowns or [])
+            if isinstance(b, dict) and b.get("playerId")))
+
+    def _weeklyFirstPlaceCount(self, session, userId: int, season: int) -> tuple:
+        """(first-place weeks, regular-season weeks): how many regular-season weeks this
+        season the user finished #1 on the weekly fantasy leaderboard, counted from the
+        first-place prize ledger rows (written once per week, so the count survives a
+        restart and includes weeks played before this hook existed)."""
+        from database.models import CurrencyTransaction
+        from sqlalchemy import func
+        from standings_view import regularSeasonWeeks
+        totalWeeks = regularSeasonWeeks(getattr(self.currentSeason, 'schedule', None) or []) or 28
+        return session.query(func.count(func.distinct(CurrencyTransaction.week))).filter(
+            CurrencyTransaction.user_id == userId,
+            CurrencyTransaction.season == season,
+            CurrencyTransaction.transaction_type == 'leaderboard_weekly',
+            CurrencyTransaction.description.like('% #1'),
+            CurrencyTransaction.week >= 1,
+            CurrencyTransaction.week <= totalWeeks,
+        ).scalar() or 0, totalWeeks
+
+    def _checkWeeklyCrownSecrets(self, session, userId: int, season: int) -> None:
+        wins, totalWeeks = self._weeklyFirstPlaceCount(session, userId, season)
+        from managers import achievementManager as _am
+        if wins * 2 >= totalWeeks:
+            _am.unlockSecret(session, userId, "lions_share")
+        if wins >= totalWeeks:
+            _am.unlockSecret(session, userId, "wire_to_wire")
+
     def _awardWeeklyLeaderboardPrizes(self, season: int, week: int) -> None:
         """Award Floobits to top leaderboard performers for the week."""
         from constants import (
@@ -11501,6 +11550,13 @@ class SeasonManager:
                         f'You placed #{weekRank} on the Week {week} leaderboard! +{prize} Floobits',
                         data={'season': season, 'week': week, 'rank': weekRank, 'prize': prize},
                     )
+                    # Secrets — Lion's Share (#1 in half the regular-season weeks) and
+                    # Wire to Wire (#1 every week).
+                    if weekRank == 1:
+                        try:
+                            self._checkWeeklyCrownSecrets(session, userId, season)
+                        except Exception as _e:
+                            logger.warning(f"Weekly crown secrets failed: {_e}")
                     # Achievement hook — Podium tiers (top-3 weekly fantasy finishes)
                     if weekRank <= 3:
                         try:
@@ -11511,17 +11567,13 @@ class SeasonManager:
 
                         # Secret hook — Giant Slayer (top-3 with every roster player ≤3★)
                         try:
-                            from database.models import (
-                                FantasyRoster as _FR, FantasyRosterPlayer as _FRP, Player as _Player,
-                            )
+                            from database.models import Player as _Player
                             from api_response_builders import PlayerResponseBuilder as _PRB
                             from managers import achievementManager as _amGS
+                            lineupIds = self._bankedLineupPlayerIds(session, userId, season, week)
                             rosterRows = (
-                                session.query(_Player)
-                                .join(_FRP, _FRP.player_id == _Player.id)
-                                .join(_FR, _FR.id == _FRP.roster_id)
-                                .filter(_FR.user_id == userId, _FR.season == season)
-                                .all()
+                                session.query(_Player).filter(_Player.id.in_(lineupIds)).all()
+                                if lineupIds else []
                             )
                             if len(rosterRows) >= 6 and all(
                                 _PRB.calculateStarRating(p.player_rating) <= 3 for p in rosterRows
@@ -11885,9 +11937,12 @@ class SeasonManager:
                         seasonFp = round(entry.get('seasonTotal', 0) or 0)
                         if seasonFp > 0:
                             _am.onSeasonFantasyPointsTotal(session, userId, seasonFp, season)
-                        # Secret — Blank (≤20 FP with a full roster of 6)
-                        rosterSize = len(entry.get('players') or [])
-                        if rosterSize >= 6 and weekFp <= 20:
+                        # Secret — Blank (a full lineup of 6 and a tiny week). The bar
+                        # was 20 FP, which no full-lineup week reached from season 13
+                        # to 16 (lowest 37.8 of 1,438); BLANK_MAX_WEEK_FP is ~1.5% of them.
+                        from constants import BLANK_MAX_WEEK_FP
+                        if weekFp <= BLANK_MAX_WEEK_FP and len(
+                                self._bankedLineupPlayerIds(session, userId, season, week)) >= 6:
                             _am.unlockSecret(session, userId, "blank")
                     except Exception as _e:
                         logger.warning(f"FP achievement hooks failed: {_e}")
@@ -14389,9 +14444,17 @@ class SeasonManager:
                     # longer auto-grants. (Existing holders keep it.)
 
                 # Faithful — favorite team missed playoffs 3 seasons in a row (this + prior 2)
-                if season >= 3:
+                # ⚠️ Only fans who signed in this season. Half the league misses the
+                # playoffs every year, so with no activity gate this went to every
+                # dormant account with a favorite team: 128 holders on prod, 13 active.
+                from database.models import Season as _SeasonRow
+                seasonRow = session.query(_SeasonRow).filter_by(season_number=season).first()
+                seasonStart = getattr(seasonRow, 'start_date', None)
+                if season >= 3 and seasonStart is not None:
                     userFavTeams = session.query(User.id, User.favorite_team_id).filter(
                         User.favorite_team_id.isnot(None),
+                        User.last_login_at.isnot(None),
+                        User.last_login_at >= seasonStart,
                     ).all()
                     # Build a lookup of (team_id, season) -> made_playoffs for the relevant window
                     relevantSeasons = [season, season - 1, season - 2]
@@ -14438,6 +14501,16 @@ class SeasonManager:
                 ).all()
                 for (uid,) in liferRows:
                     _am.unlockSecret(session, uid, "lifer")
+
+                # Lion's Share / Wire to Wire catch-up: the weekly hook only runs on a
+                # first-place week, so re-check every weekly winner once at season end.
+                weeklyWinners = session.query(CurrencyTransaction.user_id).filter(
+                    CurrencyTransaction.season == season,
+                    CurrencyTransaction.transaction_type == 'leaderboard_weekly',
+                    CurrencyTransaction.description.like('% #1'),
+                ).distinct().all()
+                for (uid,) in weeklyWinners:
+                    self._checkWeeklyCrownSecrets(session, uid, season)
 
                 session.commit()
             except Exception as e:

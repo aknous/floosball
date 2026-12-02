@@ -12999,10 +12999,10 @@ def selectPack(req: SelectPackRequest, user: _User = Depends(_getCurrentUser)):
         _am.syncCuratorProgress(session, user.id, currentSeason)
         if any(c.get("edition") == "diamond" for c in (result.get("kept") or [])):
             _am.onDiamondOpened(session, user.id, currentSeason)
-        # Secret: Completist (base + holographic + prismatic + diamond of one player).
+        # Secret: Completist (metallic + holographic + prismatic + diamond of one player).
         # ⚠️ Filtered to COLLECTIBLE_EDITIONS rather than counting distinct editions
-        # outright — `standard` is the free no-effect floor print, so a bare "4 distinct"
-        # count completed on standard/base/holo/prismatic, with no diamond anywhere.
+        # outright: `base` is the free no-effect floor print, so a bare "4 distinct"
+        # count could complete with no diamond anywhere.
         try:
             from database.models import UserCard as _UC, CardTemplate as _CT
             from managers.achievementManager import COLLECTIBLE_EDITIONS

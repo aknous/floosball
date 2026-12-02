@@ -22,12 +22,13 @@ from logger_config import get_logger
 
 logger = get_logger("floosball.achievements")
 
-# ⚠️ The four editions a set-completion achievement is asking for. `standard` is
-# EXCLUDED on purpose: it is the no-effect floor print, handed out free with the starter
-# pack, so counting it meant Full Spectrum and Completist could be finished on
-# standard + base + holographic + prismatic — four editions, no diamond, and neither
-# achievement means what it says. Both were written before `standard` existed.
-COLLECTIBLE_EDITIONS = ("base", "holographic", "prismatic", "diamond")
+# ⚠️ The four editions a set-completion achievement is asking for. The no-effect floor
+# print is EXCLUDED on purpose: it is handed out free with the starter pack and never
+# drops from a paid pack. ⚠️ The bottom two rungs were RENAMED (standard -> base,
+# base -> metallic) and this list kept the old "base", which now IS the floor print, so
+# Full Spectrum and Completist asked for the starter print of a diamond-level player:
+# Completist had 0 earns in 17 seasons on prod and nobody owned a season-17 base card.
+COLLECTIBLE_EDITIONS = ("metallic", "holographic", "prismatic", "diamond")
 
 
 def getAchievement(session: Session, key: str) -> Optional[Achievement]:
