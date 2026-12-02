@@ -2048,6 +2048,24 @@ class CarryDice(Carry):
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
 
 
+PURSUIT_CONTAIN = os.environ.get('FLOOS_PURSUIT_CONTAIN', '1') not in ('0', 'False')   # chasers keep him in front (`TackleDice._target`)
+
+
+def _meetOnLine(a, cx, cy, ux, uy, v0, a0, ctop, top, reach, goalX):
+    """Where `a`, at his top speed, first gets his reach on a carrier running from (cx, cy) along (ux, uy), from `v0` on his
+    launch to `ctop` -- or, failing that, where the carrier crosses the goal line. (seconds, yards along the line) or None."""
+    tt = 0.05
+    while tt <= 8.0:
+        dd = FS.launchAdvance(v0, a0, ctop, tt)[0]
+        px, py = cx + ux * dd, cy + uy * dd
+        if math.hypot(px - a.x, py - a.y) <= top * tt + reach:
+            return (tt, dd)
+        if goalX is not None and ux > 0.1 and px >= goalX:
+            return (tt, dd)                   # he cannot catch him in the field: he runs at the goal line
+        tt += 0.05
+    return None
+
+
 class TackleDice(Tackle):
     """The Tackle skill as a lead and a roll: he runs at where the runner will be by the time he gets there, with his
     angle's error rolled by his instinct; face to face he breaks down and takes a side -- the right one by the runner's
@@ -2126,24 +2144,28 @@ class TackleDice(Tackle):
                 rate = (lambda n, dflt: float(pic.rating(car.slot, n, dflt))) if hasattr(pic, 'rating') else (
                     lambda n, dflt: float(getattr(car, n, dflt)))
                 ctop = max(cs, rate('topSpeed', cs))
-                if ctop > cs + 0.3:
+                if ctop > cs + 0.3 or PURSUIT_CONTAIN:
                     a0 = FS.launchOf(rate('agility', 80.0), rate('power', 80.0)) * FS.CARRIER_LAUNCH_SHARE
-                    ux, uy = car.vxs / cs, car.vys / cs
-                    meet = None
-                    tt = 0.05
-                    while tt <= 8.0:
-                        dd = FS.launchAdvance(cs, a0, ctop, tt)[0]
-                        px, py = cx + ux * dd, cy + uy * dd
-                        if math.hypot(px - a.x, py - a.y) <= top * tt + reach:
-                            meet = tt
-                            break
-                        if self.goalX is not None and ux > 0.1 and px >= self.goalX:
-                            meet = tt                 # he cannot catch him in the field: he runs at the goal line
-                            break
-                        tt += 0.05
-                    if meet is not None:
+                    lines = [(car.vxs / cs, car.vys / cs, cs)]
+                    if PURSUIT_CONTAIN and car.vys * car.vys > 0.01 * cs * cs:
+                        # Owner, 2026-12-02: *"the defense needs to be better at containing instead of chasing"*.
+                        # A chaser meets the carrier on the line he is running, and off a catch that is usually toward the
+                        # sideline: when he turns upfield the chaser is behind him (probe, 20+ yd catch-and-runs: of the
+                        # defenders in front at the catch, two in three were run past, mostly 5 yd inside and never within 2).
+                        # He takes the deeper of that meeting and the one if the carrier turns straight upfield, at the
+                        # speed he has going that way: the ball stays in front of him and the sideline does the rest.
+                        # Real league (2 seeds x 30, against 5e63fbcc): points 45.8 -> 43.5, YAC 5.03 -> 4.74 (NFL 4.7),
+                        # Y/A 7.04 -> 6.68, pick-sixes 0.28 -> 0.20 a game (NFL 0.10-0.17), runs unchanged.
+                        lines.append((1.0, 0.0, max(0.0, car.vxs)))
+                    best = None
+                    for ux, uy, v0 in lines:
+                        m = _meetOnLine(a, cx, cy, ux, uy, v0, a0, ctop, top, reach, self.goalX)
+                        if m is not None and (best is None or cx + ux * m[1] > cx + best[0] * best[2]):
+                            best = (ux, uy, m[1], m[0], v0)
+                    if best is not None:
+                        ux, uy, _d, meet, v0 = best
                         t = meet * max(0.2, 1.0 + _rng(pic).gauss(0.0, DICE_ANGLE_SD * (1.0 - skill)))
-                        dd = FS.launchAdvance(cs, a0, ctop, t)[0]
+                        dd = FS.launchAdvance(v0, a0, ctop, t)[0]
                         self.heading = None
                         return (cx + ux * dd, cy + uy * dd)
             tg = (self.goalX - cx) / car.vxs if car.vxs > 0.5 else None
