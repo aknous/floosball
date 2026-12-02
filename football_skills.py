@@ -1611,8 +1611,11 @@ class CoverDeep(FS.Objective):
                 and isinstance(getattr(qb, 'objective', None), FS.Passer):
             # (a drop for a pass: once the ball is handed off, the passer has gone, or it is in the air, he plays that)
             tt = max(0.0, float(getattr(field, 'clock', 0.0)))
-            drop = los + min(DEEP_DROP_MAX, max(self.depth0, 0.0) + 0.5 * DEEP_DROP_ACCEL * tt * tt)
-            dropV = DEEP_DROP_ACCEL * tt if drop < los + DEEP_DROP_MAX else 0.0   # how fast the drop is going back
+            most = DEEP_DROP_MAX
+            if FS.DEEP_FITS_THE_FIELD:
+                most = min(most, max(self.depth0, FS.deepRoom(los, FS.DEEP_THROW_ROOM_SHARE)))   # the field he has (`deepRoom`)
+            drop = los + min(most, max(self.depth0, 0.0) + 0.5 * DEEP_DROP_ACCEL * tt * tt)
+            dropV = DEEP_DROP_ACCEL * tt if drop < los + most else 0.0   # how fast the drop is going back
         if t is None:
             if drop is not None and a.x < drop:
                 a.chosenSpeed = max(0.5, min(DEEP_BACKPEDAL_SHARE * a.topSpeed, dropV + (drop - a.x) * FOLLOW_GAIN))
@@ -1680,7 +1683,10 @@ class CoverDeep(FS.Objective):
                 want = max(want, min(DEEP_BACKPEDAL_SHARE * a.topSpeed if not self.turned else a.topSpeed,
                                      dropV + max(0.0, drop - a.x) * FOLLOW_GAIN))
         elif self.laneY is not None and DEEP_LANE_FLOOR:
-            tx = max(tx, getattr(field, 'los', 0.0) + FS.DEEP_HELP_DEPTH)    # a deep lane is deep (`DEEP_LANE_FLOOR`)
+            floor = FS.DEEP_HELP_DEPTH
+            if FS.DEEP_FITS_THE_FIELD:
+                floor = min(floor, FS.deepRoom(los, FS.DEEP_THROW_ROOM_SHARE))
+            tx = max(tx, los + floor)    # a deep lane is deep (`DEEP_LANE_FLOOR`), in the field there is
         a.chosenSpeed = max(0.5, want)
         self.phase = 'eyes' if e is not None else 'run' if self.turned else 'deep'
         return (tx, ty)

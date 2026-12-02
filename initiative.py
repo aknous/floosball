@@ -629,6 +629,8 @@ class PlayState:
         # ⚠️ NEVER PAST THE END LINE (the snap report, seed 20261058): from the 1 the shell put both safeties fourteen yards
         # deep -- three past the end line -- and the field pulled them back three yards in the first frame
         back = _fs.GOAL_LINE + _fs.ENDZONE_DEPTH - SHELL_END_LINE_ROOM
+        if _fs.DEEP_FITS_THE_FIELD:
+            back = min(back, f.los + _fs.deepRoom(f.los, _fs.DEEP_SNAP_ROOM_SHARE))   # half the room he has (`deepRoom`)
         for s in ('s', 's2'):
             a = f.get(s)
             if a is None or s in self.blitzers:

@@ -3048,7 +3048,8 @@ body.kitroom .wrap { max-width: 1320px; }
 
   // ── names and call-outs, over whichever camera is on ────────────────────────
   const CALL = { 'catch': 'CATCH', 'tackle': 'TACKLE', 'interception': 'PICKED OFF', 'sack': 'SACK', 'recovery': 'RECOVERED',
-    'dropped': 'DROPPED', 'broken up': 'BROKEN UP', 'throw away': 'THROWN AWAY', 'out of bounds': 'OUT OF BOUNDS', 'fair catch': 'FAIR CATCH' };
+    'dropped': 'DROPPED', 'broken up': 'BROKEN UP', 'throw away': 'THROWN AWAY', 'out of bounds': 'OUT OF BOUNDS', 'fair catch': 'FAIR CATCH',
+    'touchback': 'TOUCHBACK', 'shank': 'SHANKED!' };
   let kickCall = null;                                                   // GOOD / NO GOOD, when the ball reaches the posts
   function findKickCall(f, p) {
     kickCall = null;
@@ -3237,8 +3238,10 @@ body.kitroom .wrap { max-width: 1320px; }
       if (ev.kind === 'broken up' && ev.jar) word = 'KNOCKED LOOSE';
       if ((ev.kind === 'dropped' || ev.kind === 'broken up') && ev.tip) word = 'TIPPED';   // and somebody came down with it
       if (ev.kind === 'fumble') word = 'FUMBLE';
-      if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN' })[ev.how];
-      if (ev.who < 0 || !word) continue;
+      // OUT OF BOUNDS at the whistle that says so, over the man who went out (owner, 2026-12-02: callouts so viewers can
+      // tell what is going on -- touchbacks, plays out of bounds, shanked punts)
+      if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN', 'out of bounds': 'OUT OF BOUNDS' })[ev.how];
+      if ((ev.who < 0 && !ev.at) || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
       // ⚠️ A RECOVERY SAYS WHOSE BALL IT IS (owner, 2026-11-25: *"its hard to tell who recovered fumbles"*). The man who falls
       // on it is mostly an unnamed lineman at the bottom of a pile, and RECOVERED did not say for which side, so the call is
@@ -3280,7 +3283,9 @@ body.kitroom .wrap { max-width: 1320px; }
       const age = fxAge(when, tc), span = life + (age - (tc - when));
       if (age < 0 || age > span) continue;
       if (card) html = scoreCard(word, card.side, card.name, pp, age);
-      callOut(lab, word, cls, centre ? { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 } : project(m.P[ev.who].X, m.P[ev.who].Z, 46), age, span, false, team, html);
+      // a call on the ball itself (a touchback, a shank, a kick out of bounds) stands over where the ball is, not a man (`at`)
+      const over = ev.at ? project(toX(ev.at[0] / 10, f.dir), toZ(ev.at[1] / 10, f.dir), 46) : project(m.P[ev.who].X, m.P[ev.who].Z, 46);
+      callOut(lab, word, cls, centre ? { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 } : over, age, span, false, team, html);
     }
     downCalls(lab, m, f, tc);
     ticker(lab, m, f);
@@ -4191,6 +4196,27 @@ body.kitroom .wrap { max-width: 1320px; }
       if (j < 0) j = f.frames.length - 1;
       const b = f.frames[j][1] || (f.frames[j - 1] || [])[1];
       if (b) {
+    // ⚠️ THE KICK'S OWN ENDINGS ARE CALLED (owner, 2026-12-02: *"surface more callouts so viewers can tell whats going on.
+    // things like touchbacks on punts and kicks, plays that go out of bounds, when a punter shanks a punt"*). A kick that
+    // nobody returns has no whistle on its tape, so they are read off the text and where the ball ends, and called over the
+    // ball (`at`). TOUCHBACK: a punt the text calls one (`film_live.rollIntoEndZone` carries it into the end zone), or a
+    // kickoff whose ball ends in the end zone with no whistle (taken knee or through the back). OUT OF BOUNDS: a punt or
+    // kickoff that leaves the field untouched. SHANKED!: a punt the text says was shanked, at the top of its flight.
+    if ((f.kind === 'punt' || f.kind === 'kickoff') && !f.kickCalled) {
+      f.kickCalled = true;                                                  // once a tape: a play loads again for a replay
+      const j = f.frames.length - 1;
+      let lb = null; for (let i = j; i >= 0 && !lb; i--) lb = f.frames[i][1];
+      const whistled = f.events.some(e => e.kind === 'whistle'), caught = /fair catch|returns|muff|downed/i.test(p.text || '');
+      if (lb && (/touchback/i.test(p.text || '') || (f.kind === 'kickoff' && !whistled && lb[0] >= 1000)))
+        f.events.push({ f: j, kind: 'touchback', who: -1, at: [lb[0], lb[1]] });
+      else if (lb && !whistled && !caught && Math.abs(lb[1]) >= 266)
+        f.events.push({ f: j, kind: 'out of bounds', who: -1, at: [lb[0], lb[1]] });
+      if (f.kind === 'punt' && /shanks the punt/i.test(p.text || '')) {
+        let top = -1, hz = -Infinity;
+        f.frames.forEach((r, i) => { if (r[1] && r[1][2] > hz) { hz = r[1][2]; top = i; } });
+        if (top >= 0) f.events.push({ f: top, kind: 'shank', who: -1, at: [f.frames[top][1][0], f.frames[top][1][1]] });
+      }
+    }
         let best = -1, bd = 80;                                            // tenths: within 8 yd of it
         f.team.forEach((tm, k) => { if (tm === aimSide && f.names[String(k)]) { const d = Math.hypot(f.frames[j][0][5 * k] - b[0], f.frames[j][0][5 * k + 1] - b[1]); if (d < bd) { bd = d; best = k; } } });
         if (best >= 0) AIMED = { who: best, from: aimFrom, to: f.frames[j][2] };

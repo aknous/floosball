@@ -10959,6 +10959,7 @@ class Game:
                 rest = pending[i:]
                 break
             row['film'] = t['film']
+            FL.rollIntoEndZone(row)                # a punt touchback seen into the end zone (`rollIntoEndZone`)
             row.setdefault('stats', FL.statsSnapshot(self))
             row['clockSnap'] = t.get('clockSnap')
             rp = FL.replayFor(row)                 # a slow-motion replay of the moment, for a big play (`replayFor`)

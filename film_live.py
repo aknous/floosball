@@ -14,6 +14,7 @@ past the whistle (`initiative.FILM_AFTER_WHISTLE`) runs only after the result is
 ⚠️ A PROTOTYPE'S IMPORT: the tape and the trimming still live in `tools/viewer/` and are imported from there. Before this
 ships they belong in the engine proper."""
 import logging
+import math
 import os
 import sys
 
@@ -283,6 +284,58 @@ def _burst(f, fr, carrier):
         if xs and len(xs) > carrier * 5 and (float(xs[carrier * 5]) - los) * fwd >= 30.0:
             return float(row[2]) + 0.4
     return None
+
+
+# ⚠️ A PUNT TOUCHBACK ROLLS INTO THE END ZONE ON THE BROADCAST (owner, 2026-12-02: *"the ball never actually gets to the
+# endzone on touchbacks, it always stops short, which is confusing"*). The engine decides the touchback the moment the rolling
+# ball crosses the goal line (`punt._untouched`) and the tape ends there, the ball still bouncing on the line. The tape
+# carries on here for the viewer only -- the ball on its last line, slowing, its bounce dying; the players easing up off
+# their last speeds -- so the engine's play is untouched and the game still waits for the whole tape (`filmSeconds`).
+TOUCHBACK_ROLL_SECONDS = 1.0
+TOUCHBACK_ROLL_DECEL = 8.0       # yd/s^2 a bouncing, skidding ball loses
+TOUCHBACK_EASE_SECONDS = 0.35    # how fast the players come off their speed, after the whistle
+
+
+def rollIntoEndZone(row):
+    """Extend a punt touchback's tape (in place) so the ball is seen to roll into the end zone."""
+    f = row.get('film') or {}
+    if f.get('kind') != 'punt' or 'touchback' not in (row.get('text') or '').lower():
+        return
+    fr = f.get('frames') or []
+    if len(fr) < 2 or not fr[-1][1] or not fr[-2][1]:
+        return
+    b0, b1 = fr[-2][1], fr[-1][1]
+    if b1[0] >= 1010:                     # tenths: already a yard into the end zone
+        return
+    dt = float(fr[-1][2]) - float(fr[-2][2])
+    if dt <= 1e-6:
+        return
+    vx, vy = (b1[0] - b0[0]) / dt, (b1[1] - b0[1]) / dt
+    sp = math.hypot(vx, vy)
+    if sp < 1.0:
+        return
+    ux, uy = vx / sp, vy / sp
+    p0, p1 = fr[-2][0], fr[-1][0]
+    n = len(p1) // 5
+    pv = [((p1[5 * k] - p0[5 * k]) / dt, (p1[5 * k + 1] - p0[5 * k + 1]) / dt) for k in range(n)]
+    t0, x, y, z0 = float(fr[-1][2]), float(b1[0]), float(b1[1]), float(b1[2])
+    steps = max(1, int(round(TOUCHBACK_ROLL_SECONDS / dt)))
+    for j in range(1, steps + 1):
+        t = j * dt
+        # the ball: its speed bleeds off (tenths/s), and it never goes past the end line and a yard
+        s = max(0.0, sp - TOUCHBACK_ROLL_DECEL * 10.0 * t)
+        dist = (sp * sp - s * s) / (2.0 * TOUCHBACK_ROLL_DECEL * 10.0)
+        bx, by = x + ux * dist, y + uy * dist
+        if bx > 1110:
+            bx, by = 1110, y + uy * (1110 - x) / max(1e-6, ux)
+        bz = max(0.0, z0 * (1.0 - t / 0.4)) * abs(math.cos(math.pi * t / 0.2))
+        # the players: off their last speed, easing to a stop
+        ease = TOUCHBACK_EASE_SECONDS * (1.0 - math.exp(-t / TOUCHBACK_EASE_SECONDS))
+        pos = list(p1)
+        for k in range(n):
+            pos[5 * k] = int(round(p1[5 * k] + pv[k][0] * ease))
+            pos[5 * k + 1] = int(round(p1[5 * k + 1] + pv[k][1] * ease))
+        fr.append([pos, [int(round(bx)), int(round(by)), int(round(bz)), int(round(bx)), int(round(by))], round(t0 + t, 3)])
 
 
 def filmSeconds(items) -> float:

@@ -8003,6 +8003,24 @@ class Zone:
 HASH_Y = 3.08                    # an NFL hash, yards off the middle of the field
 ENDZONE_DEPTH = 10.0             # goal line to end line
 
+# ⚠️ A DEEP MAN SPLITS THE FIELD THE OFFENSE HAS (owner, 2026-12-02, game 658: on goal-to-go passes *"the covering corners backed up all the way to the back of the
+# endzone, leaving the receiver completely open"*). Every deep landmark was yards past the line -- a safety's 14 at the snap,
+# the drop to 22, a lane's floor of 16 -- so inside the 10 they all ran past the end line and the field stopped them on it:
+# at the throw the sim's deep safeties stood on the end line 87-89% of the time and the deep corners a median 7.7 into the
+# end zone, with the deepest receiver at 2. NFL (BDB 2023 wk 1-8, 457 dropbacks inside the 10): the deepest defender is
+# 1-3 past the goal line at the snap and 3.5-4.7 at the throw, on the end line 2-4% of the time -- about half and 0.6 of
+# the room from the line to the end line. A deep man splits the field the offense has; in the open field these never bind
+# (from about the 25 in). League, 4 seeds x 30: goal-to-go passes 73 -> 67% complete, TD per attempt 52 -> 46% (NFL 52 / 36,
+# 2021-23; still high inside the 6 in every coverage, man included, so not the deep men); points unchanged within noise.
+DEEP_FITS_THE_FIELD = _os.environ.get('FLOOS_DEEP_FITS_FIELD', '1') not in ('0', 'False')
+DEEP_SNAP_ROOM_SHARE = 0.5       # of the line-to-end-line room, the deepest a deep man lines up
+DEEP_THROW_ROOM_SHARE = 0.6      # ...and the deepest his drop or his lane's floor takes him
+
+
+def deepRoom(los: float, share: float) -> float:
+    """Yards past the line a deep landmark may sit: `share` of the room from the line to the end line."""
+    return share * max(0.0, GOAL_LINE + ENDZONE_DEPTH - los)
+
 
 ROUTE_ENDLINE_ROOM = 1.5         # a route breaks this far short of the end line: a foot and a stretch in bounds
 ROUTE_STICKS_PAST = 1.0          # ...and on 3rd/4th down a route that stops sits this far past the sticks
