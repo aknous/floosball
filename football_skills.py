@@ -1835,6 +1835,7 @@ DICE_LANE_SCORES = 10.0                            # a lane into the end zone: t
 DICE_LANE_PAST = 20.0                              # a lane nobody reaches is worth this, straight downfield
 DICE_LANE_DOWNFIELD = os.environ.get('FLOOS_LANE_DOWNFIELD', '1') not in ('0', 'False')   # ...times its downfield share
 DICE_ANGLE_SD = 0.25                               # the spread of a chaser's lead, share of the time to the meeting, at 60
+PURSUIT_LEADS_LAUNCH = os.environ.get("FLOOS_PURSUIT_LEADS_LAUNCH", "1") not in ("0", "False")   # ...by the carrier's launch, not his speed now
 PURSUIT_TRUE_INTERCEPT = True   # a chaser leads the carrier to the true intercept, by the goal line (`TackleDice._target`)
 DICE_READ_RIGHT = 0.75                             # face to face, the chance he takes the side the runner goes, at 80
 DICE_PLANTS = os.environ.get('FLOOS_DICE_PLANTS', '1') not in ('0', 'False')   # a hard change of lane is planted
@@ -2115,6 +2116,36 @@ class TackleDice(Tackle):
                     r = math.sqrt(disc)
                     ts = sorted(x for x in ((-B - r) / (2.0 * A), (-B + r) / (2.0 * A)) if x > 1e-6)
                     ti = ts[0] if ts else None
+            if PURSUIT_LEADS_LAUNCH and cs > 0.5:
+                # ⚠️ HE LEADS THE CARRIER BY THE SPEED HIS LEGS WILL STILL ADD (owner, 2026-12-02, game 592's 82-yard screen:
+                # *"the defense had 4 players stacked in the middle ... they didnt really move enough"*). The solve above holds
+                # the carrier at today's speed, and a man just off a catch is at 2-5 yd/s on his way to 9+: the safeties ran
+                # flat across at a point he went straight past, up the sideline. Now the meeting is on his own launch along his
+                # line, to his top as they rate him. Real league (2 seeds x 30): points 46.4 -> 43.4, YAC 5.10 -> 4.79 (NFL
+                # 4.7), Y/A 7.11 -> 6.66, TDs from 50+ out 0.73 -> 0.58 a game, ypc unchanged (owner: "the drawbacks are fine").
+                rate = (lambda n, dflt: float(pic.rating(car.slot, n, dflt))) if hasattr(pic, 'rating') else (
+                    lambda n, dflt: float(getattr(car, n, dflt)))
+                ctop = max(cs, rate('topSpeed', cs))
+                if ctop > cs + 0.3:
+                    a0 = FS.launchOf(rate('agility', 80.0), rate('power', 80.0)) * FS.CARRIER_LAUNCH_SHARE
+                    ux, uy = car.vxs / cs, car.vys / cs
+                    meet = None
+                    tt = 0.05
+                    while tt <= 8.0:
+                        dd = FS.launchAdvance(cs, a0, ctop, tt)[0]
+                        px, py = cx + ux * dd, cy + uy * dd
+                        if math.hypot(px - a.x, py - a.y) <= top * tt + reach:
+                            meet = tt
+                            break
+                        if self.goalX is not None and ux > 0.1 and px >= self.goalX:
+                            meet = tt                 # he cannot catch him in the field: he runs at the goal line
+                            break
+                        tt += 0.05
+                    if meet is not None:
+                        t = meet * max(0.2, 1.0 + _rng(pic).gauss(0.0, DICE_ANGLE_SD * (1.0 - skill)))
+                        dd = FS.launchAdvance(cs, a0, ctop, t)[0]
+                        self.heading = None
+                        return (cx + ux * dd, cy + uy * dd)
             tg = (self.goalX - cx) / car.vxs if car.vxs > 0.5 else None
             if ti is None or (tg is not None and ti > tg):
                 ti = tg if tg is not None else min(t, 3.0)
