@@ -349,17 +349,28 @@ class Tape:
         flip = bool(getattr(f, 'flipped', False))
         rx, ry = (f.realX, f.realY)
         sg = -1.0 if flip else 1.0
+        # ⚠️ A KICK'S HELD RUSHER IS DRAWN IN HIS BLOCK (owner, 2026-12-02: *"on field goals, it doesnt seem like the defense
+        # makes any attempt to get into the backfield. the players on the edges just sit there"*). The kick protection holds a
+        # rusher who has reached a protector whether or not the two formed an engagement (`FieldState._diceKickForm`): 57% of
+        # those held at the kick had none, so the tape showed a man standing beside a blocker. A dice pair is the block.
+        held = {}
+        for st in (getattr(f, '_dice', None) or {}).values():
+            if st.get('kick') and st.get('b'):
+                held.setdefault(st['r'], st['b'][0])
+                for b in st['b']:
+                    held.setdefault(b, st['r'])
         for slot in self.slots:
             a = f.actors[slot]
             aim = a.heldTarget
             aim = (rx(aim[0]), ry(aim[1])) if aim else None
             lk = FS.lookOf(a)
-            flags = ((1 if a.engagedWith else 0) | (2 if a.wrapping else 0)
+            inBlock = a.engagedWith or (held.get(slot) if a.diceBody else None)
+            flags = ((1 if inBlock else 0) | (2 if a.wrapping else 0)
                      | (4 if a.downFor > 0.0 else 0) | (8 if a.shedding > 0.0 else 0)
                      | (16 if f.ballCarrier == slot else 0)
                      | (32 if getattr(a, 'slipLeft', 0.0) > 0.0 else 0)
                      | (64 if a.wrapping and getattr(a, 'hanging', False) else 0))   # off his feet, holding on (`HANG_ON`)
-            other = a.wrapping or a.engagedWith
+            other = a.wrapping or inBlock
             row.extend((round(rx(a.x) * 10), round(ry(a.y) * 10),
                         round(math.degrees(math.atan2(sg * a.fy, sg * a.fx))),
                         round(a.currentSpeed * 10),

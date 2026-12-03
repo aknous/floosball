@@ -12576,6 +12576,36 @@ def _clockMatters(field, a=None) -> bool:
     return CLOCK_OUT_ENABLED and bool(getattr(getattr(field, 'field', field), 'clockOut', False))
 
 
+# ⚠️ A QUARTERBACK DOES NOT SLIDE SHORT OF A TOUCHDOWN HE CAN TAKE (owner, 2026-12-02: *"the QB scrambled and started to run,
+# got within 2 yards of the endzone, hesitated, and then slid down short of the goal line ... I would have expected the QB
+# to fight to the end zone there"*). The slide asks only whether the man will hit him; near the marker it asks whether he can
+# get there uncut first (`sticksFirst`), and two yards out with a man closing he cannot, so he gave himself up. But a hit
+# on the goal line is not the play ending short of it: a tackled man is carried on (`FORWARD_PROGRESS_YARDS`) and reaches
+# the ball over the line going down (`stretchFor`). He fights when the ground before the first man reaches him, straight
+# at the goal line, and what he gets going down beyond it, put the ball across.
+QB_FIGHTS_FOR_THE_SCORE = _os.environ.get('FLOOS_QB_FIGHTS_FOR_SCORE', '1') not in ('0', 'False')
+
+
+def scoresThroughTheHit(field, a) -> bool:
+    """Running straight at the goal line and taking the first hit there is, does the ball get across."""
+    togo = GOAL_LINE - a.x
+    if togo <= 0.0:
+        return False
+    beyond = FORWARD_PROGRESS_YARDS + stretchReach(a)
+    if togo <= beyond:
+        return True
+    vc = max(1.0, _field.yardsPerSecond(float(getattr(a, 'speed', 80.0))))
+    first = None
+    for d in field.side(DEFENSE):
+        if d.engagedWith is not None or d.downFor > 0.0 or d.wrapping:
+            continue
+        tc = _contactTime(a.x - d.x, a.y - d.y, 1.0, 0.0, vc, _field.yardsPerSecond(float(getattr(d, 'speed', 80.0))),
+                          tacklerReach(d))
+        if tc is not None and (first is None or tc < first):
+            first = tc
+    return first is None or vc * first + beyond >= togo
+
+
 def slideNow(field, a) -> bool:
     """A quarterback gives himself up: past the line, with an unblocked man about to hit him.
 
@@ -12591,6 +12621,8 @@ def slideNow(field, a) -> bool:
         return False                          # (a sneak is a run: he fights for the yard)
     if sticksFirst(field, a) is not None:
         return False                          # the marker is closer than the hit: get there first
+    if QB_FIGHTS_FOR_THE_SCORE and scoresThroughTheHit(field, a):
+        return False                          # the goal line is his even taking the hit: he goes and gets it
     # ⚠️ WHEN EVERY WAY FORWARD IS SHUT, NOT WHEN ONE IS (measured: triggered on the line he was
     # running, he slid on half his scrambles a median 0.3 yards past the line and scramble yards fell
     # 4.0 -> 1.0 -- somebody is always about to meet the way he happens to be heading). He runs away

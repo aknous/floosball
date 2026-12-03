@@ -111,6 +111,9 @@ ONSIDE_COVER_WIDTHS = (-20.3, -17.0, -11.9, -7.0, -4.4, 6.7, 10.9, 17.5, 20.6, 2
 KO_SET_DEPTH = 28.0              # the front sets up this far in front of the catch (NFL front eight at the catch, p50)
 KO_SET_SQUEEZE = 0.7             # ...keeping this share of its width (designed)
 KO_TURN_YARDS = 4.0              # ...and turns to face the coverage this close to his spot (designed)
+KO_SET_IN_FRONT = FS._os.environ.get('FLOOS_KO_SET_IN_FRONT', '1') not in ('0', 'False')   # the front never sets up past the coverage (`KickoffSet.target`)
+KO_SET_CUSHION = 3.0             # yards in front of the coverage's leading man the front keeps (designed)
+KO_SET_MIN_DEPTH = 5.0           # ...and never closer to the catch than this (designed)
 # ⚠️ HOW DEEP IN HIS END ZONE HE WILL BRING ONE OUT IS HIS NERVE, NOT A RATE. NFL 2018-20: from five or more deep 1.9%
 # came out, from 0-5 deep 37%, from the field of play nearly all. A careful returner takes a knee on anything in the
 # end zone; the boldest brings it out from four yards deep. Designed, inside what the NFL shows.
@@ -308,7 +311,18 @@ class KickoffSet(FS.Objective):
         if b is None:
             return None
         cx, cy, _cz = b.posAt(PU.catchMoment(b))
-        return (cx + self.depth, cy + self.width * KO_SET_SQUEEZE)
+        x = cx + self.depth
+        if KO_SET_IN_FRONT:
+            # ⚠️ NEVER UPFIELD OF THE COVERAGE (owner, 2026-12-02: *"on some kickoffs, the receiving team doesnt block anyone
+            # and the entire kicking team swarms the ball carrier"*). On a pooch the ball hangs 5-6 s and comes down short,
+            # so the coverage is 15 yards off at the catch (a deep kick: 31), and a spot 28 in front of the catch is where
+            # the front already stood: the coverage ran past it, and at the catch every blocker's man was between him and
+            # the ball (harness, 600 pooch kicks: blockers engaged p50 2, 3 or fewer on 79%). He keeps the coverage in
+            # front of him: his spot gives ground ahead of its leading man, never closer to the catch than he can block.
+            cov = [d.x for d in real.side(FS.DEFENSE) if d.slot != 'k' and d.downFor <= 0.0]
+            if cov:
+                x = max(cx + KO_SET_MIN_DEPTH, min(x, min(cov) - KO_SET_CUSHION))
+        return (x, cy + self.width * KO_SET_SQUEEZE)
 
     # ⚠️ HE TURNS ROUND AT HIS SPOT AND FACES THE COVERAGE (owner, 2026-10-02: *"the entire receiving team rushes towards
     # the ball carrier instead of trying to block"*). Running back to set up, his hips and eyes went with his feet, so at
