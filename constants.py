@@ -5559,6 +5559,7 @@ NO_HUDDLE_PRESNAP_SECS = 6    # base; coach clock IQ moves it +/-2 and jitter +/
 NO_HUDDLE_PRESNAP_FLOOR = 4   # below the 8s huddle floor on purpose — that floor IS a huddle
 NO_HUDDLE_IQ_SPREAD = 4       # +/-2 across the clock-IQ range, half the huddle's spread
 NO_HUDDLE_JITTER = 1          # +/-1, against the huddle's +/-3
+NO_HUDDLE_CRITICAL_SECS = 30  # inside this, out of timeouts with the clock against them, the next call is already made (`Game._noTimeToSpare`)
 
 # ⚠️ THE TIGHT END IS THE SECURITY BLANKET, and the menu restriction alone did not make
 # him one. Restricting to short/medium moved TE involvement only 67.2% -> 64.8% of called

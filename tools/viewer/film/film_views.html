@@ -3259,6 +3259,13 @@ body.kitroom .wrap { max-width: 1320px; }
       // ⚠️ TOUCHDOWN IS THE SCORING CLUB'S OWN CHIP (owner, 2026-11-26: *"make the touchdown callout more prominent like the
       // turnover callout"*), as BALL! is, a size up, and it stays a little longer
       // ...and it is the screen's, not the scorer's: a splash in the middle of the field (owner, the same day: *"I'm looking for
+    // NO HUDDLE, over the quarterback as the offense gets to the line in a hurry-up gap (`postGap`), in the offense's colour
+    if (state.phase === 'post' && END && END.hurry && !kickCamOn()) {
+      const q = f.pos.indexOf('QB'), age = state.wait - NO_HUDDLE_CALL_AT;
+      const word = (gapOf(state.idx) || {}).urgent ? 'CLOCK RUNNING!' : 'NO HUDDLE';
+      if (q >= 0 && m.P[q] && age >= 0 && age <= 1.8)
+        callOut(lab, word, 'team', project(m.P[q].X, m.P[q].Z, 46), age, 1.8, false, teams[END.offTeam].color);
+    }
       // it to be in the center of the screen"*)
       // ...and it is TOUCHDOWN!, with the scoring club's crest and the scorer's name (owner, 2026-11-27). A man the film has
       // no name for (an unnamed lineman falling on a loose ball in the end zone) leaves the name off.
@@ -3849,10 +3856,10 @@ body.kitroom .wrap { max-width: 1320px; }
       let lat = null;
       const up = e.kneeling ? e.kneeling : e.sliding ? 0.75 + hash(k, 1) * 0.35 : e.down ? (e.slow ? 1.0 : 0.5) + hash(k, 1) * 1.6 : 0;
       // walk (or hustle) from where he stopped to a point, setting off at `start`: the farther he has to go, the faster
-      const travel = (G, start, fast) => {
+      const travel = (G, start, fast, pace) => {
         const wx = G.X - cX, wz = G.Z - cZ, d = Math.hypot(wx, wz);
         // (a gap that cuts to the line-up has no need to get there in time: nobody runs a long way back, `cutting`)
-        const sp = fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(cutting(state.idx) ? 5.0 : d > 30 ? 7.5 : 6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
+        const sp = pace != null ? pace : fast ? 5.5 + hash(k, 4) * 1.8 : Math.min(cutting(state.idx) ? 5.0 : d > 30 ? 7.5 : 6.5, 1.3 + d * 0.16) * (0.85 + hash(k, 3) * 0.3);
         if (tau <= start || d < 0.25) return null;
         const go = Math.min(d, (tau - start) * sp);
         return { X: cX + wx / d * go, Z: cZ + wz / d * go, dx: wx, dz: wz, moving: go < d - 0.05, sp };
@@ -3871,6 +3878,12 @@ body.kitroom .wrap { max-width: 1320px; }
         X = ri.x0 + (ri.x1 - ri.x0) * ease; Z = ri.z0 + (ri.z1 - ri.z0) * ease; dx = ri.x1 - ri.x0;
         const cs = E.celeb && E.celeb.scorer;
         pose = u < 1 ? 'run' : 'celebrate'; speed = u < 1 ? 6 : 0;
+  const HURRY_SET_LEAD = 3.5;      // seconds before the snap a no-huddle offense is set at the line (`postGap`)
+  const HURRY_JOG = 3.2, HURRY_SPRINT = 7.0;   // yd/s: back to the line with time to spare, and with none
+  const HURRY_DOWN_AT = 1.5;       // seconds before the snap the line goes down into its stance and the rest set
+  const UMP_IN = 1.0, UMP_LEAVE = 1.6, UMP_BACK = 5.5;   // the umpire over the spot from a second after the whistle; out of the way
+  const NO_HUDDLE_CALL_AT = 1.6;   // seconds after the whistle the NO HUDDLE call goes up
+  const HURRY_QB_CYCLE = 2.6;      // seconds: the quarterback points out the defense once a cycle, and looks it over between
         if (u < 1) lat = f.dir * (ri.z1 - ri.z0);
         if (cs && u < 1 && cs.highStep && has('highStep')) { pose = 'highStep'; setFrame = Math.floor(tau * 8) % 4; lat = null; }
         else if (cs && u >= 1) {
@@ -3907,10 +3920,41 @@ body.kitroom .wrap { max-width: 1320px; }
       } else {                                                            // back to the huddle, or to his side of the ball
         const rush = E.hurry && team === E.offTeam;                       // no huddle: up and straight to the line (`endOf`)
         const start = rush ? Math.max(0.35, up + 0.3) + hash(k, 2) * 0.35 : Math.max(0.7, up + 0.45) + hash(k, 2) * 0.9 + (mc ? CELEB_SECS : 0);
-        const m = travel(E.goals[k], start, rush);
+        // ⚠️ THE NO-HUDDLE IS PLAYED OUT, NOT WAITED OUT (owner, 2026-12-02: *"when teams are in hurry up, they still stand around
+        // while the sim calls the next play, and it looks odd"*). The gap is the game's clock, in real time (12-16 s, about the
+        // NFL's two-minute drill), and the offense sprinted to the line in three seconds and stood there for the rest. Now
+        // they hustle back at the pace that has them set `HURRY_SET_LEAD` before the snap -- a jog when there is time, a
+        // sprint when there is none -- and at the line the hurry-up happens: the quarterback points out the defense and looks
+        // it over, the receivers and backs look to the sideline for the call, the line waits up on its hands and goes down
+        // into its stance as the snap comes.
+        // ⚠️ ...AND WITH NO TIME TO SPARE THEY SPRINT, AND GO (owner, the same day: *"the team has to hustle to the ball and
+        // snap it as soon as possible"*): out of timeouts with the clock against them the call is already in (`gap.urgent`,
+        // `Game._noTimeToSpare`), so nobody looks to the sideline and the line goes straight down.
+        const urgent = rush && !!(gapOf(state.idx) || {}).urgent;
+        let pace = null;
+        if (rush) {
+          const G = E.goals[k], d = Math.hypot(G.X - cX, G.Z - cZ);
+          const by = Math.max(start + 0.6, gapLen(state.idx) - HURRY_SET_LEAD - hash(k, 12) * 0.8);
+          pace = urgent ? HURRY_SPRINT : Math.max(HURRY_JOG, Math.min(HURRY_SPRINT, d / (by - start)));
+        }
+        const m = travel(E.goals[k], start, rush, pace);
         if (m) { X = m.X; Z = m.Z; dx = m.dx; pose = m.moving ? (m.sp > 2.8 ? 'run' : 'walk') : 'stand'; speed = m.moving ? m.sp : 0; if (m.moving) lat = f.dir * m.dz; }
         else pose = speed > 1.5 ? 'run' : 'stand';
-        if (pose === 'stand' && rush && m) { lat = null; dx = E.nextSnap.dir; }   // at the line, looking at the defense
+        if (pose === 'stand' && rush && m) {                             // at the line, the hurry-up
+          lat = null; dx = E.nextSnap.dir;
+          const left = urgent ? 0 : gapLen(state.idx) - tau, pos = f.pos[k];
+          if (pos === 'QB' && urgent) {
+            if (has('pointFwd') && (tau % 1.2) < 0.5) { pose = 'pointFwd'; setFrame = 1; }   // waving them up to the line
+          } else if (pos === 'QB') {
+            const c = (tau + hash(k, 13) * 2) % HURRY_QB_CYCLE;
+            if (c < 0.9 && has('pointFwd')) { pose = 'pointFwd'; setFrame = c < 0.2 ? 0 : 1; }
+            else lat = Math.sin(tau * 1.3 + k) * 0.8;                     // looking the defense over, one side and the other
+          } else if (LINEMEN.has(pos)) {
+            pose = left <= HURRY_DOWN_AT && has('stance') ? 'stance' : has('ready') ? 'ready' : 'stand';
+          } else if (left > HURRY_DOWN_AT) {
+            dx = E.nextSnap.dir * 0.25; lat = f.dir * (-HALF - Z);          // to the sideline, for the call
+          } else pose = setPose(pos, X) || pose;
+        }
         else if (pose === 'stand') {
           const away = E.huddle && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
           lat = away ? null : f.dir * (E.gather.Z - Z);                   // looking at the middle of the huddle, across the field or along it
@@ -3954,6 +3998,15 @@ body.kitroom .wrap { max-width: 1320px; }
     return { P, carrier, ball: f.tee ? teeBall(f) : null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
   function currentModel() {
+    // ⚠️ THE UMPIRE SPOTS THE BALL, AND THE SNAP WAITS ON HIM (owner, 2026-12-02, the no-huddle: they stood at the line with
+    // nothing to say why). The NFL's quickest offense still waits for the ball to be spotted and the umpire to get out of the
+    // way (about 11 s from the whistle to the snap with no timeouts in the last 0:30, NFL 2018-23). In a no-huddle gap he
+    // stands over the new spot until `UMP_LEAVE` before the snap, then steps back into the defense.
+    if (E.hurry && !official && E.nextSnap) {
+      const dir = E.nextSnap.dir, losX = toX(E.nextSnap.los / 10, dir), left = gapLen(state.idx) - tau;
+      const z = Math.max(-6, Math.min(6, E.spot.Z)), away = Math.max(0, Math.min(UMP_BACK, (UMP_LEAVE - left) * 4.5));
+      if (tau >= UMP_IN) official = { X: losX + dir * (0.9 + away), Z: z + away * 0.35, left: dir > 0 };
+    }
     if (state.rpPast != null) return postGap(state.rpPast);              // a replay past the whistle (`film_live.REPLAY_PAST`)
     if (state.phase === 'pre') return preModel(state.wait);
     if (state.phase === 'post') return kickCamOn() ? kickAfter(postModel(state.wait), state.wait) : postModel(state.wait);

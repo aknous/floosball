@@ -2499,6 +2499,26 @@ class Game:
         # so gate on it rather than re-deriving the urgency from score and clock.
         return intent == 'hurryUp' and base <= LAST_SNAP_HUDDLE_SECS
 
+    def _noTimeToSpare(self) -> bool:
+        """The clock is all the offense has and nothing left to stop it with: the end of a half or the game inside
+        `NO_HUDDLE_CRITICAL_SECS`, no timeouts, and the clock against it (the end of the first half at any score, else not
+        ahead).
+
+        ⚠️ THE CALL IS ALREADY MADE (owner, 2026-12-02: *"situations where there is literally no time to spare. the team has
+        to hustle to the ball and snap it as soon as possible and either run a play or spike the ball"*). A two-minute
+        offense goes into the drill with its next plays called, so with nothing left to stop the clock it gets to the line
+        and snaps at once: the no-huddle at its floor, no coach's read, no jitter. NFL 2018-23, the last 0:30 with no
+        timeouts after an in-bounds play: about 11 s from the whistle to the snap, against about 15 s with more time left;
+        here 4 s of it, against the no-huddle's usual 6, on top of the dead-ball charge (`_deadBallSecs`)."""
+        from constants import NO_HUDDLE_CRITICAL_SECS
+        isHome = self.offensiveTeam is self.homeTeam
+        if (self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining) > 0:
+            return False
+        kind, secs = self._periodEnd()
+        if kind is None or secs > NO_HUDDLE_CRITICAL_SECS:
+            return False
+        return kind == 'half' or self._clockMargin() <= 0
+
     def _noHuddlePreSnapSecs(self) -> int:
         """The pre-snap drain for a no-huddle snap.
 
@@ -2512,6 +2532,8 @@ class Game:
         """
         from constants import (NO_HUDDLE_PRESNAP_SECS, NO_HUDDLE_PRESNAP_FLOOR,
                                NO_HUDDLE_IQ_SPREAD, NO_HUDDLE_JITTER)
+        if self._noTimeToSpare():
+            return NO_HUDDLE_PRESNAP_FLOOR
         coach = getattr(self.offensiveTeam, 'coach', None)
         gameIQ = self._coachClockIQ(coach)
         iqOffset = round(-NO_HUDDLE_IQ_SPREAD * (gameIQ - 0.5))
@@ -11088,8 +11110,11 @@ class Game:
         self._gapTimeouts = []
         extra = 0.0
         if 'gap' not in it:                       # (a period's first snap after the clock ran out in the huddle: written)
-            hurry = bool(((getattr(self.play, 'insights', None) or {}).get('tempo') or {}).get('noHuddle'))
+            tempo = (getattr(self.play, 'insights', None) or {}).get('tempo') or {}
+            hurry = bool(tempo.get('noHuddle'))
             g = FL.gapFor(it.get('clockEnd'), self.gameClockSeconds, hurry, tos)
+            if g['hurry'] and tempo.get('urgent'):
+                g['urgent'] = True                # nothing to stop the clock with: they sprint to the line (`_noTimeToSpare`)
             if g['hurry'] and it.get('replay'):   # no replay when they stay at the line: the clock runs in real time
                 extra -= float(it.pop('replay').get('secs') or 0.0)
             g['idx'] = len(items) - 1
@@ -15652,6 +15677,7 @@ class Game:
             finalTime = self._clampToFrameBuzzer(finalTime)
             if hasattr(self, 'play') and self.play is not None and 'tempo' in self.play.insights:
                 self.play.insights['tempo']['noHuddle'] = True
+                self.play.insights['tempo']['urgent'] = self._noTimeToSpare()
                 self.play.insights['tempo']['finalSeconds'] = finalTime
             return finalTime
 
