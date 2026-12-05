@@ -7168,6 +7168,9 @@ class SeasonManager:
             logger.info("Step 6: Free agency draft")
             await self._processFreeAgency()
 
+            # Held washouts the draft let go (mid-draft once their slot filled, or at its end).
+            self._recordHeldWashoutReleases()
+
             # STEP 6.5: Validate roster/FA integrity after draft too — defensive,
             # in case new mismatches were introduced during picks.
             self._validateRosterIntegrity()
@@ -7194,6 +7197,13 @@ class SeasonManager:
         # Single completion gate so a future phase-aware resume skips them on
         # restart instead of double-training and double-inducting.
         if not self._isOffseasonStepComplete('training_and_finalize'):
+            # A held washout must never reach training or a season in a pipeline: the FA
+            # draft releases every one, this is the backstop (a draft that did not run).
+            try:
+                self.playerManager.releaseHeldWashouts(everyone=True)
+                self._recordHeldWashoutReleases()
+            except Exception as e:
+                logger.error(f"Held washout release failed: {e}")
             # STEP 7: Player offseason training (after FA draft so new signings train with their coach)
             # Prospects train through their drafting team's coach/funding too, so coaches
             # with strong playerDevelopment and MEGA-market teams grow pipelines faster.
@@ -8869,7 +8879,10 @@ class SeasonManager:
         is weighed here against the free agent the team can expect at its pick.
         Returns promotion dicts in the shape the broadcast/log path expects.
         """
-        prospects = list(getattr(team, 'prospects', []) or [])
+        from managers.playerManager import isHeldWashout
+        # A held washout (step 3.78 kept him for an open slot) is the FA draft's to place or
+        # release, never this pass's: no cut is made for a player whose window is over.
+        prospects = [p for p in (getattr(team, 'prospects', []) or []) if not isHeldWashout(p)]
         if washoutOnly:
             # Step 3.78's pass (`_promoteWashoutProspects`): only the prospects this
             # offseason's window advance is about to release.
@@ -8931,6 +8944,17 @@ class SeasonManager:
                     # step 3.78 is decided now, against the free agent this team can
                     # expect at its pick, since he is released before the draft.
                     if not washoutOnly:
+                        continue
+                    # ⚠️ AND NOW EVEN A WASHOUT WAITS FOR THE DRAFT (owner, 2026-12-04,
+                    # revoking the 2026-10-17 rule above): `_advanceProspectWindow` holds him
+                    # through the FA draft instead of releasing him, so the draft's own
+                    # comparison decides it against the free agents actually left, and the
+                    # worst the team ends up with is him. Prod season 17: the Midnights let
+                    # Bodie The Dog (WR, 77) go here because they expected an ~82 at pick 12.
+                    from constants import HOLD_WASHOUT_FOR_OPEN_SLOT
+                    from managers.playerManager import PlayerManager
+                    if HOLD_WASHOUT_FOR_OPEN_SLOT and PlayerManager.committedProspect(
+                            self.playerManager, team, [prospect]) is None:
                         continue
                     fa = brain.expectedFreeAgent(prospect.position, team=team, coach=coach,
                                                  pickDepth=pickDepth)
@@ -9157,6 +9181,22 @@ class SeasonManager:
 
         logger.info("Free agency complete")
     
+    def _recordHeldWashoutReleases(self) -> None:
+        """Put held washouts released since the last call on the offseason board."""
+        rels = getattr(self.playerManager, '_heldWashoutReleases', None) or []
+        self.playerManager._heldWashoutReleases = []
+        teamManager = self.serviceContainer.getService('team_manager')
+        abbr = {t.name: getattr(t, 'abbr', '') for t in (getattr(teamManager, 'teams', None) or [])}
+        for rel in rels:
+            self._offseasonTransactions.append({
+                'type': 'prospect_release',
+                'team': rel.get('fromTeam'),
+                'teamAbbr': abbr.get(rel.get('fromTeam'), ''),
+                'playerId': rel.get('playerId'),
+                'player': rel.get('name'), 'position': rel.get('position'),
+                'rating': rel.get('rating'),
+            })
+
     def _dropRecapEvent(self, eventType, playerId) -> None:
         """Remove this season's recap row of `eventType` for a player, best-effort."""
         if playerId is None or not self.currentSeason:

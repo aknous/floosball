@@ -83,14 +83,16 @@ PROMOTERS = [
 ]
 for path, fn in PROMOTERS:
     expect(f"{fn} stamps the promotion", 'stampPromotion(' in _funcSource(path, fn))
-expect("_attemptRosterFill promotes only through the stamping helper",
-       '_promoteProspectIntoSlot(' in _funcSource('managers/playerManager.py', '_attemptRosterFill')
-       and 'is_prospect = False' not in _funcSource('managers/playerManager.py', '_attemptRosterFill'))
+# The turn's body is `_attemptRosterFillTurn` (`_attemptRosterFill` wraps it to release held
+# washouts, owner 2026-12-04).
+expect("_attemptRosterFillTurn promotes only through the stamping helper",
+       '_promoteProspectIntoSlot(' in _funcSource('managers/playerManager.py', '_attemptRosterFillTurn')
+       and 'is_prospect = False' not in _funcSource('managers/playerManager.py', '_attemptRosterFillTurn'))
 
 
 # ── every cut site consults it ──────────────────────────────────────────────
 CUTTERS = [
-    ('managers/playerManager.py', '_attemptRosterFill',
+    ('managers/playerManager.py', '_attemptRosterFillTurn',
      'the FA draft upgrade cut (the reported path)'),
     ('managers/frontOfficeBrain.py', 'rankCutCandidates',
      "the GM's cut-for-upgrade sweep"),

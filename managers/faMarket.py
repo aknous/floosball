@@ -457,6 +457,15 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                 bestFa = max(fas, key=lambda f: brain.decisionValue(f, coach, team=team), default=None)
                 try:
                     takes = committed is not None or brain.prospectTakesSlot(best, bestFa, coach, team)
+                    if not takes:
+                        # A held washout is the floor (owner, 2026-12-04): he takes the slot
+                        # when he beats the free agent even if a newer prospect does not.
+                        from managers.playerManager import isHeldWashout
+                        held = [p for p in pros if isHeldWashout(p) and p is not best]
+                        if held:
+                            floor = max(held, key=lambda p: brain.seasonRating(p, coach, team))
+                            if brain.prospectTakesSlot(floor, bestFa, coach, team):
+                                best, takes = floor, True
                 except Exception:
                     takes = bestFa is None
                 if takes:
@@ -598,11 +607,23 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                         # prospect, the deal covers the seasons left on his window.
                         cands = fas[:FA_LIST_LENGTH]
                         term = None
-                        if pros:
+                        # A held washout has no window left to protect (he is released
+                        # once the slot fills), so the deal is an ordinary one.
+                        from managers.playerManager import isHeldWashout
+                        windowPros = [p for p in pros if not isHeldWashout(p)]
+                        if windowPros:
                             from constants import PROSPECT_DEVELOPMENT_WINDOW
-                            best = max(pros, key=lambda p: brain.seasonRating(p, coach, team))
+                            best = max(windowPros, key=lambda p: brain.seasonRating(p, coach, team))
                             term = max(1, int(PROSPECT_DEVELOPMENT_WINDOW)
                                        - int(getattr(best, 'prospect_seasons', 0) or 0))
+                        # ⚠️ THE HELD WASHOUT IS THE FLOOR (owner, 2026-12-04): only a free
+                        # agent who beats him is worth a bid here. With nobody better the
+                        # slot stays open and the fill step after the market promotes him.
+                        held = [p for p in pros if isHeldWashout(p)]
+                        if held:
+                            heldFloor = max(held, key=lambda p: brain.seasonRating(p, coach, team))
+                            cands = [f for f in cands
+                                     if not brain.prospectTakesSlot(heldFloor, f, coach, team)]
                         baseline, release, relSal, relFee = None, None, 0, 0
                     else:
                         # An upgrade: never anyone signed or re-signed this offseason,

@@ -26,6 +26,7 @@ See docs/TRADING_PLAN.md §3.
 """
 
 from managers import payroll
+from managers.playerManager import isHeldWashout
 import logging
 
 import trading
@@ -1342,6 +1343,8 @@ class TradeMarket:
                 continue
             if self._isCommittedProspect(team, prospect):
                 continue
+            if isHeldWashout(prospect):
+                continue        # a held washout is a floor for an open slot, not an asset
             if self._believedCeiling(team, prospect) <= REPLACEMENT_RATING:
                 continue        # nobody pays for a prospect barely above replacement
             pos = getattr(getattr(prospect, 'position', None), 'name', '')
@@ -2584,6 +2587,10 @@ class TradeMarket:
             # nor one the plan let a starter walk for (step 3, docs/TEAM_PLAN.md stage 3):
             # paying with him empties a slot the team already gave its starter up for
             if self._isCommittedProspect(team, prospect):
+                continue
+            # nor a held washout: his window is over and he is only the floor for an open
+            # slot until the FA draft fills it
+            if isHeldWashout(prospect):
                 continue
             # ⚠️ READ BY THE CLUB VALUING HIM, NOT THE ONE HOLDING HIM (2026-11-02). The seller
             # used to price a prospect it was being offered through the BUYER's scouting,

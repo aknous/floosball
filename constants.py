@@ -2211,6 +2211,12 @@ FORM_TRAIT_SCALE = float(_os.environ.get('FLOOS_FORM_TRAIT_SCALE', '2.0'))
 # are eligible for promotion when a starter slot opens up.
 PROSPECT_SLOT_CAP_PER_POSITION = 2  # Each team may hold at most N prospects per position
 PROSPECT_DEVELOPMENT_WINDOW = 3     # Max offseasons a prospect can remain in the pipeline before forced release
+# A prospect washing out while his team has an open slot at his position is HELD through the
+# FA draft rather than released at step 3.78 (owner, 2026-12-04): the team keeps him until it
+# has signed the free agent it wanted, then lets him go, so the worst it ends up with at that
+# slot is the prospect it already has. Revokes the 2026-10-17 rule that decided his open slot
+# at step 3.78 against the free agent the team expected at its pick.
+HOLD_WASHOUT_FOR_OPEN_SLOT = True
 PROSPECT_PROMOTION_RATING_THRESHOLD = 70  # Fallback auto-promote if best prospect meets this rating
 ROOKIE_DRAFT_CLASS_SIZE = 24        # Rookies generated per season (one per team max)
 
