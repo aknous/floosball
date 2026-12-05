@@ -62,7 +62,6 @@ def init_db():
     _seedAchievements()
     _collapseLiveGenerationalNames()
     _backfillProspectContracts()
-    _restoreHeldWashoutsS17()
     _backfillHomeTeams()
     _backfillFacilityRankings()
     _backfillTradeMoves()
@@ -4173,73 +4172,6 @@ def _backfillProspectContracts():
     except Exception as e:
         session.rollback()
         logger.warning(f"Prospect-contract backfill failed: {e}")
-    finally:
-        session.close()
-
-
-_HELD_WASHOUTS_MARKER = 'held_washouts_restored_s17'
-# (player id, team id) released at season 17's step 3.78 with an open slot at their position,
-# read from the Dec 4 prod backup (`drafting_team_id` just before the release).
-_HELD_WASHOUTS_S17 = (
-    (560, 20),      # Bodie The Dog, WR, Midnights
-    (540, 24),      # Hotdogs Pagan, WR, Classics
-    (532, 32),      # Bronk Hunknar, K, Sodas (traded from the Monuments)
-)
-
-
-def _restoreHeldWashoutsS17():
-    """ONE-SHOT (owner, 2026-12-04): put season 17's washouts back in their pipelines as
-    held washouts (`playerManager.isHeldWashout`), as `HOLD_WASHOUT_FOR_OPEN_SLOT` would
-    have, so the FA draft can promote each one if no better free agent is left at his
-    team's pick and releases him once the slot is filled.
-
-    Only in season 17's offseason, after step 3.78 and before the FA draft; otherwise it
-    just writes the marker. Each player must still be an unsigned free agent and his
-    team's slot must still be open, or he is left as he is. Runs before the players load,
-    so the in-memory save cannot overwrite it."""
-    import json
-    from database.models import Player, AppSetting, SimulationState
-    session = SessionLocal()
-    try:
-        if session.query(AppSetting).filter(AppSetting.key == _HELD_WASHOUTS_MARKER).first():
-            return
-        state = session.query(SimulationState).first()
-        try:
-            steps = set(json.loads(state.offseason_completed_steps or '[]')) if state else set()
-        except Exception:
-            steps = set()
-        due = (state is not None and int(state.current_season or 0) == 17
-               and bool(state.in_offseason) and 'prospect_window' in steps
-               and 'fa_draft' not in steps)
-        restored = []
-        if due:
-            slotsAt = {1: 1, 2: 1, 3: 2, 4: 1, 5: 1}
-            for pid, teamId in _HELD_WASHOUTS_S17:
-                p = session.query(Player).filter(Player.id == pid).first()
-                if p is None or p.team_id is not None or p.is_prospect \
-                        or (p.prospect_seasons or 0) < 3 or p.service_time == 'Retired':
-                    logger.info(f"Held-washout restore: skipping player {pid} (no longer a free agent)")
-                    continue
-                pos = int(p.position or 0)
-                rostered = session.query(Player).filter(
-                    Player.team_id == teamId, Player.position == pos,
-                    Player.is_prospect.is_(False)).count()
-                if rostered >= slotsAt.get(pos, 1):
-                    logger.info(f"Held-washout restore: skipping {p.name} (team {teamId}'s slot is filled)")
-                    continue
-                p.is_prospect = True
-                p.drafting_team_id = teamId
-                p.team_id = None
-                p.free_agent_years = 0
-                restored.append(p.name)
-        session.add(AppSetting(key=_HELD_WASHOUTS_MARKER,
-                               value=', '.join(restored) if restored else ('none' if due else 'not due')))
-        session.commit()
-        for name in restored:
-            logger.info(f"Held-washout restore: {name} back in his team's pipeline through the FA draft")
-    except Exception as e:
-        session.rollback()
-        logger.warning(f"Held-washout restore failed: {e}")
     finally:
         session.close()
 
