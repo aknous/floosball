@@ -531,35 +531,58 @@ def test_nobody_is_cut_for_a_prospect_who_is_not_finally_promoted():
 # because the only promotion pass after step 3 was the FA kickoff, after the release.
 
 
-def test_washout_pass_promotes_a_prospect_about_to_be_released():
+def _holdRule(on):
+    import constants
+    constants.HOLD_WASHOUT_FOR_OPEN_SLOT = on
+
+
+def test_washout_pass_leaves_an_open_slot_to_the_fa_draft():
+    """owner, 2026-12-04 (revokes the 2026-10-17 open-slot call below): a washout with an
+    open slot is HELD through the FA draft (`_advanceProspectWindow`), so step 3.78 makes
+    no open-slot promotion. The draft promotes him whenever the best free agent left is no
+    better, and releases him once the slot is filled (test_held_washout.py)."""
     washout = FakeBrainPlayer('Lizardo', 86, position=Position.TE)
     washout.prospect_seasons = LAST
     team = StubTeam({'qb': 1, 'rb': 1, 'wr1': 1, 'wr2': 1, 'te': None, 'k': 1}, [washout])
     brain = StubBrain()
     brain.expectedFa = FakeBrainPlayer('Dunebuggy', 77, position=Position.TE)
     sm = StubSM(brain, StubPlayerManager())
-    promotions = sm._promoteProspectsAutonomously(team, washoutOnly=True)
-    assert [p['name'] for p in promotions] == ['Lizardo']
-    assert team.rosterDict['te'] is washout and washout.is_prospect is False
-    print("PASS a washing-out prospect goes into the open slot before the release")
-
-
-def test_washout_pass_lets_him_go_when_the_market_has_better():
-    """He is released before the FA draft, so his open-slot decision is made here,
-    against the free agent this team can expect at its pick (owner, 2026-10-17)."""
-    washout = FakeBrainPlayer('Bodie', 64, position=Position.WR)
-    washout.prospect_seasons = LAST
-    team = StubTeam({'qb': 1, 'rb': 1, 'wr1': 1, 'wr2': None, 'te': 1, 'k': 1}, [washout])
-    brain = StubBrain()
-    brain.expectedFa = FakeBrainPlayer('Veteran', 74, position=Position.WR)
-    sm = StubSM(brain, StubPlayerManager())
     assert sm._promoteProspectsAutonomously(team, washoutOnly=True) == []
-    assert team.rosterDict['wr2'] is None and washout.is_prospect is True
-    # ...but one projecting to be as good this season still takes it.
-    washout.seasonNext = 75
-    assert [p['name'] for p in sm._promoteProspectsAutonomously(team, washoutOnly=True)] \
-        == ['Bodie']
-    print("PASS the washout pass weighs the free agent the team can expect")
+    assert team.rosterDict['te'] is None and washout.is_prospect is True
+    print("PASS a washing-out prospect's open slot waits for the FA draft")
+
+
+def test_without_the_hold_the_washout_pass_decides_the_open_slot():
+    """`HOLD_WASHOUT_FOR_OPEN_SLOT` off: the 2026-10-17 rule. He is released before the FA
+    draft, so his open-slot decision is made here, against the free agent this team can
+    expect at its pick."""
+    _holdRule(False)
+    try:
+        lizardo = FakeBrainPlayer('Lizardo', 86, position=Position.TE)
+        lizardo.prospect_seasons = LAST
+        team = StubTeam({'qb': 1, 'rb': 1, 'wr1': 1, 'wr2': 1, 'te': None, 'k': 1}, [lizardo])
+        brain = StubBrain()
+        brain.expectedFa = FakeBrainPlayer('Dunebuggy', 77, position=Position.TE)
+        sm = StubSM(brain, StubPlayerManager())
+        assert [p['name'] for p in sm._promoteProspectsAutonomously(team, washoutOnly=True)] \
+            == ['Lizardo']
+        assert team.rosterDict['te'] is lizardo and lizardo.is_prospect is False
+
+        washout = FakeBrainPlayer('Bodie', 64, position=Position.WR)
+        washout.prospect_seasons = LAST
+        team = StubTeam({'qb': 1, 'rb': 1, 'wr1': 1, 'wr2': None, 'te': 1, 'k': 1}, [washout])
+        brain = StubBrain()
+        brain.expectedFa = FakeBrainPlayer('Veteran', 74, position=Position.WR)
+        sm = StubSM(brain, StubPlayerManager())
+        assert sm._promoteProspectsAutonomously(team, washoutOnly=True) == []
+        assert team.rosterDict['wr2'] is None and washout.is_prospect is True
+        # ...but one projecting to be as good this season still takes it.
+        washout.seasonNext = 75
+        assert [p['name'] for p in sm._promoteProspectsAutonomously(team, washoutOnly=True)] \
+            == ['Bodie']
+    finally:
+        _holdRule(True)
+    print("PASS without the hold, the washout pass weighs the expected free agent")
 
 
 def test_washout_pass_leaves_prospects_with_time_left_for_the_kickoff():

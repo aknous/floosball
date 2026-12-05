@@ -68,6 +68,32 @@ def _stampSigningSalary(player) -> None:
         payroll.stampSalary(player)
 
 
+def isHeldWashout(player) -> bool:
+    """A prospect past his window kept in the pipeline through the FA draft as the fallback
+    for an open slot at his position (`HOLD_WASHOUT_FOR_OPEN_SLOT`, owner 2026-12-04).
+
+    Derived, not stored: `_advanceProspectWindow` releases every prospect who reaches the
+    window EXCEPT these, so a prospect still in a pipeline at the window is one. That makes
+    it survive a restart between step 3.78 and the FA draft with nothing extra persisted
+    (`is_prospect`, `prospect_seasons` and `drafting_team_id` are all saved).
+
+    He is only a floor for that slot: never traded, never cut for, never counted against
+    the pipeline cap, and released the moment his position has no open slot left
+    (`PlayerManager.releaseHeldWashouts`)."""
+    from constants import PROSPECT_DEVELOPMENT_WINDOW
+    return (bool(getattr(player, 'is_prospect', False))
+            and int(getattr(player, 'prospect_seasons', 0) or 0) >= int(PROSPECT_DEVELOPMENT_WINDOW))
+
+
+_POS_TO_SLOTS = {1: ('qb',), 2: ('rb',), 3: ('wr1', 'wr2'), 4: ('te',), 5: ('k',)}
+
+
+def openSlotsAt(team, posValue) -> int:
+    """How many of the team's roster slots at this position are empty."""
+    roster = getattr(team, 'rosterDict', None) or {}
+    return sum(1 for s in _POS_TO_SLOTS.get(posValue, ()) if roster.get(s) is None)
+
+
 def stampPromotion(player, season) -> None:
     """Mark that this prospect was promoted onto a roster in THIS offseason.
 
@@ -3322,6 +3348,10 @@ class PlayerManager:
             team.freeAgencyComplete = False
             team._draftFilledSlots = set()
 
+        heldLists = {1: freeAgentQbList, 2: freeAgentRbList, 3: freeAgentWrList,
+                     4: freeAgentTeList, 5: freeAgentKList}
+        self.releaseHeldWashouts(teams, faLists=heldLists)
+
         logger.info(f"Free agency starting with {len(self.freeAgents)} free agents and {len(teams)} teams")
 
         # The DIRECTIVE PHASE that used to run here is gone. It signed the players a
@@ -3379,6 +3409,8 @@ class PlayerManager:
                         teamAbbr = getattr(team, 'abbr', team.name[:3].upper())
                         eventLog.append({'type': 'team_complete', 'team': team.name, 'teamAbbr': teamAbbr})
         
+        self.releaseHeldWashouts(teams, faLists=heldLists, everyone=True)
+
         # Reset all teams' free agency complete status for next season
         for team in teams:
             team.freeAgencyComplete = False
@@ -3522,6 +3554,22 @@ class PlayerManager:
             # leaving it would make every slot filled in season N permanently un-upgradable.
             team._draftFilledSlots = set()
 
+        # A held washout whose slot was filled before the draft (the free agency market, a
+        # trade) has nothing left to be the fallback for: release him into the pool now.
+        heldLists = {1: freeAgentQbList, 2: freeAgentRbList, 3: freeAgentWrList,
+                     4: freeAgentTeList, 5: freeAgentKList}
+
+        def _releaseEvents(rels):
+            byName = {t.name: t for t in teams}
+            for rel in rels:
+                t = byName.get(rel['fromTeam'])
+                yield {'type': 'prospect_release', 'team': rel['fromTeam'],
+                       'teamAbbr': getattr(t, 'abbr', rel['fromTeam'][:3].upper()),
+                       'playerId': rel['playerId'], 'player': rel['name'],
+                       'position': rel['position'], 'rating': rel['rating']}
+
+        yield from _releaseEvents(self.releaseHeldWashouts(teams, faLists=heldLists))
+
         # Build directive queues per team (ordered list of target player IDs)
         freeAgentLists = {
             'qb': freeAgentQbList, 'rb': freeAgentRbList,
@@ -3645,6 +3693,10 @@ class PlayerManager:
                         teamsComplete += 1
                         team.freeAgencyComplete = True
                         yield {'type': 'team_complete', 'team': team.name, 'teamAbbr': teamAbbr}
+
+        # The draft is over: a held washout still in a pipeline (his team never reached a
+        # turn that needed him) washes out now, before training and the next trade pass.
+        yield from _releaseEvents(self.releaseHeldWashouts(teams, faLists=heldLists, everyone=True))
 
         # Cleanup — keep freeAgencyComplete=True so REST endpoint reports draftComplete correctly
         for player in self.freeAgents:
@@ -5425,8 +5477,11 @@ class PlayerManager:
         return out
 
     def countTeamProspectsAtPosition(self, team, position) -> int:
-        """How many prospects this team already holds at a given Position enum."""
-        return sum(1 for p in getattr(team, 'prospects', []) if p.position == position)
+        """How many prospects this team already holds at a given Position enum. A held
+        washout (`isHeldWashout`) does not count: he is leaving once the FA draft fills
+        his slot, so he must not block the rookie draft from taking a prospect there."""
+        return sum(1 for p in getattr(team, 'prospects', [])
+                   if p.position == position and not isHeldWashout(p))
 
     def hasOpenProspectSlot(self, team, position) -> bool:
         """True if the team can hold another prospect at this position."""
@@ -6291,16 +6346,54 @@ class PlayerManager:
         unchanged — 'washout' is implied by the prospect_seasons counter, not a
         separate flag). Returns a summary dict for logging/broadcasting.
         """
-        from constants import PROSPECT_DEVELOPMENT_WINDOW
+        from constants import PROSPECT_DEVELOPMENT_WINDOW, HOLD_WASHOUT_FOR_OPEN_SLOT
         teamManager = self.serviceContainer.getService('team_manager')
         released = []
+        held = []
         retained = 0
         if not teamManager:
-            return {"released": [], "retained": 0}
+            return {"released": [], "held": [], "retained": 0}
         for team in teamManager.teams:
             keep = []
             for prospect in list(getattr(team, 'prospects', [])):
                 prospect.prospect_seasons = (getattr(prospect, 'prospect_seasons', 0) or 0) + 1
+            # ⚠️ A WASHOUT WITH A VACANCY AT HIS POSITION IS HELD, NOT RELEASED (owner,
+            # 2026-12-04). Prod season 17: the Midnights released Bodie The Dog (WR, 77) here
+            # with a WR slot open, because the free agent they expected at their pick read
+            # better. Held, he stays the team's until the FA draft fills that slot with
+            # someone it wanted more, and takes the slot himself whenever the best free
+            # agent left on its board is no better (`_attemptRosterFill`). A slot the plan
+            # has committed to another prospect is not a vacancy. Best washout first when
+            # there are more of them than open slots.
+            vacancies = {}
+            if HOLD_WASHOUT_FOR_OPEN_SLOT:
+                for posValue in _POS_TO_SLOTS:
+                    others = [p for p in getattr(team, 'prospects', [])
+                              if p.position.value == posValue
+                              and int(getattr(p, 'prospect_seasons', 0) or 0) < PROSPECT_DEVELOPMENT_WINDOW]
+                    committed = 1 if self.committedProspect(team, others) is not None else 0
+                    vacancies[posValue] = max(0, openSlotsAt(team, posValue) - committed)
+            ordered = sorted(getattr(team, 'prospects', []),
+                             key=lambda p: -float(getattr(p, 'playerRating', 0) or 0))
+            holdIds = set()
+            for prospect in ordered:
+                if prospect.prospect_seasons >= PROSPECT_DEVELOPMENT_WINDOW \
+                        and vacancies.get(prospect.position.value, 0) > 0:
+                    vacancies[prospect.position.value] -= 1
+                    holdIds.add(id(prospect))
+            for prospect in list(getattr(team, 'prospects', [])):
+                if id(prospect) in holdIds:
+                    keep.append(prospect)
+                    held.append({
+                        "playerId": prospect.id, "name": prospect.name,
+                        "position": prospect.position.name,
+                        "rating": round(getattr(prospect, 'playerRating', 0), 1),
+                        "team": team.name,
+                    })
+                    logger.info(f"Prospect window: {team.name} holds {prospect.name} "
+                                f"({prospect.position.name}, {getattr(prospect, 'playerRating', 0)}) "
+                                f"through the FA draft as the fallback for its open slot")
+                    continue
                 if prospect.prospect_seasons >= PROSPECT_DEVELOPMENT_WINDOW:
                     # Release: flip flags, move to FA pool. Prospects who wash
                     # out never played a pro game — keep them at Rookie service
@@ -6325,9 +6418,78 @@ class PlayerManager:
                     keep.append(prospect)
                     retained += 1
             team.prospects = keep
-        if released:
-            logger.info(f"Prospect window: released {len(released)} washouts, {retained} prospects retained")
-        return {"released": released, "retained": retained}
+        if released or held:
+            logger.info(f"Prospect window: released {len(released)} washouts, held {len(held)} "
+                        f"for an open slot, {retained} prospects retained")
+        return {"released": released, "held": held, "retained": retained}
+
+    def _washOut(self, prospect, team, faLists=None) -> dict:
+        """Release a prospect at the end of his window into the free agent pool (and into
+        the FA draft's working list for his position, `faLists` {posValue: list}), priced
+        onto every other team's draft board so the draft can sign him."""
+        prospect.is_prospect = False
+        prospect.drafting_team_id = None
+        prospect.team = 'Free Agent'
+        prospect.freeAgentYears = 0
+        prospect.seasonsPlayed = 0
+        prospect.serviceTime = FloosPlayer.PlayerServiceTime.Rookie
+        if prospect in (getattr(team, 'prospects', None) or []):
+            team.prospects.remove(prospect)
+        if prospect not in self.freeAgents:
+            self.freeAgents.append(prospect)
+        posList = (faLists or {}).get(prospect.position.value)
+        if posList is not None and prospect not in posList:
+            posList.append(prospect)
+            posList.sort(key=lambda p: getattr(p, 'playerRating', 0), reverse=True)
+        boards = getattr(self, '_faDraftBoards', None) or {}
+        brain = getattr(self, '_faBrain', None)
+        if boards and brain is not None:
+            teamManager = self.serviceContainer.getService('team_manager')
+            for other in (getattr(teamManager, 'teams', None) or []):
+                board = boards.get(getattr(other, 'id', None))
+                if board is None:
+                    continue
+                board.pop(prospect.id, None)       # was priced there as a prospect
+                if other is team:
+                    continue                       # his team just let him go
+                try:
+                    if brain.willSignWith(prospect, other):
+                        board[prospect.id] = brain.freeAgentValue(
+                            prospect, getattr(other, 'coach', None), team=other)
+                except Exception:
+                    pass
+        return {
+            "playerId": prospect.id,
+            "name": prospect.name,
+            "position": prospect.position.name,
+            "rating": round(getattr(prospect, 'playerRating', 0), 1),
+            "fromTeam": team.name,
+        }
+
+    def releaseHeldWashouts(self, teams=None, faLists=None, everyone: bool = False) -> list:
+        """Release held washouts (`isHeldWashout`) whose position has no open slot left, or
+        all of them (`everyone`, at the end of the FA draft). Returns the release dicts and
+        appends them to `self._heldWashoutReleases` for the offseason feed."""
+        if teams is None:
+            teamManager = self.serviceContainer.getService('team_manager')
+            teams = getattr(teamManager, 'teams', None) or []
+        out = []
+        for team in teams:
+            for prospect in list(getattr(team, 'prospects', None) or []):
+                if not isHeldWashout(prospect):
+                    continue
+                if not everyone and openSlotsAt(team, prospect.position.value) > 0:
+                    continue
+                rel = PlayerManager._washOut(self, prospect, team, faLists)
+                logger.info(f"Prospect window: {team.name} releases held washout "
+                            f"{prospect.name} ({prospect.position.name}, {rel['rating']})"
+                            + ("" if everyone else ", its slot is filled"))
+                out.append(rel)
+        if out:
+            if getattr(self, '_heldWashoutReleases', None) is None:
+                self._heldWashoutReleases = []
+            self._heldWashoutReleases.extend(out)
+        return out
 
     def _leftThisTeamThisOffseason(self, player, team) -> bool:
         """True if this player was just released by THIS team this offseason —
@@ -6384,6 +6546,27 @@ class PlayerManager:
     def _attemptRosterFill(self, team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
                           freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
                           eventLog=None, allowUpgrades: bool = True) -> bool:
+        """One FA draft turn for this team (`_attemptRosterFillTurn`), then release any held
+        washout whose position this turn left with no open slot (owner, 2026-12-04: the team
+        keeps him until it has the player it wanted). Released here, mid-draft, he goes into
+        the working lists, so the teams still picking can sign him."""
+        complete = PlayerManager._attemptRosterFillTurn(
+            self, team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
+            freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
+            eventLog=eventLog, allowUpgrades=allowUpgrades)
+        for rel in PlayerManager.releaseHeldWashouts(self, [team], faLists={
+                1: freeAgentQbList, 2: freeAgentRbList, 3: freeAgentWrList,
+                4: freeAgentTeList, 5: freeAgentKList}):
+            if eventLog is not None:
+                eventLog.append({'type': 'prospect_release', 'team': team.name,
+                                 'teamAbbr': getattr(team, 'abbr', team.name[:3].upper()),
+                                 'playerId': rel['playerId'], 'player': rel['name'],
+                                 'position': rel['position'], 'rating': rel['rating']})
+        return complete
+
+    def _attemptRosterFillTurn(self, team, teams, freeAgentQbList, freeAgentRbList, freeAgentWrList,
+                               freeAgentTeList, freeAgentKList, freeAgencyDict, leagueHighlights,
+                               eventLog=None, allowUpgrades: bool = True) -> bool:
         """Sign or promote the best player available — comparing FAs *and*
         the team's prospects across all open roster slots.
 
@@ -6590,6 +6773,26 @@ class PlayerManager:
             return (fa is None or float(getattr(prospect, 'playerRating', 0) or 0)
                     >= float(getattr(fa, 'playerRating', 0) or 0))
 
+        def _slotProspect(posProspects, bestFa):
+            """(prospect, takes): who this position's open slot goes to among the team's
+            prospects against `bestFa`. The plan's committed prospect, else the better
+            player this season; if he loses to the free agent, a HELD WASHOUT who does not
+            still takes it (owner, 2026-12-04: he is the floor). Replay of prod season 17:
+            the Midnights drafted Babel Nutley (WR, 73 today, the better projection), he
+            lost to a 76 free agent, and the 76 signed over Bodie The Dog (77)."""
+            committed = PlayerManager.committedProspect(self, team, posProspects)
+            if committed is not None:
+                return committed, True
+            best = max(posProspects, key=_seasonRating)
+            if _prospectTakes(best, bestFa):
+                return best, True
+            held = [p for p in posProspects if isHeldWashout(p) and p is not best]
+            if held:
+                floor = max(held, key=_seasonRating)
+                if _prospectTakes(floor, bestFa):
+                    return floor, True
+            return best, False
+
         def _gather(applyReleaseBlock, applyBoard=True):
             cands = []  # (slot, player, kind) where kind ∈ {'fa', 'prospect', 'upgrade'}
             windowTerms.clear()
@@ -6602,16 +6805,18 @@ class PlayerManager:
                         cands.append((slot, bestFa, 'fa'))
                     continue
                 # The better player this season among the team's own prospects, or the
-                # one the plan has taking over.
-                committed = PlayerManager.committedProspect(self, team, posProspects)
-                best = committed or max(posProspects, key=_seasonRating)
-                if committed is not None or _prospectTakes(best, bestFa):
+                # one the plan has taking over, or a held washout as the floor.
+                best, takes = _slotProspect(posProspects, bestFa)
+                if takes:
                     cands.append((slot, best, 'prospect'))
                 else:
                     cands.append((slot, bestFa, 'fa'))
-                    left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(
-                        getattr(best, 'prospect_seasons', 0) or 0)
-                    windowTerms[(slot, getattr(bestFa, 'id', None))] = (max(1, left), best)
+                    # A held washout has no window left: he is released once this slot is
+                    # filled, so the free agent signs an ordinary deal.
+                    if not isHeldWashout(best):
+                        left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(
+                            getattr(best, 'prospect_seasons', 0) or 0)
+                        windowTerms[(slot, getattr(bestFa, 'id', None))] = (max(1, left), best)
             return cands
 
         # ⚠️ A PROMOTION DOES NOT COST THE PICK (owner, 2026-10-24: "it does feel a bit
@@ -6628,11 +6833,11 @@ class PlayerManager:
                 posProspects = [p for p in prospects if p.position.value == posVal]
                 if not posProspects:
                     continue
-                committed = PlayerManager.committedProspect(self, team, posProspects)
-                best = committed or max(posProspects, key=_seasonRating)
                 bestFa = _bestFaFor(POS_TO_FALIST.get(posVal, []), True, True)
-                if committed is None and not _prospectTakes(best, bestFa):
+                best, takes = _slotProspect(posProspects, bestFa)
+                if not takes:
                     continue
+                committed = PlayerManager.committedProspect(self, team, posProspects)
                 if committed is not None:
                     logger.info(f"Team plan: {team.name} promotes {best.name} "
                                 f"({getattr(best, 'playerRating', 0)}) as planned"
