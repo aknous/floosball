@@ -62,9 +62,12 @@ def _playWithProbe(index):
     origMomentum, origFormat = game._applyMomentumEvent, game.formatPlayText
 
     def momentum(*a, **kw):
+        # once a play: a lost muff is a big swing too (its win probability is now priced on the punt, 2026-12-07), so the
+        # big-play momentum bonus fires a second event on the same play, after its text, which must not re-arm the probe
         if game.play is not None and getattr(game.play, 'isFumbleLost', False) \
-                and getattr(game.play, 'puntAction', None) == 'muff':
+                and getattr(game.play, 'puntAction', None) == 'muff' and pending.get('play') is not game.play:
             pending['before'] = _counters(game)
+            pending['play'] = game.play
         return origMomentum(*a, **kw)
 
     def fmt(*a, **kw):

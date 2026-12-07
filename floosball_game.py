@@ -1800,6 +1800,62 @@ class Game:
                 + FINAL_SNAP_SECS)
         return self._offenseEffectiveSecs() - need
 
+    def _scoresLast(self) -> bool:
+        """True when an offense that needs to score at the end of the game has the clock to do it at a normal huddle,
+        so it huddles and lets the clock run instead of racing: it scores last and leaves the other side as little as it
+        can to answer.
+
+        ⚠️ SCORE, AND SCORE LAST (owner, 2026-12-07: *"teams need to take into account their field position when running no
+        huddle. especially late in the 4th. the objective is to score and also leave as little time left as possible for the
+        other team to answer. I see teams go no huddle with 90+ seconds left, get a quick score, and allow the other team an
+        opportunity. obviously this is dependent on the coach as well"*). Under 2:00 any team behind or tied was in the
+        drill wherever the ball was, and the drill is no-huddle on a running clock, so a team at the opponent's 15 with 1:40
+        played like one at its own 20. NFL 2018-23, down 4-8 in the last 2:00: no-huddle on 10% of snaps inside the 20,
+        21% at the 21-40, 23% midfield, 21% in its own half; the sim 27 / 44 / 32 / 20%.
+
+        The drive's need is `_driveSecsNeeded` (to the kick when a field goal does it, else the end zone) priced at a
+        normal late-game huddle (`SCORE_LAST_PRESNAP_SECS`: NFL late huddles run 25 s snap to snap, 22 with no huddle),
+        with `SCORE_LAST_CUSHION_SECS` for a down that goes nowhere. While the clock left covers it, the offense huddles
+        (`_classifyTempoIntent`), plays no hurry-up calls (`_isHurryUp`) and throws no sideline routes for the clock; once
+        it no longer does, the drill is back. Seeing it is the coach's call, once a drive (`SCORE_LAST_READ_BASE` +
+        the rest x clock IQ), as `_isFgSecuredDrain`. Off in chess clock and under the Drive Clock (their own clocks set
+        the pace) and in Frames (its frame rules own the tempo)."""
+        from constants import (SCORE_LAST_ENABLED, SCORE_LAST_PRESNAP_SECS, SCORE_LAST_CUSHION_SECS, SCORE_LAST_WINDOW_SECS,
+                               SCORE_LAST_READ_BASE)
+        if not SCORE_LAST_ENABLED:
+            return False
+        if getattr(self.format, 'key', '') == 'chess_clock' or self._driveClockActive() or self._frameDecisionDiff() is not None:
+            return False
+        kind, secs = self._periodEnd()
+        if kind not in ('game', 'half') or secs > SCORE_LAST_WINDOW_SECS or secs <= 0:
+            return False
+        margin = self._clockMargin()
+        # ⚠️ AND AT THE END OF THE HALF (owner, the same day, game 131: *"the broads had all 3 timeouts and they were close to
+        # the red zone and about 2 minutes to play and they went no huddle hurry up. why?"*). Scoring early in the half's
+        # last two minutes hands the other side a possession before the break just the same; there is no lead to protect,
+        # so it applies at any score, and the drive is priced to the end zone (the half is played for the touchdown, the
+        # kick its fallback). NFL 2018-23, Q2 1:00-2:00: no-huddle on 5% of snaps inside the 20, 14% at the 21-40, 20%
+        # midfield, 15% in his own half.
+        if (kind == 'game' and margin > 0) or self._isGarbageTime(margin):
+            return False
+        if kind == 'half' and self._halfKneelOut():
+            return False
+        isHome = self.offensiveTeam is self.homeTeam
+        timeouts = self.homeTimeoutsRemaining if isHome else self.awayTimeoutsRemaining
+        spare = secs - self._driveSecsNeeded(timeouts, margin, kind, presnap=SCORE_LAST_PRESNAP_SECS,
+                                             forTouchdown=kind == 'half') - SCORE_LAST_CUSHION_SECS
+        if spare < 0:
+            return False
+        self._scoreLastSpare = spare if kind == 'game' else 0    # (the half's huddle stays at the base pace: `_classifyTempoIntent`)
+        driveKey = (id(self.offensiveTeam), getattr(self, '_drivesBy', {}).get(id(self.offensiveTeam), 0), self.currentQuarter)
+        cached = getattr(self, '_scoreLastRead', None)
+        if cached is not None and cached[0] == driveKey:
+            return cached[1]
+        coach = getattr(self.offensiveTeam, 'coach', None)
+        read = _random.random() < SCORE_LAST_READ_BASE + (1.0 - SCORE_LAST_READ_BASE) * self._coachClockIQ(coach)
+        self._scoreLastRead = (driveKey, read)
+        return read
+
     def _isFgSecuredDrain(self) -> bool:
         """True when an offense already in comfortable field-goal range, tied or within a
         field goal at the end of the game or of a frame, should run the clock rather than
@@ -2947,7 +3003,7 @@ class Game:
         # we WANT the clock running so the FG ends the game with no time left.
         # Same for a go-ahead TD being held back: an out-of-bounds catch stops the clock,
         # which is exactly what the drain is trying to avoid.
-        if self._isFgDrainMode() or self._isTdDrainMode() or self._isFgSecuredDrain():
+        if self._isFgDrainMode() or self._isTdDrainMode() or self._isFgSecuredDrain() or self._scoresLast():
             return False
 
         clockIQ = self._coachClockIQ(coach)
@@ -4101,6 +4157,26 @@ class Game:
             return 1.0
         return 1.0 - 0.9 * min(1.0, (pressure - 0.5) / 0.5)
 
+    def _halfKneelOut(self) -> bool:
+        """Does this offense let the first half run out (`constants.HALF_KNEEL_RATE`): deep in its own end, 0:45 or less
+        left in Q2, read once a drive at its first snap in that window, at the NFL's rate. When it does it kneels (a run if
+        a kneel risks a safety), with no hurry-up and no timeouts (`playCaller`, `_isHurryUp`)."""
+        if self.currentQuarter != 2 or self._frameSecsRemaining() is not None:
+            return False
+        key = (id(self.offensiveTeam), getattr(self, '_drivesBy', {}).get(id(self.offensiveTeam), 0))
+        memo = getattr(self, '_halfKneelRead', None)
+        if memo is not None and memo[0] == key:
+            return memo[1]
+        from constants import HALF_KNEEL_RATE, HALF_KNEEL_TIME_EDGES
+        secs, yte = self.gameClockSeconds, self.yardsToEndzone
+        if secs > HALF_KNEEL_TIME_EDGES[-1] or yte < 65:
+            return False                      # (not read yet: it is read at the drive's first snap in the window)
+        row = 0 if yte < 75 else 1 if yte < 85 else 2
+        col = next(i for i, e in enumerate(HALF_KNEEL_TIME_EDGES) if secs <= e)
+        out = _random.random() < HALF_KNEEL_RATE[row][col]
+        self._halfKneelRead = (key, out)
+        return out
+
     def _halfPlayedOut(self) -> bool:
         """Nothing is in reach before the half: after the snaps that still fit
         (`_estimateAvailablePlays`, timeouts counted as free stops), the end zone is past
@@ -4119,7 +4195,7 @@ class Game:
         return self.yardsToEndzone - drive > reachAfterDrive
 
     def _driveSecsNeeded(self, timeoutsLeft: int, margin: float, periodKind,
-                         minSnaps: int = 1) -> float:
+                         minSnaps: int = 1, presnap: float = None, forTouchdown: bool = False) -> float:
         """Clock this drive still needs to score, at the two-minute drill's measured pace:
         to this kicker's comfortable range plus the kick when a field goal does the job
         (any score at the half; tied or within a kick at the end), else to the end zone.
@@ -4129,9 +4205,11 @@ class Game:
         from constants import (FINAL_SNAP_SECS, LAST_SNAP_LIVE_SECS, TWO_MINUTE_YARDS_PER_SNAP,
                                TWO_MINUTE_CLOCK_STOP_SHARE, TWO_MINUTE_PRESNAP_SECS)
         stopShare = TWO_MINUTE_CLOCK_STOP_SHARE
-        huddle = TWO_MINUTE_PRESNAP_SECS + DEAD_BALL_ADMIN_SECONDS
+        # (`presnap`: a running-clock pre-snap other than the drill's, e.g. a normal huddle for `_scoresLast`)
+        huddle = (TWO_MINUTE_PRESNAP_SECS if presnap is None else presnap) + DEAD_BALL_ADMIN_SECONDS
         kicker = self.offensiveTeam.rosterDict.get('k')
-        fgDoesIt = periodKind == 'half' or (-self._fgValue() <= margin <= 0)
+        # (`forTouchdown`: priced to the end zone whatever the kick would do, as `_scoresLast` reads the end of the half)
+        fgDoesIt = not forTouchdown and (periodKind == 'half' or (-self._fgValue() <= margin <= 0))
         if fgDoesIt and kicker is not None:
             yards = max(0, self.yardsToEndzone - self._fgComfortYards(kicker))
             snaps = math.ceil(yards / TWO_MINUTE_YARDS_PER_SNAP) + 1   # + the kick
@@ -7756,10 +7834,10 @@ class Game:
         secs = self.gameClockSeconds
         isHome = self.offensiveTeam is self.homeTeam
         sd = (self.homeScore - self.awayScore) if isHome else (self.awayScore - self.homeScore)
-        if q == 4 and sd <= 0 and secs <= 150 and not self._isGarbageTime(sd):
-            return True                       # 2-minute drill: need to score, no clock to waste
-        if q == 2 and secs <= 120 and sd < 14:
-            return True                       # end-of-half push: score before the break
+        if q == 4 and sd <= 0 and secs <= 150 and not self._isGarbageTime(sd) and not self._scoresLast():
+            return True                       # 2-minute drill: need to score, no clock to waste (unless it has time to score last)
+        if q == 2 and secs <= 120 and sd < 14 and not self._halfKneelOut() and not self._scoresLast():
+            return True                       # end-of-half push: score before the break (unless he lets it run out, or has time to score last)
         return False
 
     def _selectRunConcept(self) -> str:
@@ -8324,6 +8402,17 @@ class Game:
                     }
                     self.play.kneel()
                     return
+
+            # Deep in his own end at the end of the half: he lets it run out (`_halfKneelOut`). Not a kneel that would
+            # back him into his own end zone; that falls through to a play, without the hurry-up.
+            if self._halfKneelOut() and self.yardsToSafety > 2:
+                self.play.insights['clockMgmt'] = {
+                    'decision': 'kneel',
+                    'reason': 'Deep in his own end: let the half run out',
+                    'clockRemaining': self.gameClockSeconds,
+                }
+                self.play.kneel()
+                return
 
             # Coach game-management quality gates all situational decisions below.
             # Good coaches (IQ~1.0) almost always make the right call.
@@ -8933,7 +9022,7 @@ class Game:
                 # one drive whatever the score.)
                 # Nor at the half when nothing is in reach: the half is being played out
                 # (`_halfPlayedOut`), so a timeout saves time nobody will use.
-                playedOut = _periodKind == 'half' and self._halfPlayedOut()
+                playedOut = _periodKind == 'half' and (self._halfPlayedOut() or self._halfKneelOut())
                 clockBinds = not playedOut and (
                     (multiScore and _periodKind in ('game', 'overtime'))
                     or self._offensiveTimeoutNeeded(secs, timeoutsLeft, decisionDiff, _periodKind))
@@ -9375,6 +9464,17 @@ class Game:
         """
         self._wpNextPossession = (giver, taker, yards)
 
+    def _halfJustEnded(self) -> bool:
+        """Has the first half's clock just run out (a standard game's quarters, the second half opening with the toss
+        loser receiving)?"""
+        return (self.currentQuarter == 2 and self.gameClockSeconds <= 0 and self.format.usesQuarterBreaks()
+                and getattr(self, '_coinFlipWinner', None) is not None)
+
+    def _priceAtNewSpot(self, **state):
+        """Note that the team with the ball keeps it but somewhere new, for the play about to be broadcast: a punt muffed
+        and recovered by the kicking team. Like `_priceAtNextPossession` for a change of possession; consumed the same way."""
+        self._wpNextSpot = state
+
     def _withNextPossession(self, compute):
         """Run `compute()` with the noted next possession in place, then put the current
         state back. The preview never calls `possessionReceiver` (innings changes state
@@ -9382,6 +9482,25 @@ class Game:
         None from `previewPossessionReceiver` and the play is priced as it stands."""
         pending = getattr(self, '_wpNextPossession', None)
         self._wpNextPossession = None
+        spot = getattr(self, '_wpNextSpot', None)
+        self._wpNextSpot = None
+        # ⚠️ THE HALF IS OVER AT 0:00 OF Q2 (owner, 2026-12-07: *"these WP swings can happen on pretty boring plays"*). The
+        # last snap of the half was priced with the ball where it ended, as if that drive went on, and the second-half
+        # kickoff's receiver came in on the first snap of Q3: over 40 games, a 6-yard run there swung 10.7. It is priced as
+        # the half will start: the toss loser receiving at its own 20 (the halftime `turnover` in `advanceQuarter`).
+        if self._halfJustEnded():
+            winner = self._coinFlipWinner
+            pending = (winner, self.awayTeam if winner is self.homeTeam else self.homeTeam, 80)
+        if pending is None and spot:
+            # the same team keeps the ball somewhere new (`_priceAtNewSpot`)
+            saved = {name: getattr(self, name, None) for name in spot}
+            try:
+                for name, value in spot.items():
+                    setattr(self, name, value)
+                return compute()
+            finally:
+                for name, value in saved.items():
+                    setattr(self, name, value)
         if pending is None:
             return compute()
         giver, taker, yards = pending
@@ -12330,6 +12449,12 @@ class Game:
                         self.gameFeed.insert(0, {'play': self.play})
                         self.highlights.insert(0, {'play': self.play})
                         self.leagueHighlights.insert(0, {'play': self.play})
+                        # ⚠️ PRICED WHERE THE KICKING TEAM HAS IT (owner, 2026-12-07: WP swings on boring plays): the
+                        # broadcast prices the play before the spot below moves, so the muff read ~0 and its whole swing
+                        # (-14.6 and -16.9 in two of 40 games) landed on the recovering team's next snap, a short run.
+                        _muffTo = max(1, landing)
+                        self._priceAtNewSpot(yardsToEndzone=_muffTo, yardsToSafety=self.gameRules.fieldLength - _muffTo,
+                                             down=1, yardsToFirstDown=max(1, min(int(self.gameRules.firstDownDistance), int(_muffTo))))
                         self.broadcastGameState(includeLastPlay=True)
                         # Punting team keeps it where the muff happened.
                         # Kicking team keeps it at the muff spot. `landing` is from
@@ -15138,8 +15263,9 @@ class Game:
         # (owner, 2026-11-27: *"it should only go users that are actually watching"*): game_state goes to every connected
         # client (the season channel), and a play's film is ~16 KB of JSON; only a Watch view fetches it
         # (`GET /api/games/{id}/film`).
-        if getattr(self, '_filmPending', None):
-            self._filmFlush(bool(isRealPlay))
+        # ⚠️ ...AFTER THE PLAY'S WIN PROBABILITY (owner, 2026-12-07: callouts for big win-probability swings, momentum stages,
+        # clutch and choke). The film row carries the swing, the momentum and the clutch/choke credit (`film_live.playRow`),
+        # and the swing and the big-play momentum bonus are only worked out here; flushed first, the row had none of them.
         if isRealPlay:
             newHomeWp, newAwayWp, homeWpa, awayWpa = self._resolvePlayWpa()
         else:
@@ -15147,6 +15273,8 @@ class Game:
             newAwayWp = self.awayTeamWinProbability
             homeWpa = 0.0
             awayWpa = 0.0
+        if getattr(self, '_filmPending', None):
+            self._filmFlush(bool(isRealPlay))
 
         if not BROADCASTING_AVAILABLE or not broadcaster.is_enabled():
             return
@@ -15683,6 +15811,13 @@ class Game:
         # standard.
         if _fdiff is not None and q < 5:
             return ('neutral', DEFAULT_BASE)
+        if self._scoresLast():
+            from constants import SCORE_LAST_PRESNAP_SECS
+            # time to score at a huddle: score last (`_scoresLast`), the huddle slower the more there is to spare, up to a
+            # normal one, so the read never quickens a team that had time. At the half it stays at the base pace: slower
+            # there took 0.4 points a game off the last 2:00 of the half (4.60 -> 4.19, NFL 4.55), drives running out
+            spare = getattr(self, '_scoreLastSpare', 0)
+            return ('neutral', int(min(DEFAULT_BASE, SCORE_LAST_PRESNAP_SECS + spare * 0.25)))
         if (q >= 4) and secs <= self.gameRules.timeoutClockThreshold and scoreDiff <= 0 and not garbageTime:
             return ('hurryUp', 12)  # Q4/OT trailing or tied under 2:00
         # ⚠️ END OF THE HALF IS URGENT AT ANY SCORE, and this is the lever that matters
@@ -15700,7 +15835,7 @@ class Game:
         # Same 12s huddle as Q4 now, not 15 — it is the same drill, so it gets the same
         # tempo. Garbage time still opts out, matching Q4.
         if q == 2 and secs <= self.gameRules.timeoutClockThreshold and not garbageTime:
-            return ('hurryUp', 12)  # End of half — score before the break, any score
+            return ('hurryUp', 12)  # End of half — score before the break, any score (unless it can score last, above)
         if q >= 3 and secs <= 300 and scoreDiff < 0 and not garbageTime:
             return ('hurryUp', 15 if scoreDiff <= -self._maxPossession() else 25)  # Mid-late deficit
         # Burn-clock only kicks in late Q3 / Q4 onward. The clock resets to
@@ -17708,6 +17843,14 @@ class Game:
                 # 2nd+ OT is sudden death — no possession reset needed
                 # Keep currentQuarter at 5 for tracking (all OT periods shown as "OT")
             # else game is over with a winner
+        # ⚠️ A NEW QUARTER STARTS WITH THE CLOCK STOPPED (owner, 2026-12-07: *"the start of the 2nd and 4th quarter theres
+        # always about 45 seconds run off before the first play starts. the clock should start on the snap"*). The clock
+        # was left running from the play that ended the quarter, so the first huddle of Q2 and Q4 (Q3 and OT open with a
+        # kickoff) came off the new quarter's clock. Between periods it is stopped; the snap starts it.
+        # (Not where a format has no quarter breaks: in Frames a quarter's end falls inside a frame.)
+        if ((self.currentQuarter != _oldQuarter and self.format.usesQuarterBreaks())
+                or getattr(self, 'otPeriod', 0) != _oldOtPeriod):
+            self.clockRunning = False
         # A new period actually began (regulation quarter changed OR a fresh OT
         # period) — let the format reset any per-period play budget (play_limit).
         if self.currentQuarter != _oldQuarter or getattr(self, 'otPeriod', 0) != _oldOtPeriod:

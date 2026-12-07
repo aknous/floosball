@@ -826,6 +826,17 @@ FOURTH_GO_AGGR_K = 0.8            # log-odds swing from a timid (-1) to a bold (
 # onside-kicks almost always under 2:00, rarely at 2:00-3:00 with timeouts to get a deep
 # kick back, and essentially never earlier; a two-score team goes inside 4:00. The sim
 # used to onside-kick 75% of the time for any deficit inside 4:00, timeouts ignored.
+# ⚠️ DEEP IN HIS OWN END AT THE END OF THE HALF, HE MAY JUST LET IT RUN OUT (owner, 2026-12-07: *"just saw a team starting
+# deep in their endzone with 30 seconds left in the 2nd quarter, and they ran a hurry up offense and called timeouts to try to
+# get into scoring position. I think at a certain point they just need to kneel out and let the half end"*). The chance a
+# coach plays the half out -- kneels, no hurry-up, no timeouts -- read once a drive at its first snap inside 0:45 of Q2, by
+# yards to the end zone (65-74, 75-84, 85+) and the clock (<=25, 26-35, 36-45 s). NFL 2016-23 regular season, Q2
+# possessions whose first snap is in that window: the share that threw no pass (`Game._halfKneelOut`). Nearer than 65 yards
+# they always push. (Inside his own 15 with 0:30, real teams still threw half the time and used a timeout 44%.)
+HALF_KNEEL_TIME_EDGES = [25, 35, 45]
+HALF_KNEEL_RATE = [[0.68, 0.33, 0.05],      # 65-74 yards to go
+                   [0.68, 0.28, 0.06],      # 75-84
+                   [0.93, 0.50, 0.45]]      # 85+
 ONSIDE_TIME_EDGES = [60, 120, 180, 240, 300, 480, 900]   # upper edge of each time bin (seconds)
 ONSIDE_RATE_TABLE = {
     # deficit band: one row per time bin, columns = kicking team's timeouts 0/1/2/3
@@ -6582,6 +6593,15 @@ FRAMES_END_WINDOW_SECS = 300
 FG_SECURE_DRAIN_SECS = 180
 FG_SECURE_MIN_PROB = 0.75
 FG_SECURE_READ_BASE = 0.4
+# ⚠️ SCORE LAST WHEN THERE IS TIME TO (owner, 2026-12-07, `Game._scoresLast`): an offense that needs to score in the last
+# SCORE_LAST_WINDOW_SECS huddles at SCORE_LAST_PRESNAP_SECS while the drive's need at that pace (`_driveSecsNeeded`) plus
+# SCORE_LAST_CUSHION_SECS still fits the clock. NFL 2018-23, down 1-8 in Q4 with 0:30-4:00 left: 5.8 yards a snap, 40% of
+# snaps stop the clock, a running clock 25 s snap to snap after a huddle and 22 after none. A coach call, once a drive.
+SCORE_LAST_ENABLED = _os.environ.get('FLOOS_SCORE_LAST', '1') not in ('0', 'False')
+SCORE_LAST_WINDOW_SECS = 120
+SCORE_LAST_PRESNAP_SECS = 20
+SCORE_LAST_CUSHION_SECS = 25
+SCORE_LAST_READ_BASE = 0.4
 
 GLITCH_CARDS_ENABLED = True
 

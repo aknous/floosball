@@ -162,11 +162,16 @@ class TheAnnouncementLatch(unittest.TestCase):
         that setup tests nothing. Tied under 2:00 is the state where BOTH teams hurry, and
         it is the only one where this latch can actually be wrong.
         """
-        g = drill(offScore=21, defScore=21)
-        g.recordTempoIntent()
-        self.assertTrue(g.play.enteringNoHuddle)
-        g.offensiveTeam, g.defensiveTeam = g.defensiveTeam, g.offensiveTeam
-        g.recordTempoIntent()
+        # (the latch, not the tempo read: with three timeouts and a field goal enough, the new offense has the clock to
+        # huddle and score last, `Game._scoresLast`, so the read is switched off to keep both sides in the drill)
+        import constants
+        from unittest import mock
+        with mock.patch.object(constants, 'SCORE_LAST_ENABLED', False):
+            g = drill(offScore=21, defScore=21)
+            g.recordTempoIntent()
+            self.assertTrue(g.play.enteringNoHuddle)
+            g.offensiveTeam, g.defensiveTeam = g.defensiveTeam, g.offensiveTeam
+            g.recordTempoIntent()
         self.assertTrue(g.play.noHuddle, 'a tied offense late should also be hurrying')
         self.assertTrue(g.play.enteringNoHuddle,
                         'the new offense never got its own announcement')

@@ -63,9 +63,6 @@ class ACarrierTakesTheBoundaryOnlyWhenItMatters(unittest.TestCase):
         self.assertGreater(aim[0], rb.x)        # and still going forward
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 
 class HeMovesTheChainsBeforeHeGoesOut(unittest.TestCase):
     def _field(self, marker, defenderAt=None):
@@ -94,3 +91,35 @@ class HeMovesTheChainsBeforeHeGoesOut(unittest.TestCase):
     def testAManInTheWayMeansHeTakesWhatHeHas(self):
         f, rb = self._field(40.0, defenderAt=(39.5, 0.0))
         self.assertIsNone(FS.sticksFirst(f, rb))
+
+
+class BehindHisLineHeDoesNotStepOutForTheClock(unittest.TestCase):
+    """Game 140, Q4 1:10 (owner, 2026-12-07): a quarterback who tucked it eight yards deep ran flat to the sideline and
+    stepped out nine yards behind the line, the nearest man seven yards off. Out of bounds for the clock is past the line
+    only (`CLOCK_OUT_PAST_THE_LINE`); a man closing with the inside of him still puts him out."""
+
+    def _field(self, at, rusherAt=None):
+        f = FS.FieldState(30.0).align()
+        f.clockOut = True
+        qb = f.get('qb')
+        qb.x, qb.y = at
+        qb.vxs, qb.vys, qb.currentSpeed = 0.5, 7.0, 7.0
+        f.ballCarrier = 'qb'
+        lo, hi = FS.sidelines(f)
+        for d in f.side(FS.DEFENSE):
+            d.x, d.y = (rusherAt if (rusherAt and d.slot == 'de') else (d.x + 25.0, d.y))
+        return f, qb, hi
+
+    def testDeepBehindTheLineHeStaysIn(self):
+        f, qb, hi = self._field((21.0, 0.0))
+        qb.y = hi - 1.5
+        self.assertIsNone(FS.stepOutOfBounds(f, qb))
+
+    def testPastTheLineHeTakesTheBoundary(self):
+        f, qb, hi = self._field((36.0, 0.0))
+        qb.y = hi - 1.5
+        self.assertIsNotNone(FS.stepOutOfBounds(f, qb))
+
+
+if __name__ == '__main__':
+    unittest.main()

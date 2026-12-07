@@ -119,6 +119,14 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .toast .fp small { font-size: .55em; }
 .toast .fp.pos { color: #86efac; } .toast .fp.gold { color: #facc15; } .toast .fp.neg { color: #fca5a5; }
 .toasts.out .toast { animation: toastOut .25s steps(5) both; }
+/* ⚠️ CLUTCH AND CHOKE, A CARD IN THE POINTS' COLUMN (owner, 2026-12-07: *"choke or clutch should be a callout on the side like
+   the FP counters or the streak callouts"*): the engine's own credit (`clutch`/`choke` on the play), ringed gold or red, the
+   word where the points go */
+.toast.clutch { box-shadow: inset 0 0 0 2px #facc15, 0 4px 0 #0b1220; }
+.toast.choke { box-shadow: inset 0 0 0 2px #dc2626, 0 4px 0 #0b1220; }
+.toast .gw { font-size: calc(var(--fz, 1) * clamp(8px, 1.1vw, 14px)); margin-left: .5em; letter-spacing: .04em; color: #facc15; --o: #0b1220;
+  text-shadow: 2px 0 0 var(--o), -2px 0 0 var(--o), 0 2px 0 var(--o), 0 -2px 0 var(--o), 0 3px 0 var(--o); }
+.toast.choke .gw { color: #fee2e2; --o: #991b1b; }
 @keyframes toastIn { from { transform: translateX(130%); } to { transform: none; } }
 @keyframes toastOut { to { transform: translateX(130%); opacity: 0; } }  /* a dark club: white letters, its colour as the outline */
 /* ⚠️ THE SCOREBUG IS A STRIP ON TOP OF THE VIEWER, NOT ON IT (owner, 2026-10-23: *"move the scorebug to the top of the screen
@@ -238,6 +246,11 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 .boxteam td.l { color: var(--text); font-weight: 600; overflow: hidden; text-overflow: ellipsis; max-width: 160px; }
 .boxteam td.chg { color: var(--gold); font-weight: 700; }
 .boxteam .none { color: var(--muted); font-size: 11px; padding: 2px 0; }
+.boxteam h3 .crest { width: 22px; height: 22px; flex: none; filter: drop-shadow(0 1px 0 #0b1220); }
+/* the stars after the name (gold, the rest dim), and every other row shaded so a line reads across (owner, 2026-12-07) */
+.boxteam :is(th, td).st { width: 100%; text-align: left; padding-left: 4px; color: var(--gold); letter-spacing: 0; font-size: 1em; }
+.boxteam td.st .off { color: #475569; }
+.boxteam tr:nth-child(even) td { background: rgba(148,163,184,.07); }
 /* ── the broadcast (`BROADCAST`): the screen alone, as large as the window takes ── */
 body.broadcast { overflow: hidden; }
 body.broadcast .wrap { max-width: none; padding: 8px 16px 10px; gap: 0; }
@@ -295,6 +308,58 @@ body.broadcast .banner .bi { height: calc(42 * var(--u)); box-sizing: border-box
   transform: translateX(-105%); transition: transform .24s steps(6); }
 body.broadcast .banner.on .bi { transform: none; }
 body.broadcast .rptag { top: calc(148 * var(--u)); left: calc(12 * var(--u)); }
+/* ⚠️ WHO HAS THE MOMENTUM, ALWAYS ON THE SCOREBUG (owner, 2026-12-07: *"it would be good to have some kind of always visible
+   indicator for which team has momentum in the scorebug"*; of five placements, *"I actually like the crest badge"*): the
+   site's momentum flame (`MomentumFlame`, its three oranges by stage) on the lower right of that club's crest, clear of the
+   possession ball (`momentumBadge`) */
+.mflame { display: none; }
+body.broadcast .bug .side { position: relative; }
+body.broadcast .bug .mflame { display: block; position: absolute; left: calc(23 * var(--u)); top: calc(21 * var(--u)); width: calc(17 * var(--u));
+  height: calc(17 * var(--u)); pointer-events: none; z-index: 1;
+  filter: drop-shadow(calc(1.5 * var(--u)) 0 0 #0b1220) drop-shadow(calc(-1.5 * var(--u)) 0 0 #0b1220) drop-shadow(0 calc(1.5 * var(--u)) 0 #0b1220)
+          drop-shadow(0 calc(-1.5 * var(--u)) 0 #0b1220); }
+body.broadcast .bug .mflame.s3 { filter: drop-shadow(calc(1.5 * var(--u)) 0 0 #0b1220) drop-shadow(calc(-1.5 * var(--u)) 0 0 #0b1220)
+  drop-shadow(0 calc(1.5 * var(--u)) 0 #0b1220) drop-shadow(0 calc(-1.5 * var(--u)) 0 #0b1220) drop-shadow(0 0 calc(4 * var(--u)) #f97316); }
+body.broadcast .bug .mflame[hidden] { display: none; }
+.mflame svg { display: block; width: 100%; height: 100%; }
+.banner .x .fl { display: inline-block; width: 1.3em; height: 1.3em; vertical-align: -.25em; margin-right: .45em; }
+.banner .x .fl svg { display: block; width: 100%; height: 100%; }
+/* ⚠️ A BIG SWING IN WIN PROBABILITY SLIDES OUT OF THE SCOREBUG (owner, 2026-12-07: *"I dont want it to be always visible. it
+   would be cool to have a slide out to the right from the score bug and show both teams change in WP (with an up arrow or
+   down arrow to show direction). I'm thinking it starts off with the WP from before the play, then quickly counts up or
+   down to the new value with a green up or red down arrow"*): a row level with each club's row, in a banner slot (`wpShow`) */
+.wpx { display: none; }
+body.broadcast .wpx { display: block; position: absolute; z-index: 5; left: calc(194 * var(--u)); top: calc(12 * var(--u)); overflow: hidden; pointer-events: none;
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; }
+/* ...AND HITS LIKE AN ARCADE SCORE (owner, the same day: *"theres a lot of empty space. I'd also like to see it bit flashier and
+   arcade, more of an impact when its a big play"*): tight to its numbers in the pixel face, gold while it counts, then a
+   white flash, the gaining club's row filled in its colour with the number popping, the panel jolted and sparks thrown,
+   and a stamp under it that grows with the swing (`WP_TIERS`) */
+body.broadcast .wpx .in { position: relative; background: rgba(8,12,22,.97); border: calc(2 * var(--u)) solid #0b1220; border-left: 0;
+  border-radius: 0 calc(4 * var(--u)) calc(4 * var(--u)) 0; transform: translateX(-105%); transition: transform .2s steps(5); }
+body.broadcast .wpx.on .in { transform: none; }
+.wpx .r { position: relative; display: flex; align-items: center; gap: calc(7 * var(--u)); height: calc(42 * var(--u)); padding: 0 calc(10 * var(--u)) 0 calc(8 * var(--u));
+  border-left: calc(4 * var(--u)) solid var(--team, #334155); }
+.wpx .r.won { background: var(--team); }
+.wpx .r.lost .v { color: #64748b; }
+.wpx .sep { height: calc(2 * var(--u)); background: #0b1220; }
+.wpx .v { font-family: Graduate, serif; font-size: calc(28 * var(--u)); line-height: 1; color: #f8fafc; font-variant-numeric: tabular-nums; display: inline-block;
+  min-width: 2.6em; text-align: right; transform-origin: 70% 60%; --o: #0b1220;
+  text-shadow: calc(2 * var(--u)) 0 0 var(--o), calc(-2 * var(--u)) 0 0 var(--o), 0 calc(2 * var(--u)) 0 var(--o), 0 calc(-2 * var(--u)) 0 var(--o), 0 calc(3 * var(--u)) 0 var(--o); }
+.wpx .v.count { color: #fde047; }
+.wpx .d { font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 900; font-size: calc(16 * var(--u)); font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; gap: calc(3 * var(--u)); min-width: calc(50 * var(--u)); justify-content: center; padding: calc(3 * var(--u)) calc(6 * var(--u));
+  border-radius: calc(3 * var(--u)); box-shadow: 0 0 0 calc(2 * var(--u)) #0b1220; visibility: hidden; color: #0b1220; }
+.wpx .d.up { background: #4ade80; visibility: visible; } .wpx .d.dn { background: #f87171; visibility: visible; }
+.wpx .r.won { box-shadow: inset 0 0 0 calc(var(--ring, 0) * var(--u)) #fde047; }
+.wpx .d i { font-style: normal; }
+.wpx .fx { position: absolute; inset: 0; background: #ffffff; opacity: 0; pointer-events: none; }
+.wpx .sp { position: absolute; width: calc(6 * var(--u)); height: calc(6 * var(--u)); background: #fde047; box-shadow: 0 0 0 calc(1 * var(--u)) #0b1220; opacity: 0; }
+.wpx .cap { border-top: calc(2 * var(--u)) solid #0b1220; padding: calc(5 * var(--u)) calc(9 * var(--u)); font-family: var(--pixel); font-size: calc(9 * var(--u));
+  letter-spacing: .06em; color: #cbd5e1; white-space: nowrap; }
+.wpx .cap b { color: #f8fafc; font-weight: inherit; }
+.wpx .cap.t2 b { color: #fde047; }
+.wpx .cap.t3 { background: #7f1d1d; } .wpx .cap.t3 b { color: #fde047; }
 /* the fantasy points, top right, level with the scorebug (owner, 2026-12-06: they sat at 11% down, a gap left over from
    when the scorebug was a strip across the top) */
 body.broadcast .stage .toasts { top: calc(12 * var(--u)); right: calc(12 * var(--u)); }
@@ -313,7 +378,7 @@ body.broadcast .quote span { font-weight: 600; font-size: calc(15 * var(--u)); l
 /* the replay offered after a big play, and BACK TO LIVE while one plays (`offerReplay`) */
 .rpBtns { display: none; }
 body.broadcast .rpBtns { display: block; position: absolute; z-index: 7; right: calc(14 * var(--u)); bottom: calc(14 * var(--u)); }
-body.broadcast:not(.hosted) .rpBtns { right: calc(14 * var(--u) + 120px); }
+body.broadcast:not(.hosted) .rpBtns { right: calc(14 * var(--u) + 230px); }   /* clear of PLAYS and STATS */
 body.broadcast #rpBtn { display: flex; align-items: center; gap: calc(7 * var(--u)); cursor: pointer;
   font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 900; font-size: calc(15 * var(--u)); letter-spacing: .08em;
   color: #f8fafc; background: rgba(3,6,14,.92); border: 1px solid var(--line); border-left: calc(4 * var(--u)) solid var(--rt, #f59e0b);
@@ -337,6 +402,35 @@ body.broadcast #boxPanel .boxwhen { font-size: 12px; }
 body.broadcast #boxPanel .boxes { grid-template-columns: minmax(0, 1fr); }
 body.broadcast #boxPanel :is(table, h3) { font-size: 14px; }
 body.broadcast #boxPanel :is(th, h4) { font-size: 12px; }
+/* the club's name on a bar in its colour, the crest at the start of it */
+body.broadcast #boxPanel h3 { margin: 4px 0 4px; padding: 5px 8px; border-radius: 3px; background: color-mix(in srgb, var(--team, #334155) 55%, #0b1220);
+  border-left: 4px solid var(--team, #334155); font-weight: 800; letter-spacing: .03em; color: #f8fafc; }
+body.broadcast #boxPanel h3 .crest { width: 26px; height: 26px; }
+body.broadcast #boxPanel h4 { margin-top: 12px; color: #cbd5e1; }
+body.broadcast #boxPanel td { padding: 4px 6px; }
+/* ⚠️ THE PLAY HISTORY, OPENED LIKE THE STATS (owner, 2026-12-07: *"a toggleable popup like the stats page that shows play
+   history"*): the same slot on the right of the screen, one or the other up at a time (`setPanel`), newest play first, only
+   the plays the screen has already shown (`updateHistory`) */
+.hist { display: none; }
+body.broadcast .screen:not(.plays-on) #histPanel { display: none !important; }
+body.broadcast #histPanel { display: block; position: absolute; top: 0; right: 0; bottom: 0; width: min(470px, 48%); overflow: auto; z-index: 5;
+  border-left: 1px solid var(--line); background: rgba(11,18,32,.95); padding: 12px 14px 56px;
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 600; pointer-events: auto; }
+body.broadcast #histPanel h2 { font-family: inherit; font-size: 14px; font-weight: 700; letter-spacing: .08em; color: #f8fafc; }
+#histPanel .hq { position: sticky; top: -12px; z-index: 1; margin: 10px -14px 4px; padding: 5px 14px; background: #0b1220;
+  font-size: 12px; letter-spacing: .08em; color: #cbd5e1; border-bottom: 1px solid #263244; }
+#histPanel .hrow { display: grid; grid-template-columns: 4px 22px minmax(0, 1fr); gap: 2px 8px; align-items: start; padding: 6px 6px 7px 0; }
+#histPanel .hrow:nth-child(even) { background: rgba(148,163,184,.06); }
+#histPanel .hrow .bar { grid-row: span 2; align-self: stretch; border-radius: 2px; }
+#histPanel .hrow img { grid-row: span 2; width: 22px; height: 22px; }
+#histPanel .hrow .sit { font-size: 12px; color: #94a3b8; font-variant-numeric: tabular-nums; display: flex; gap: 8px; }
+#histPanel .hrow .sit .sc { margin-left: auto; color: #f8fafc; }
+#histPanel .hrow .txt { font-size: 14px; line-height: 1.3; color: #e2e8f0; }
+#histPanel .hrow .txt b { color: #f8fafc; }
+#histPanel .hrow.score { background: rgba(245,158,11,.14); }
+#histPanel .hrow.score .sit .sc { color: var(--gold); }
+#histPanel .hrow.turnover { background: rgba(239,68,68,.12); }
+#histPanel .none { color: var(--muted); font-size: 13px; }
 /* the buttons on the screen, bottom right: FEED (when the site shows the fans' feed, `floosball:host`) and STATS */
 .scrBtns { position: absolute; right: 1.2%; bottom: 2.5%; z-index: 6; display: flex; gap: 8px; pointer-events: none; }
 .statsBtn { pointer-events: auto; cursor: pointer;
@@ -358,7 +452,7 @@ body.broadcast #boxPanel :is(th, h4) { font-size: 12px; }
 .rptag img { height: 1.3em; width: auto; }
 .rptag i { font-style: normal; opacity: .75; font-size: .75em; }
 body.replaying .rptag { display: flex; }
-body.replaying :is(#labels, #banner, #toasts, #brk, #next) { visibility: hidden; }
+body.replaying :is(#labels, #banner, #toasts, #brk, #next, #wpx) { visibility: hidden; }
 body.replaying #pix { filter: saturate(.72) contrast(1.06) brightness(.96); }
 .statsBtn[aria-pressed="true"] { background: var(--amber); color: #111827; border-color: var(--amber); }
 /* a break in play, called out over the field (owner, 2026-11-27: *"there needs to be callouts when teams call a timeout,
@@ -496,6 +590,7 @@ body.kitroom .wrap { max-width: 1320px; }
     <div class="rosters" id="rosters"></div>
   </section>
 
+  <section class="hist" id="histPanel" aria-label="Play history"><h2>Play history</h2><div id="histList"></div></section>
   <section class="panel" id="boxPanel" aria-label="Box score" hidden>
     <h2>Box score <span class="boxwhen" id="boxWhen"></span></h2>
     <div class="boxes" id="boxes"></div>
@@ -569,6 +664,15 @@ body.kitroom .wrap { max-width: 1320px; }
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const HALF = 53.333 / 2;
   const teams = [R.home, R.away];
+  // ⚠️ STARS IN THE SITE'S COLOURS (owner, 2026-12-07: *"the star ratings need to follow the colors from the rest of the site
+  // (red, gray, blue, green, gold)"*): the site's `Components/Stars.tsx` (`STAR_COLORS`, `EMPTY_STAR`), the filled stars in
+  // the colour of how many there are, the rest dark
+  const STAR_COLORS = { 5: '#f59e0b', 4: '#22c55e', 3: '#3b82f6', 2: '#94a3b8', 1: '#ef4444' }, EMPTY_STAR = '#1e3a52';
+  function starsInto(cell, k) {
+    const n = Math.max(1, Math.min(5, Math.round(k)));
+    const on = document.createElement('span'); on.style.color = STAR_COLORS[n]; on.textContent = '★'.repeat(n); cell.appendChild(on);
+    if (n < 5) { const off = document.createElement('span'); off.style.color = EMPTY_STAR; off.textContent = '★'.repeat(5 - n); cell.appendChild(off); }
+  }
   // ⚠️ TEXT ON A CLUB'S COLOUR IS WHITE OR INK, WHICHEVER READS (owner, 2026-11-25: *"will the text change to white so there's
   // enough contrast?"*). It was always ink (#0f172a), unreadable on the dark clubs (Strangers, Pops, Tuesdays, Classics,
   // Raccoons). WCAG contrast against each, the higher wins: the scorebug's abbreviations and the recovery calls use it.
@@ -607,7 +711,7 @@ body.kitroom .wrap { max-width: 1320px; }
         tr.appendChild(el('td', 'l pos', p.defPos ? `${p.pos} / ${p.defPos}` : p.pos));
         const nm = el('td', 'l nm'); if (p.number != null) nm.appendChild(el('span', 'no', '#' + p.number)); nm.append(p.name); tr.appendChild(nm);
         const st = el('td', 'stars', null, `${p.stars} star${p.stars === 1 ? '' : 's'}`);
-        st.append('★'.repeat(p.stars)); st.appendChild(el('span', 'off', '★'.repeat(5 - p.stars))); tr.appendChild(st);
+        starsInto(st, p.stars); tr.appendChild(st);
         tr.appendChild(el('td', 'big ' + grade(p.rating), p.rating));
         tr.appendChild(el('td', grade(p.off), p.off));
         tr.appendChild(el('td', p.def == null ? '' : grade(p.def), p.def == null ? '–' : p.def));
@@ -630,13 +734,16 @@ body.kitroom .wrap { max-width: 1320px; }
   // While a play runs it shows the totals before it; at the whistle, after it, with what that play changed lit.
   const BOX = { key: null };
   const HAS_BOX = R.plays.some(p => p.stats);
+  // ...each section led by its yards (owner, 2026-12-07: *"sort each stat section by yards"*): the last field is the order,
+  // most first; defense and kicking have no yards, so tackles and kicks made
   const BOX_CATS = [
-    ['Passing', l => l[1] > 0, ['C/ATT', 'YDS', 'TD', 'INT'], l => [`${l[0]}/${l[1]}`, l[2], l[3], l[4]], [[0, 1], [2], [3], [4]]],
-    ['Rushing', l => l[5] > 0, ['CAR', 'YDS', 'AVG', 'TD'], l => [l[5], l[6], (l[6] / l[5]).toFixed(1), l[7]], [[5], [6], [5, 6], [7]]],
-    ['Receiving', l => l[9] > 0, ['REC', 'TGT', 'YDS', 'TD'], l => [l[8], l[9], l[10], l[11]], [[8], [9], [10], [11]]],
-    ['Defense', l => l[12] + l[13] + l[14] > 0, ['TKL', 'SCK', 'INT'], l => [l[12], l[13], l[14]], [[12], [13], [14]]],
-    ['Kicking', l => l[16] + l[18] > 0, ['FG', 'XP'], l => [`${l[15]}/${l[16]}`, `${l[17]}/${l[18]}`], [[15, 16], [17, 18]]],
+    ['Passing', l => l[1] > 0, ['C/ATT', 'YDS', 'TD', 'INT'], l => [`${l[0]}/${l[1]}`, l[2], l[3], l[4]], [[0, 1], [2], [3], [4]], l => [l[2], l[0]]],
+    ['Rushing', l => l[5] > 0, ['CAR', 'YDS', 'AVG', 'TD'], l => [l[5], l[6], (l[6] / l[5]).toFixed(1), l[7]], [[5], [6], [5, 6], [7]], l => [l[6], l[5]]],
+    ['Receiving', l => l[9] > 0, ['REC', 'TGT', 'YDS', 'TD'], l => [l[8], l[9], l[10], l[11]], [[8], [9], [10], [11]], l => [l[10], l[8]]],
+    ['Defense', l => l[12] + l[13] + l[14] > 0, ['TKL', 'SCK', 'INT'], l => [l[12], l[13], l[14]], [[12], [13], [14]], l => [l[12], l[13] + l[14]]],
+    ['Kicking', l => l[16] + l[18] > 0, ['FG', 'XP'], l => [`${l[15]}/${l[16]}`, `${l[17]}/${l[18]}`], [[15, 16], [17, 18]], l => [l[15], l[17]]],
   ];
+  const byKey = key => (a, b) => { const x = key(a), y = key(b); return (y[0] - x[0]) || (y[1] - x[1]); };
   function statsBefore(i) {
     for (let j = i - 1; j >= 0; j--) if (R.plays[j].stats) return R.plays[j].stats;
     return null;
@@ -654,24 +761,35 @@ body.kitroom .wrap { max-width: 1320px; }
     const host = $('boxes'); host.innerHTML = '';
     const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
     teams.forEach((t, ti) => {
-      const box = el('div', 'boxteam'), h = el('h3'), chip = el('span', 'chip');
-      chip.style.background = t.color; h.append(chip, `${t.city} ${t.name}`); box.appendChild(h);
+      // ⚠️ THE CLUB'S CREST AND EACH MAN'S STARS (owner, 2026-12-07: *"for the stats overlay, we need to add star ratings and
+      // team crests"*): the crest the scorebug wears (`CRESTS`, the chip where a club has none) in the club's colour bar, and
+      // the stars off the roster (`roster.rosterOf`) after the name, as on the players panel
+      const box = el('div', 'boxteam'), h = el('h3');
+      let cr = null; try { cr = CRESTS[t.abbr]; } catch (e) { /* (not read yet on the first draw) */ }
+      if (cr) { const im = el('img', 'crest'); im.src = cr; im.alt = ''; h.appendChild(im); }
+      else { const chip = el('span', 'chip'); chip.style.background = t.color; h.appendChild(chip); }
+      h.style.setProperty('--team', t.color); h.append(`${t.city} ${t.name}`); box.appendChild(h);
       const lines = (cur && cur[t.abbr]) || {}, prev = (was && was[t.abbr]) || {};
+      const stars = {}; (t.roster || []).forEach(r => { stars[r.name] = r.stars; });
       const order = (t.roster || []).map(r => r.name).filter(n => lines[n]);
       Object.keys(lines).forEach(n => { if (!order.includes(n)) order.push(n); });
       let any = false;
-      BOX_CATS.forEach(([title, show, cols, vals, idx]) => {
-        const who = order.filter(n => show(lines[n]));
+      BOX_CATS.forEach(([title, show, cols, vals, idx, key]) => {
+        const who = order.filter(n => show(lines[n])).sort((a, b) => byKey(key)(lines[a], lines[b]));
         if (!who.length) return;
         any = true;
         box.appendChild(el('h4', null, title));
         const tb = el('table'), hr = el('tr');
         hr.appendChild(el('th', 'l', ''));
+        hr.appendChild(el('th', 'l st', ''));
         cols.forEach(c => hr.appendChild(el('th', null, c)));
         tb.appendChild(hr);
         who.forEach(n => {
           const l = lines[n], o = prev[n], tr = el('tr');
           tr.appendChild(el('td', 'l', n));
+          const st = el('td', 'l st'), k = stars[n];
+          if (k != null) { st.title = `${k} star${k === 1 ? '' : 's'}`; starsInto(st, k); }
+          tr.appendChild(st);
           vals(l).forEach((v, ci) => tr.appendChild(el('td', o && idx[ci].some(k => l[k] !== o[k]) ? 'chg' : null, String(v))));
           tb.appendChild(tr);
         });
@@ -681,6 +799,33 @@ body.kitroom .wrap { max-width: 1320px; }
       host.appendChild(box);
     });
     $('boxPanel').hidden = false;
+  }
+  // the play history (`#histPanel`): every play the screen has shown, newest first under its quarter, a score lit gold and a
+  // turnover red; rebuilt only when another play has been shown (the one on the screen joins at its whistle)
+  const HIST = { n: -1 };
+  function updateHistory() {
+    if (!BROADCAST) return;
+    const n = Math.min(R.plays.length, state.idx + (state.phase === 'post' ? 1 : 0));
+    if (n === HIST.n) return;
+    HIST.n = n;
+    const host = $('histList'); host.replaceChildren();
+    if (!n) { const e = document.createElement('div'); e.className = 'none'; e.textContent = 'No plays yet'; host.appendChild(e); return; }
+    let q = null;
+    for (let i = n - 1; i >= 0; i--) {
+      const p = R.plays[i], prev = R.plays[i - 1];
+      const qn = p.quarter <= 4 ? `QUARTER ${p.quarter}` : 'OVERTIME';
+      if (qn !== q) { q = qn; const h = document.createElement('div'); h.className = 'hq'; h.textContent = qn; host.appendChild(h); }
+      const scored = prev ? (p.home !== prev.home || p.away !== prev.away) : ((p.home || 0) + (p.away || 0) > 0);
+      const row = document.createElement('div');
+      row.className = 'hrow' + (scored ? ' score' : (p.isTurnover ? ' turnover' : ''));
+      const t = p.offense === R.home.abbr ? R.home : R.away;
+      const crest = CRESTS[t.abbr] ? `<img src="${CRESTS[t.abbr]}" alt="">` : '<span></span>';
+      row.innerHTML = `<span class="bar" style="background:${t.color}"></span>${crest}`
+        + `<span class="sit"><span>${esc(p.timeRemaining || '')}</span><span>${esc(sit(p))}</span><span>${esc(p.yardLine || '')}</span>`
+        + `<span class="sc">${esc(R.home.abbr)} ${p.home ?? 0} - ${p.away ?? 0} ${esc(R.away.abbr)}</span></span>`
+        + `<span class="txt">${bolded(p)}</span>`;
+      host.appendChild(row);
+    }
   }
   // world: x along the field from the left end line, behind the end zone painted for home (0..120); z across, near sideline +; yards
   const toX = (x, dir) => dir === 1 ? 10 + x : 110 - x;
@@ -2547,6 +2692,13 @@ body.kitroom .wrap { max-width: 1320px; }
     if (d > 20) { RALLY = null; return { amt: 0, side: 0 }; }             // (kept past the noise for a banner that waited)
     return { amt: RALLY_LEVEL * (d < 0.6 ? d / 0.6 : d < RALLY_HOLD ? 1 : Math.exp(-(d - RALLY_HOLD) / 1.6)), side: RALLY.side };
   }
+  // whose man a name is: his club's roster, else the club whose stat lines have him, else the offense
+  const teamOfName = (nm, p) => {
+    const t = teams.find(t => (t.roster || []).some(r => r.name === nm));
+    if (t) return t.abbr;
+    const st = p && (p.stats || {});
+    return Object.keys(st || {}).find(ab => st[ab] && st[ab][nm]) || (p && p.offense) || R.home.abbr;
+  };
   const posOf =(ab, nm) => ((teams[sideOf(ab)].roster || []).find(r => r.name === nm) || {}).pos || '';
   // ⚠️ +FP IS THE ENGINE'S OWN FANTASY SCORING (owner, 2026-11-26: *"a notification when players receive fantasy points"*):
   // each play's stat lines carry every player's fantasy total after it (capture.py, index 19), and a toast is the change
@@ -2587,8 +2739,29 @@ body.kitroom .wrap { max-width: 1320px; }
     { of: v => v[3], step: 0, first: 2, tier: n => (n >= 3 ? 3 : 2), badge: n => 'x' + n, text: n => n + ' TD PASSES' },
   ];
   let STREAKS = null;
+  // ⚠️ MOMENTUM IN THREE STAGES (owner, 2026-12-07: *"there are different momentum stages. we need to callout each one. stage
+  // one -> seizing momentum, stage 2 -> getting hot, stage 3 -> on fire"*). The stages are the site's flame (`boardPieces`
+  // `MomentumFlame`): the engine's momentum (-100..100, home positive, `film_live.gradeOf`) at 5, 15 and 25. A club is called
+  // when it takes momentum or climbs past the highest stage it has reached since it took it; a stage it falls back from and
+  // regains is not called again, and the count starts over once momentum has died away (`MOM_RESET`).
+  const MOM_STAGES = [5, 15, 25], MOM_RESET = 2.5;
+  const MOM_COLORS = [null, '#fdba74', '#fb923c', '#f97316'];
+  const FLAME_PATH = 'M12 23c-4.97 0-8-3.58-8-7.5 0-3.07 1.74-5.44 3.42-7.1A13.5 13.5 0 0 1 10.5 5.8s.5 2.7 2.5 4.2c2-1.5 2.5-4.2 2.5-4.2s2.08 1.5 3.08 2.6C20.26 10.06 20 12.93 20 15.5 20 19.42 16.97 23 12 23Zm0-2c2.76 0 5-1.79 5-4.5 0-1.5-.5-3-1.5-4l-1 1c-1 1-2.5 1-3.5 0l-1-1c-1 1-1.5 2.5-1.5 4 0 2.71 2.24 4.5 5 4.5Z';
+  const flameSvg = c => `<svg viewBox="0 0 24 24" fill="${c}" aria-hidden="true"><path d="${FLAME_PATH}"/></svg>`;
+  const momStage = m => MOM_STAGES.filter(v => Math.abs(m) >= v).length;
+  function momentumCall(p, mom) {
+    if (typeof p.momentum !== 'number') return null;
+    const m = p.momentum, st = momStage(m), side = m > 0 ? 0 : 1;
+    if (Math.abs(m) < MOM_RESET) { mom.side = -1; mom.peak = 0; return null; }
+    if (!st) return null;
+    if (side === mom.side && st <= mom.peak) return null;
+    mom.side = side; mom.peak = st;
+    const t = teams[side], nm = String(t.name || t.abbr).toUpperCase();
+    const text = st === 1 ? `THE ${nm} SEIZE THE MOMENTUM` : st === 2 ? `THE ${nm} ARE GETTING HOT` : `THE ${nm} ARE ON FIRE`;
+    return { kind: 'mom', tier: st, ab: t.abbr, n: st, badge: `<span class="fl">${flameSvg(MOM_COLORS[st])}</span>${['', 'MOMENTUM', 'HEATING UP', 'ON FIRE'][st]}`, text };
+  }
   function findStreaks() {
-    const out = new Array(R.plays.length).fill(null), comp = {}, run = {}, fg = {}, stops = {};
+    const out = new Array(R.plays.length).fill(null), comp = {}, run = {}, fg = {}, stops = {}, mom = { side: -1, peak: 0 };
     let prev = {}, drive = { ab: null, fd: 0, n: 0 };
     const scrim = p => p.playType === 'Run' || p.playType === 'Pass';
     R.plays.forEach((p, i) => {
@@ -2620,11 +2793,15 @@ body.kitroom .wrap { max-width: 1320px; }
         drive = { ab: null, fd: 0, n: 0 };
       } else if (p.playType !== 'Run' && p.playType !== 'Pass') drive = { ab: null, fd: 0, n: 0 };
       const shown = got.filter(g => g.kind === 'mile' || onRung(g.kind, g.n));
-      if (shown.length) {
-        shown.forEach(g => { if (g.kind !== 'mile') { g.tier = tierOf(g.kind, g.n); g.badge = 'x' + g.n; } });
-        shown.sort((a, b) => b.tier - a.tier || (b.kind === 'mile') - (a.kind === 'mile') || b.n - a.n);
-        out[i] = shown.slice(0, 2);                                              // two at most, one after the other
-      }
+      shown.forEach(g => { if (g.kind !== 'mile') { g.tier = tierOf(g.kind, g.n); g.badge = 'x' + g.n; } });
+      shown.sort((a, b) => b.tier - a.tier || (b.kind === 'mile') - (a.kind === 'mile') || b.n - a.n);
+      // ...behind a big swing in win probability and a club reaching a new momentum stage (`momentumCall`)
+      const lead = [];
+      if (Array.isArray(p.wp) && p.wp.length === 2 && p.wp[0] !== p.wp[1]) lead.push({ kind: 'wp', wp: p.wp, tier: 0 });
+      const mc = momentumCall(p, mom);
+      if (mc) lead.push(mc);
+      const all = lead.concat(shown);
+      if (all.length) out[i] = all.slice(0, 2);                                  // two at most, one after the other
       if (p.stats) prev = p.stats;
     });
     return out;
@@ -2712,6 +2889,65 @@ body.kitroom .wrap { max-width: 1320px; }
     el.innerHTML = h.html; el.style.setProperty('--team', h.team); el.style.setProperty('--ink', h.team === '#0b1220' ? '#fde68a' : inkOn(h.team));
     void el.offsetWidth; el.hidden = false;
   }
+  // the win-probability slide-out (`.wpx`): each club's odds before the play, counted to after it with the arrow and the
+  // change; `age` is seconds into its slot
+  const WP_COUNT_FROM = 0.4, WP_COUNT_SECS = 0.7, WP_SPARKS = 10;
+  // the stamp under it, by how far the odds moved (every one is past `BIG_PLAY_WPA_THRESHOLD`, 10.6): a big play, a huge
+  // swing, a game changer; the bigger, the harder the landing hits
+  const WP_TIERS = [[40, 'GAME CHANGER!', 3], [25, 'HUGE SWING!', 2], [0, 'BIG PLAY', 1]];
+  let wpKey = null;
+  function wpShow(item, age, key) {
+    const box = $('wpx');
+    if (!box) return;
+    if (!item) { if (wpKey) { wpKey = null; box.classList.remove('on'); } return; }
+    const [h0, h1] = item.wp, swing = Math.abs(h1 - h0), [, word, tier] = WP_TIERS.find(t => swing >= t[0]);
+    const rows = box.querySelectorAll('.r'), gain = h1 > h0 ? 0 : 1;
+    if (wpKey !== key) {
+      wpKey = key;
+      rows.forEach((r, k) => { r.style.setProperty('--team', teams[k].color); r.querySelectorAll('.sp').forEach(e => e.remove()); });
+      for (let n = 0; n < WP_SPARKS * tier; n++) { const sp = document.createElement('span'); sp.className = 'sp'; rows[gain].appendChild(sp); }
+      const cap = box.querySelector('.cap'); cap.className = 'cap t' + tier; cap.innerHTML = 'WIN PROB &nbsp;<b>' + word + '</b>';
+      void box.offsetWidth; box.classList.add('on');
+    }
+    const k = Math.max(0, Math.min(1, (age - WP_COUNT_FROM) / WP_COUNT_SECS)), e = 1 - (1 - k) ** 3;
+    const land = age - WP_COUNT_FROM - WP_COUNT_SECS, step = Math.floor(land / 0.05);   // 20 steps a second, as the call-outs
+    [[h0, h1], [100 - h0, 100 - h1]].forEach(([a, b], s) => {
+      const v = Math.round(a + (b - a) * e), d = v - a, r = rows[s], ve = r.querySelector('.v');
+      ve.textContent = v + '%';
+      ve.classList.toggle('count', k > 0 && k < 1);
+      const de = r.querySelector('.d');
+      de.className = 'd' + (d > 0 ? ' up' : d < 0 ? ' dn' : '');
+      // the arrow blinks as it lands
+      const blink = land >= 0 && land < 0.6 && step % 2 === 1;
+      de.innerHTML = d ? `<i style="visibility:${blink ? 'hidden' : 'visible'}">${d > 0 ? '&#9650;' : '&#9660;'}</i>${Math.abs(d)}` : '';
+      r.classList.toggle('won', land >= 0 && s === gain);
+      r.classList.toggle('lost', land >= 0 && s !== gain);
+      // a gold ring round the gaining row as it lands, fading in steps
+      r.style.setProperty('--ring', land >= 0 && s === gain ? String([3, 3, 2, 2, 1, 1][step] ?? 0) : '0');
+      // the gaining number pops on the landing, harder for a bigger swing
+      const pop = s === gain && land >= 0 ? ([1.25 + 0.15 * tier, 1.2 + 0.1 * tier, 1.12, 1.05, 1][step] ?? 1) : 1;
+      ve.style.transform = pop !== 1 ? `scale(${pop})` : '';
+    });
+    // the white flash, the jolt and the sparks
+    const capB = box.querySelector('.cap b');
+    if (capB && tier === 3) capB.style.color = land >= 0 && Math.floor(land / 0.15) % 2 ? '#fb923c' : '';   // a game changer flickers, as ON FIRE does
+    box.querySelector('.fx').style.opacity = land >= 0 && land < 0.2 ? String([0.9, 0.6, 0.3, 0.1][step] ?? 0) : '0';
+    const amp = [0, 2, 3, 5][tier], jolt = land >= 0 && step < 8 ? [0, 1, -1, 1, -1, 0.5, -0.5, 0][step] * amp : 0;
+    box.querySelector('.in').style.translate = jolt ? `calc(${jolt} * var(--u)) calc(${-jolt * 0.6} * var(--u))` : '';
+    const v = rows[gain].querySelector('.v');
+    rows[gain].querySelectorAll('.sp').forEach((sp, n) => {
+      const t = land / 0.55;
+      if (land < 0 || t >= 1) { sp.style.opacity = '0'; return; }
+      const ang = (n / (WP_SPARKS * tier)) * Math.PI * 2 + n * 0.7, dist = 30 + (16 + (n % 3) * 10) * tier ** 0.5 * t;   // from round the number, out
+      sp.style.left = `calc(${v.offsetLeft + v.offsetWidth / 2}px + ${Math.cos(ang) * dist} * var(--u))`;
+      sp.style.top = `calc(${v.offsetTop + v.offsetHeight / 2}px + ${Math.sin(ang) * dist * 0.7} * var(--u))`;
+      sp.style.opacity = t < 0.7 ? '1' : '0';
+      sp.style.background = n % 3 === 0 ? '#ffffff' : n % 3 === 1 ? '#fde047' : '#fb923c';
+    });
+  }
+  // a preview hook, like `__filmTools`: holds the slide-out at `age` seconds into a swing of the home side from wp[0] to wp[1]
+  let WP_DEMO = null;
+  window.__wpDemo = (wp, age) => { WP_DEMO = wp ? { wp, age } : null; };
   function overlays() {
     drawBreak(); drawReplayButton();
     if (!STREAKS) STREAKS = findStreaks();
@@ -2719,12 +2955,15 @@ body.kitroom .wrap { max-width: 1320px; }
     let want = null;
     const list = state.phase === 'post' ? STREAKS[state.idx] : null;
     const slot = list ? (state.wait >= 0.5 && state.wait < 3.0 ? 0 : state.wait >= 3.2 && state.wait < 5.7 ? 1 : -1) : -1;
-    if (slot >= 0 && list[slot]) {
+    const wpItem = slot >= 0 && list[slot] && list[slot].kind === 'wp' ? list[slot] : null;
+    if (WP_DEMO) wpShow({ kind: 'wp', wp: WP_DEMO.wp }, WP_DEMO.age, 'demo:' + WP_DEMO.wp.join(','));
+    else wpShow(wpItem, wpItem ? state.wait - (slot === 0 ? 0.5 : 3.2) : 0, 's:' + state.idx + ':' + slot);
+    if (slot >= 0 && list[slot] && !wpItem) {
       const s = list[slot], c = teams[sideOf(s.ab)];
       // ⚠️ EVERY RUNG IN THE CLUB'S COLOUR (owner, 2026-11-27: *"the streak callouts are sometimes in a gray background
       // instead of the team color"*): the first rung was slate and the top one gold; the rung shows in the badge (`.t3 .x`)
       want = { key: 's:' + state.idx + ':' + slot, cls: 't' + s.tier, team: c.color, side: sideOf(s.ab),
-               html: `<span class="x">${s.badge}</span><span>${s.text}${s.tier === 3 && s.kind !== 'mile' ? ' - ON FIRE' : ''}</span>` };
+               html: `<span class="x">${s.badge}</span><span>${s.text}${s.tier === 3 && s.kind !== 'mile' && s.kind !== 'mom' ? ' - ON FIRE' : ''}</span>` };
     }
     // the fans' rally (`RALLY`), called while their stands are up; a streak between plays keeps the banner first, and a
     // replay hides it (this is not called during one), so the call waits for its turn, up to 12 s, and then runs in full
@@ -2746,9 +2985,17 @@ body.kitroom .wrap { max-width: 1320px; }
     if (state.phase === 'post' && state.wait >= 0.2) {
       if (toastIdx !== state.idx) {
         toastIdx = state.idx; box.classList.remove('out'); box.replaceChildren();
+        const graded = [...(p.clutch || []).map(nm => [nm, true]), ...(p.choke || []).map(nm => [nm, false])];
+        graded.forEach(([nm, good], j) => {
+          const ab = teamOfName(nm, p), c = teams[sideOf(ab)], el = document.createElement('div');
+          el.className = 'toast ' + (good ? 'clutch' : 'choke'); el.style.setProperty('--team', c.color); el.style.animationDelay = (j * 0.12) + 's';
+          el.innerHTML = (CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '') +
+            `<div class="who"><span class="nm">${esc(upName(nm))}</span><span class="ps">${ab} ${posOf(ab, nm)}</span></div><span class="gw">${good ? 'CLUTCH!' : 'CHOKE'}</span>`;
+          box.appendChild(el);
+        });
         fpGains(state.idx).forEach((g, j) => {
           const c = teams[sideOf(g.ab)], el = document.createElement('div');
-          el.className = 'toast'; el.style.setProperty('--team', c.color); el.style.animationDelay = (j * 0.12) + 's';
+          el.className = 'toast'; el.style.setProperty('--team', c.color); el.style.animationDelay = ((j + graded.length) * 0.12) + 's';
           el.innerHTML = (CRESTS[g.ab] ? `<img src="${CRESTS[g.ab]}" alt="">` : '') +
             `<div class="who"><span class="nm">${upName(g.nm)}</span><span class="ps">${g.ab} ${posOf(g.ab, g.nm)}</span></div>` +
             `<span class="fp ${g.d < 0 ? 'neg' : g.d >= 6 ? 'gold' : 'pos'}" data-d="${g.d}" data-at="${0.2 + j * 0.12}"></span>`;
@@ -3727,7 +3974,20 @@ body.kitroom .wrap { max-width: 1320px; }
     }
     downCalls(lab, m, f, tc);
     tryCall(lab, f, tc);
+    spikeCall(lab, m, f, tc);
     ticker(lab, m, f);
+  }
+  // ⚠️ A SPIKE IS CALLED (owner, 2026-12-07: *"we need a callout for a spike, because its not obvious what is happenng when it
+  // happens"*): the tape is a few frames of a man throwing the ball into the ground with no event on it, so over the
+  // quarterback, in his club's colour, SPIKE and why -- the clock is stopped
+  const SPIKE_AT = 0.25, SPIKE_LIFE = 2.2;
+  function spikeCall(lab, m, f, tc) {
+    const p = R.plays[state.idx];
+    if (!p || p.playType !== 'Spike') return;
+    const age = tc - SPIKE_AT, q = f.pos.indexOf('QB');
+    if (age < 0 || age > SPIKE_LIFE || q < 0 || !m.P[q]) return;
+    callOut(lab, 'SPIKE', 'team', project(m.P[q].X, m.P[q].Z, 46), age, SPIKE_LIFE, false, teams[sideOf(p.offense)].color,
+            'SPIKE<small style="display:block;font-size:.55em;letter-spacing:.08em;opacity:.9">CLOCK STOPPED</small>');
   }
   // a try that did not convert: NO GOOD in the middle of the screen in the defense's colour as the play ends, however it
   // failed (an incompletion has no whistle on the tape, so this is not one of the whistle's calls)
@@ -4527,6 +4787,28 @@ body.kitroom .wrap { max-width: 1320px; }
   if (BROADCAST) {                                                        // the scorebug, on the screen in its top left
     const bug = document.querySelector('.bug');
     bug.style.width = ''; $('screen').appendChild(bug);                   // (no longer the strip's width, `fitBroadcast`)
+    ['hSide', 'aSide'].forEach(id => {                                    // the momentum flame on each crest (`momentumBadge`)
+      const f = document.createElement('span'); f.className = 'mflame'; f.hidden = true; $(id).appendChild(f);
+    });
+    const wp = document.createElement('div'); wp.className = 'wpx'; wp.id = 'wpx';   // the win-probability slide-out (`wpShow`)
+    wp.innerHTML = '<div class="in"><div class="r"><span class="v"></span><span class="d"></span></div><div class="sep"></div>'
+      + '<div class="r"><span class="v"></span><span class="d"></span></div><div class="cap"></div><div class="fx"></div></div>';
+    $('screen').appendChild(wp);
+  }
+  // who has the momentum as the screen stands: after this play at its whistle, after the last one before it until then
+  let momKey = null;
+  function momentumBadge() {
+    if (!BROADCAST) return;
+    let j = state.phase === 'post' ? state.idx : state.idx - 1;
+    while (j >= 0 && typeof R.plays[j].momentum !== 'number') j--;
+    const m = j >= 0 ? R.plays[j].momentum : 0, st = momStage(m), side = m > 0 ? 0 : 1, key = st ? side + ':' + st : '';
+    if (key === momKey) return;
+    momKey = key;
+    document.querySelectorAll('.bug .mflame').forEach((f, k) => {
+      const on = st > 0 && k === side;
+      f.hidden = !on;
+      if (on) { f.className = 'mflame s' + st; f.innerHTML = flameSvg(MOM_COLORS[st]); f.title = ['', 'Has the momentum', 'Getting hot', 'On fire'][st]; }
+    });
   }
   if (BROADCAST) {                                                        // the stats, a panel on the screen (`body.broadcast #boxPanel`)
     const bp = $('boxPanel'), btn = document.createElement('button');
@@ -4534,12 +4816,23 @@ body.kitroom .wrap { max-width: 1320px; }
     const btns = document.createElement('div');
     btns.className = 'scrBtns';
     btn.type = 'button'; btn.className = 'statsBtn'; btn.textContent = 'STATS'; btn.setAttribute('aria-pressed', 'false');
-    const setStats = on => {
-      on = screen.classList.toggle('stats-on', on);
-      btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? 'HIDE STATS' : 'STATS';
-      toHostMsg({ type: 'floosball:stats', open: on });
+    const hp = $('histPanel'), pBtn = document.createElement('button');
+    screen.appendChild(hp);
+    pBtn.type = 'button'; pBtn.className = 'statsBtn'; pBtn.textContent = 'PLAYS'; pBtn.setAttribute('aria-pressed', 'false');
+    // one panel on the right at a time: the stats, the play history, or neither (the host's SCORES panel closes both)
+    const setPanel = which => {
+      const st = screen.classList.toggle('stats-on', which === 'stats'), pl = screen.classList.toggle('plays-on', which === 'plays');
+      btn.setAttribute('aria-pressed', String(st)); btn.textContent = st ? 'HIDE STATS' : 'STATS';
+      pBtn.setAttribute('aria-pressed', String(pl)); pBtn.textContent = pl ? 'HIDE PLAYS' : 'PLAYS';
+      if (pl) hp.scrollTop = 0;
+      toHostMsg({ type: 'floosball:stats', open: st }); toHostMsg({ type: 'floosball:plays', open: pl });
     };
+    const other = mine => (mine !== 'stats' && screen.classList.contains('stats-on')) ? 'stats' : ((mine !== 'plays' && screen.classList.contains('plays-on')) ? 'plays' : null);
+    const setStats = on => setPanel(on ? 'stats' : other('stats'));
+    const setPlays = on => setPanel(on ? 'plays' : other('plays'));
     btn.addEventListener('click', () => setStats(!screen.classList.contains('stats-on')));
+    pBtn.addEventListener('click', () => setPlays(!screen.classList.contains('plays-on')));
+    btns.appendChild(pBtn);
     btns.appendChild(btn);
     screen.appendChild(btns);
     const rpWrap = document.createElement('div'), rpBtn = document.createElement('button');
@@ -4576,6 +4869,7 @@ body.kitroom .wrap { max-width: 1320px; }
       const d = e.data;
       if (!d || e.source !== window.parent || window.parent === window) return;
       if (d.type === 'floosball:stats' && typeof d.open === 'boolean') { setStats(d.open); return; }
+      if (d.type === 'floosball:plays' && typeof d.open === 'boolean') { setPlays(d.open); return; }
       if (d.type !== 'floosball:host') return;
       if (d.tray) {
         HOSTED = true; document.body.classList.add('hosted');
@@ -5011,7 +5305,7 @@ body.kitroom .wrap { max-width: 1320px; }
   function frame(now) {
     const dt = last == null ? 0 : Math.min(0.08, (now - last) / 1000);
     last = now;
-    updateBox();
+    updateBox(); updateHistory();
     if (state.playing) {
       if (state.phase === 'pre') { state.wait += dt; if (state.wait >= PRE_LEN) { state.phase = 'live'; state.wait = 0; } }
       else if (state.phase === 'live' && joltHold > 0) {                                     // the hit-stop (`JOLTS`)
@@ -5144,6 +5438,7 @@ body.kitroom .wrap { max-width: 1320px; }
     if (reset) scoreBug.at = (f.events.find(e => e.kind === 'whistle') ? evTime(f, f.events.find(e => e.kind === 'whistle')) : duration());
     const done = state.phase === 'post' || (state.phase === 'live' && state.t >= scoreBug.at);
     const h = done ? (p.home ?? 0) : b[0], a = done ? (p.away ?? 0) : b[1];
+    momentumBadge();
     if ($('hPts').textContent !== String(h)) $('hPts').textContent = h;
     if ($('aPts').textContent !== String(a)) $('aPts').textContent = a;
     // the timeouts: each club's at this play's snap (`timeouts`, home first), less one called in the gap after it once its
@@ -5442,7 +5737,7 @@ body.kitroom .wrap { max-width: 1320px; }
       else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
       const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
       camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';
-      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKickView(m, fitOn); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); };
+      still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKickView(m, fitOn); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); updateHistory(); };
       if (!H.has('go')) { still(); document.title = 'ready'; return; }
       document.title = 'ready';                                         // `&go=1`: play on from there (recording clips)
     }

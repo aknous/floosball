@@ -7231,6 +7231,7 @@ QB_PROTECTS_HIMSELF = True       # a scrambling quarterback takes the boundary o
 QB_DRIFT_SHARE = 0.9
 SIDELINE_SQUEEZE = False         # a pursuer inside the runner takes away the cutback when the boundary can finish it
 CLOCK_OUT_ENABLED = True         # a carrier gets out of bounds when the game wants the clock stopped (`clockOutAim`)
+CLOCK_OUT_PAST_THE_LINE = _os.environ.get('FLOOS_CLOCK_OUT_PAST_LINE', '1') not in ('0', 'False')   # (`stepOutOfBounds`)
 LAST_LINE_PACED = True           # the last man mirrors the ball at the pace it sets, not at a sprint
 LAST_LINE_PACE_WHILE_HELPED = True   # ...and only while the back still has help in front of him to beat
 LAST_LINE_REAL_HELP = True       # the last man counts as help only teammates who can reach the ball first
@@ -12822,7 +12823,13 @@ def stepOutOfBounds(field, a):
     # (measured: seven of the 25 exits that stopped within three yards of the sticks). Once he is
     # past the marker `sticksFirst` stops answering and the ordinary exit takes him out.
     inside = line - side * 0.5
-    if _clockMatters(field, a) and _canBeRunDown(field, a):
+    # ⚠️ NOT BEHIND HIS OWN LINE (owner, 2026-12-07, game 140, Q4 1:10: *"the QB scrambles and runs out of bounds for a big
+    # loss of yards. why?"*). For a quarterback `_clockMatters` is always true (he protects himself), and this exit never
+    # asked where the line was: Detroit, down 11 at its own 20, tucked it on the run eight yards deep, ran flat to the
+    # sideline and stepped out nine yards behind the line with the nearest man seven yards off -- a sack in the book. Out of
+    # bounds stops the clock only at the cost of the ground behind the line; past it (as `clockOutAim` already asks) it
+    # costs nothing. Behind it he keeps running for ground; a man with the inside of him closing still puts him out below.
+    if _clockMatters(field, a) and _canBeRunDown(field, a) and (not CLOCK_OUT_PAST_THE_LINE or a.x >= field.los):
         chains = sticksFirst(field, a, toward=inside)
         return chains if chains is not None else (a.x + 1.0, past)
     real = getattr(field, 'field', field)
@@ -14156,6 +14163,19 @@ def gripBreakRate(rb, a, holders) -> float:
     return surging * GRIP_BREAK_RATE * mine / max(1e-6, a.gripHold * legShare(a))
 
 
+# ⚠️ A MAN CANNOT BE TOWED FASTER THAN HE CAN RUN (owner, 2026-12-07, game 131, Q3 14:04: *"I just saw a ball carrier
+# literally drag a defender for 10-15 yards at almost full speed, should not be possible"*). A holder was carried at the
+# carrier's speed whatever it was: Butte Chisholm, a quarterback at safety (top 8.75 yd/s), took hold of a receiver at 9.6
+# and was carried 18.5 yd in 2.3 s. Held by a man going faster than he can run (`OUTPACED_MARGIN` x his top speed), the
+# holder is off his feet. IN GAMES (the pile; `BALANCE_ENABLED` is off) the drag ends at once: the carrier taken down or
+# torn free by the pile's own two rates (`holdLoadOf` against `gripBreakRate`, `holdCarrier`). Under the balance model (the
+# drills) a hand lets go (`_loseGrip`) and a body hangs on (`HANG_ON`), and a hands-only grab whose body could not arrive at
+# the grab (`bodyInSeconds` -> never) asks again once the carrier is no faster than he is. ⚠️ The balance branch alone was
+# built first and measured nothing: games never run it. Physical engine, 160 games an arm: holds 2+ s at 6+ yd/s 0.13 ->
+# 0.06 a game, carried 8+ yd at speed 1.06 -> 0.67, hold length unchanged (p50 0.62 s), ypc 4.31 -> 4.16, YAC 5.27 -> 5.07.
+OUTPACED_GRIP = _os.environ.get('FLOOS_OUTPACED_GRIP', '1') not in ('0', 'False')
+OUTPACED_MARGIN = 1.0
+
 WRAP_ENDS = _os.environ.get('FLOOS_WRAP_ENDS', '0') not in ('0', 'False')
 WRAP_MAX_SECONDS = float(_os.environ.get('FLOOS_WRAP_MAX', '1.0'))   # a grip held this long has him down...
 WRAP_DRAG_SPEED = float(_os.environ.get('FLOOS_WRAP_DRAG_SPEED', '4.0'))   # ...while he is still running on at this
@@ -14216,9 +14236,22 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
         # before (`holdLoad`), so the tackler's are charged with HIS load from the step before too. Charged with this
         # step's, every even contest went to the carrier -- 200 of 200 in `test_balance_tackle` -- because the
         # tackler's feet went one step sooner by bookkeeping alone.
+        _csp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
         for a in list(holders):
             if getattr(a, 'hanging', False):
                 continue                                      # his feet are gone already: nothing of his to keep up
+            if OUTPACED_GRIP and _csp > OUTPACED_MARGIN * max(0.1, a.topSpeed):
+                # towed faster than he can run (`OUTPACED_GRIP`): a hand lets go, a body is pulled off its feet
+                if a.bodyInLeft > 0.0:
+                    _loseGrip(rb, a)
+                    holders.remove(a)
+                else:
+                    a.hanging = True
+                    a.imbalance, a.slipLeft, a.holdLoad = 0.0, 0.0, 0.0
+                continue
+            if OUTPACED_GRIP and a.bodyInLeft >= LEG_BODY_NEVER:
+                # his body could not get there at the grab; the carrier is no faster than he is now, so it may
+                a.bodyInLeft = bodyInSeconds(a, rb, _m.hypot(rb.x - a.x, rb.y - a.y))
             a._settleBalance(a.holdLoad, dt)
             a.holdLoad = tacklerLoadOf(rb, a, holders)
             if a.bodyInLeft > 0.0:
@@ -14253,6 +14286,38 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
     seen = wx(field, 'visibility')
     if seen != 1.0:
         rates = {k: v / seen ** WEATHER_TACKLE_EXP for k, v in rates.items()}   # he cannot see the man he holds
+    if OUTPACED_GRIP and not balanceTackle() and not falling:
+        # ⚠️ IN GAMES (the balance model is off, `BALANCE_ENABLED`): a holder towed faster than he can run is off his feet,
+        # and the drag ends now -- the carrier torn free or taken down, by the pile's own two rates (`gripBreakRate`
+        # against `holdLoadOf`, the roll at the end of `_drivePile`). Game 131: Chisholm, a quarterback at safety (top
+        # 8.75 yd/s), took hold of a receiver at 9.6 and was carried 18.5 yd in 2.3 s.
+        csp = _m.hypot(*(rb.heldV if rb.heldV is not None else (rb.vxs, rb.vys)))
+        for a in list(holders):
+            if csp <= OUTPACED_MARGIN * max(0.1, a.topSpeed):
+                continue
+            down = GRIP_BREAK_RATE * holdLoadOf(rb, holders)
+            tear = rates[a.slot]
+            if rng is not None and rng.random() < down / max(1e-9, down + tear):
+                if FALL_TAKES_TIME:
+                    rb.fallLeft, rb.fallBy = FALL_SECONDS, a.slot
+                    if BALL_STRETCH:
+                        carried = max(0.0, rb.vxs) * FALL_SECONDS
+                        rb.ballStretch = stretchFor(field, rb, max(rb.x, rb.pileBest or rb.x) + carried
+                                                    + FORWARD_PROGRESS_YARDS) or -1.0
+                    falling = rb.fallLeft
+                    break
+                rb.x = max(rb.x, rb.pileBest or rb.x)
+                _bringDown(field, a, rb)
+                for m in holders:
+                    m.setSpeed(0.0)
+                return a.slot
+            _loseGrip(rb, a)
+            holders.remove(a)
+        if not holders:
+            rb.heldV = None
+            rb.pileBest, rb.pileStall = None, 0.0
+            rb.hitPending = None
+            return None
     for a in ([] if falling else list(holders)):
         lam = rates[a.slot]
         if rng is not None and rng.random() < 1.0 - _m.exp(-lam * dt):

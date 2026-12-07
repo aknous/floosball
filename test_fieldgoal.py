@@ -71,6 +71,37 @@ class TheFlight(unittest.TestCase):
         self.assertGreater(drift[1], 3.0 * drift[0], 'drift should grow faster than the distance')
 
 
+class TheCurveIsEarly(unittest.TestCase):
+    """The sidespin's push goes with the ball's speed and its spin dies away, so the kick bends off the foot and not after
+    the posts (owner, 2026-12-07: *"it curved massively after it was already through the uprights"*)."""
+
+    @staticmethod
+    def _bends(dist, hook=0.8):
+        import math
+        path = FGM.flight(0.0, 0.0, FGM.FG_SPEED_AT_77, 38.0, 0.0, hook=hook)
+        i = next(k for k, p in enumerate(path) if p[1] >= dist)
+        x1, y1 = path[i][1], path[i][2]
+        h = math.hypot(x1, y1)
+        bow = max((abs(x1 * p[2] - y1 * p[1]) / h for p in path[:i + 1]))
+        a = path[i - 5]
+        dx, dy = x1 - a[1], y1 - a[2]
+        hh = math.hypot(dx, dy)
+        after = max((abs(dx * (p[2] - y1) - dy * (p[1] - x1)) / hh for p in path[i:]), default=0.0)
+        return bow, after
+
+    def testAShortKickBarelyBendsPastThePosts(self):
+        bow, after = self._bends(25)
+        self.assertLess(after, 1.0)        # it was 2.2 yd with a constant push
+
+    def testItBendsMostBeforeThePostsOnALongKick(self):
+        bow, after = self._bends(45)
+        self.assertGreater(bow, after)
+
+    def testA40YardKickBowsAsTheNflFitHadIt(self):
+        bow, _ = self._bends(40)
+        self.assertAlmostEqual(bow, 0.33, delta=0.05)
+
+
 class ThePosts(unittest.TestCase):
     def _path(self, y, z):
         return [(0.0, 0.0, 0.0, 0.3), (1.0, 50.0, y, z)]

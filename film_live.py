@@ -228,7 +228,25 @@ def playRow(game, p):
             'home': getattr(p, 'homeTeamScore', None), 'away': getattr(p, 'awayTeamScore', None),
             'offense': getattr(getattr(p, 'offense', None), 'abbr', ''),
             'names': (game._involvedPlayerNames(p) if hasattr(game, '_involvedPlayerNames') else []),
-            'playNumber': getattr(p, 'playNumber', None)}
+            'playNumber': getattr(p, 'playNumber', None),
+            **gradeOf(game, p)}
+
+
+def gradeOf(game, p):
+    """What the engine already graded the play (owner, 2026-12-07: *"is there any way we can have callouts for things that
+    already exist on plays? like big WP moving plays, momentum building plays, clutch/choke?"*), for the broadcast's
+    callouts: the game's momentum after it (`momentum`, -100..100, home positive; the page reads the site's flame stages
+    off it), the home side's win probability before and after it when it was a big play (`wp`, `Game._isBigPlay`), and the
+    players credited with rising or folding under the pressure (`clutch`, `choke`, `Game._evaluateClutchChoke`)."""
+    out = {'momentum': round(float(getattr(game, 'momentum', 0.0) or 0.0), 1)}
+    if getattr(p, 'isBigPlay', False) and getattr(p, 'homeWinProbability', None) is not None:
+        after = float(p.homeWinProbability)
+        out['wp'] = [round(after - float(getattr(p, 'homeWpa', 0.0) or 0.0)), round(after)]
+    if getattr(p, 'isClutchPlay', False) and getattr(p, 'clutchPerformers', None):
+        out['clutch'] = list(p.clutchPerformers)
+    if getattr(p, 'isChokePlay', False) and getattr(p, 'chokePerformers', None):
+        out['choke'] = list(p.chokePerformers)
+    return out
 
 
 # ⚠️ A SLOW-MOTION REPLAY OF THE MOMENT THAT MADE A BIG PLAY (owner, 2026-11-28: *"What would be cool is a slo mo replay of

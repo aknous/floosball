@@ -123,8 +123,8 @@ FG_LONG_RANGE_SPEED = 2.5        # `long_range`: about the four yards of range t
 # ⚠️ SHARED WITH THE SPIN SINCE 2026-11-23: a strike's sideways miss is now its line (this) and its spin (`FG_HOOK_ERR`),
 # whose drift grows with the square of the flight time, so the line's share came down (4.0, 1.8 before) to hold the
 # make rate by distance (`FG_HOOK_ERR`), refitted with the lower arc.
-FG_DIRECTION_ERR = (3.3, 1.4)    # degrees, sd: at accuracy 60, and at 100
-FG_SPEED_ERR = (1.2, 0.4)        # yd/s, sd (designed)
+FG_DIRECTION_ERR = (2.8, 1.19)   # degrees, sd: at accuracy 60, and at 100 (x0.85 with the curve's shape, `FG_SPIN_SHAPE`)
+FG_SPEED_ERR = (1.8, 0.6)        # yd/s, sd (designed; x1.5 with the curve's shape, `FG_SPIN_SHAPE`)
 # ⚠️ THE ANGLE STRAYS MORE THAN THE FIRST GUESS: the sixteen landings spread a middle half from 39 to 46.5 degrees,
 # about 5.5 either way, which takes in kicker-to-kicker differences and the measurement as well as the kick. Sized
 # inside that: about 4 for the league's median kicker. It is what puts the odd kick low enough to block.
@@ -171,6 +171,26 @@ FG_DRAWS = 0.37                  # the share of kickers whose usual curve is to 
 # (`FG_ANGLE`; the numbers at `FG_BLOCK_STRAIN`). A spin error alone, with nothing re-fitted, took 10-12 points off every
 # kick from 30 yards out.
 FG_HOOK_ERR = (1.0, 0.36)        # yd/s^2, sd: how far a strike's spin strays from his usual, at accuracy 60 and 100
+# ⚠️ THE CURVE IS IN THE FIRST PART OF THE FLIGHT (owner, 2026-12-07: *"field goal kicks have too much late curve. I just saw
+# one where it curved massively after it was already through the uprights ... my assumption is that kicks would curve more
+# early in its trajectory and less or not at all at the end"*). The push was the same sideways acceleration all the way,
+# and how sharply a path bends is that push over the speed squared, so it bent hardest where the ball is slowest, coming
+# down past the posts: a 25-yard kick at a 40 yd/s strike bowed 0.10 yd to the posts and bent 2.19 more after them. A
+# spinning ball's sideways (Magnus) force goes with its speed, and the spin itself dies away, so the push is now `hook`
+# x its speed over the strike's x e^(-t / FG_SPIN_DECAY_SECS), scaled by FG_HOOK_SHAPE so a 40-yard kick bows the same at
+# the posts as the constant push it replaces (the push the NFL tracks were fitted as, `bdb_fg_curve.py`, which stop at
+# the posts). After the posts, at 25 / 30 / 40 / 50 yards: 2.19 / 1.83 / 1.09 / 0.46 yd -> 0.75 / 0.50 / 0.20 / 0.06; the
+# bow at the posts 0.10 / 0.16 / 0.33 / 0.62 -> 0.16 / 0.21 / 0.33 / 0.46 (NFL made kicks 0.30 at 30-39, 0.49 at 40-49,
+# 0.59 at 50+). The spin decay is a shape choice, not a measurement: no tracking past the posts to fit it to.
+# ⚠️ AND THE MISSES WERE RE-FITTED WITH IT. A mishit's spin now carries a short kick further off its line by the posts
+# and a long one less (the push no longer grows with the square of the time), so with nothing else moved the make rate
+# fell 1-4 points at 25-52 yards. `FG_DIRECTION_ERR` x0.85 and `FG_SPEED_ERR` x1.5 (`FG_HOOK_ERR` as it was) put it back:
+# 6,000 kicks a distance, kickers at accuracy 60-98 and leg 65-95, the same draws -- old 98.8 / 92.3 / 79.5 / 69.3 / 52.6%
+# at 25 / 35 / 45 / 52 / 58 yards, now 98.7 / 91.5 / 78.9 / 70.9 / 54.1%; misses wide 80 -> 78%, short 13 -> 15%.
+# `FLOOS_FG_SPIN_SHAPE=0` restores the constant push (with the re-fitted errors).
+FG_SPIN_SHAPE = FS._os.environ.get('FLOOS_FG_SPIN_SHAPE', '1') not in ('0', 'False')
+FG_SPIN_DECAY_SECS = 1.2
+FG_HOOK_SHAPE = 3.16
 
 # ── the posts ───────────────────────────────────────────────────────────────────────────────────────────────────────
 POSTS_BEHIND_GOAL = 10.0         # the posts stand on the end line
@@ -252,7 +272,9 @@ def flight(x0, y0, speed, angle, direction, until=8.0, wind=(0.0, 0.0), hook=0.0
         s = _m.sqrt(rx * rx + ry * ry + vz * vz)
         if hook:
             h = _m.sqrt(vx * vx + vy * vy) or 1.0
-            vx, vy = vx - hook * vy / h * dt, vy + hook * vx / h * dt
+            # with its speed through the air and its dying spin (`FG_SPIN_DECAY_SECS`), or the old constant push
+            push = (hook * FG_HOOK_SHAPE * (s / max(1e-6, speed)) * _m.exp(-t / FG_SPIN_DECAY_SECS)) if FG_SPIN_SHAPE else hook
+            vx, vy = vx - push * vy / h * dt, vy + push * vx / h * dt
         vx -= k * s * rx * dt
         vy -= k * s * ry * dt
         vz -= (g + k * s * vz) * dt
