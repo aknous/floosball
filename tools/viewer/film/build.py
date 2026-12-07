@@ -40,7 +40,7 @@ def art_assets(home, away):
     d = os.path.join(HERE, 'out', 'assets', '%s_%s' % (home, away))
     if not all(os.path.exists(os.path.join(d, f)) for f in ['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)]
                + ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]
-               + ['bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)]):
+               + ['bg%d%s%d.webp' % (t, k, c) for k in ('h', 'a') for t in range(6) for c in (0, 1)]):
         if not os.path.isdir(os.path.join(ART, 'crests')):
             sys.exit('no crests: run art/crests.py from the repo root first')
         for script in ('bgs.py', 'fxsheet.py'):
@@ -48,7 +48,8 @@ def art_assets(home, away):
     fx = json.load(open(os.path.join(d, 'fx.json')))
     fx['image'] = uri(os.path.join(d, 'fx.png'), 'image/png')
     bgs = [uri(os.path.join(d, 'bg%d.webp' % t), 'image/webp') for t in range(6)]
-    bgs += [uri(os.path.join(d, 'bg%dc%d.webp' % (t, c)), 'image/webp') for t in range(6) for c in (0, 1)]   # 6-17: cheering
+    bgs += [uri(os.path.join(d, 'bg%d%s%d.webp' % (t, k, c)), 'image/webp')   # 6-17: the home fans cheering, 18-29: the visitors'
+            for k in ('h', 'a') for t in range(6) for c in (0, 1)]
     return (json.dumps(fx, separators=(',', ':')), json.dumps(bgs),
             json.dumps([uri(os.path.join(d, f), 'image/webp') for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp']
                                                                        + ['kicktop%d.webp' % t for t in (3, 4, 5)]]))
@@ -111,6 +112,7 @@ def build(reel=None, out=None, sprites=True, demo=None):
     sheet = sheet_json('players') if sprites else 'null'
     page = page.replace('__SPRITES__', sheet)
     page = page.replace('__BALL__', sheet_json('ball') if sprites else 'null')
+    page = page.replace('__FACES__', sheet_json('faces'))
     fx, bgs, kicks = art_assets(r['home']['abbr'], r['away']['abbr'])
     page = page.replace('__FX__', fx).replace('__BG__', bgs).replace('__KICK__', kicks)
     page = page.replace('__DEMO__', open(demo).read() if demo else '{}')

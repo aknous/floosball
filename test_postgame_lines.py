@@ -43,19 +43,25 @@ class EveryPersonalityHasBoth(unittest.TestCase):
                    if not v.get('won_game') or not v.get('lost_game')]
         self.assertEqual(missing, [], f'no postgame lines for: {missing}')
 
+    # ⚠️ SPOKEN LINES ONLY SINCE 2026-12-06 (owner: *"remove all the non quote entries"*), which took the pools from 7-9
+    # lines to 2-5. Thin pools repeat sooner (a shuffled deck: `_drawFromDeck`); the floor is what was left, and it should go
+    # back up as spoken lines are written.
+    POSTGAME_MIN_LINES = 2
+
     def test_thePoolsAreBigEnoughToNotRepeat(self):
         """The engine draws from a shuffled deck, so a thin pool is a visible loop."""
         for name, v in self.data.items():
-            self.assertGreaterEqual(len(v['won_game']), 6, f'{name} won_game is thin')
-            self.assertGreaterEqual(len(v['lost_game']), 6, f'{name} lost_game is thin')
+            self.assertGreaterEqual(len(v['won_game']), self.POSTGAME_MIN_LINES, f'{name} won_game is thin')
+            self.assertGreaterEqual(len(v['lost_game']), self.POSTGAME_MIN_LINES, f'{name} lost_game is thin')
 
     def test_theyAreNotJustCopiesOfTheGenericPools(self):
         """⚠️ THE WHOLE POINT. If these were the play-reaction pools again, nothing would
         have changed except the key they are stored under."""
         for name, v in self.data.items():
-            self.assertFalse(set(v['won_game']) & set(v['positive_generic']),
+            # (a personality may have no generic pool left at all once its narration went, 2026-12-06)
+            self.assertFalse(set(v['won_game']) & set(v.get('positive_generic') or []),
                              f'{name} recycles positive_generic as postgame')
-            self.assertFalse(set(v['lost_game']) & set(v['negative_generic']),
+            self.assertFalse(set(v['lost_game']) & set(v.get('negative_generic') or []),
                              f'{name} recycles negative_generic as postgame')
 
     def test_winAndLossAreDifferentFromEachOther(self):

@@ -1031,6 +1031,15 @@ class SeasonManager:
             # Simulate games in the week concurrently (like original)
             weekGames = week['games']
 
+            # ⚠️ THE WATCH VIEW'S STADIUMS ARE DRAWN A WEEK AHEAD (owner, 2026-12-06: *"a new week started and most games dont
+            # have the stadium loaded"*). A matchup's stadium is drawn the first time it plays (`film_live.drawArt`, about a
+            # minute and a half, a few at a time) and kept, and a new week is mostly new matchups, so they used to start
+            # drawing as the games kicked off and most of a week's games played their first ten minutes on a plain field.
+            # This week's are queued now, then next week's, which are drawn while these games play.
+            self._drawWatchArt(weekGames)
+            if roundIndex + 1 < len(self.currentSeason.schedule):
+                self._drawWatchArt(self.currentSeason.schedule[roundIndex + 1].get('games') or [])
+
             # Create tasks for all games in the week to run concurrently
             gameTasks = [self._simulateGame(game, gameIndex=i) for i, game in enumerate(weekGames)]
 
@@ -1215,6 +1224,19 @@ class SeasonManager:
 
         # Simulate playoff rounds
         await self._simulatePlayoffRounds(resumeFromRound=resumeFromRound, restoredState=restoredState)
+
+    def _drawWatchArt(self, games) -> None:
+        """Queue each game's stadium for the Watch view (`film_live.drawArt`; nothing when the film is off or it is drawn)."""
+        try:
+            import film_live as FL
+            if not FL.filmEnabled():
+                return
+            for g in games:
+                h, a = getattr(getattr(g, 'homeTeam', None), 'abbr', None), getattr(getattr(g, 'awayTeam', None), 'abbr', None)
+                if h and a:
+                    FL.drawArt(h, a)
+        except Exception:
+            logger.exception('film: the Watch view stadiums could not be queued')
 
     async def _simulateGame(self, game: FloosGame.Game, gameIndex: int = -1) -> None:
         """Simulate a single game"""

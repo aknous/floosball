@@ -89,6 +89,38 @@ class TheReadIsNotClairvoyant(unittest.TestCase):
                             FS.perceivedArrival(_actor(slot='wr2'), b, 0.5))
 
 
+class TheDepthIsReadLate(unittest.TestCase):
+    """⚠️ A DEEP BALL'S CARRY IS JUDGED LATE (owner, 2026-12-06/07, `field_state.DEPTH_READ_LATE`). Reading it from the
+    release, the man it was thrown to came back under 88% of deep balls thrown 3+ yd short of his path (NFL 45%)."""
+
+    def _setup(self, seconds, slot='wr1', vision=80.0):
+        a = _actor(slot=slot, vision=vision, x=10.0, y=0.0)
+        a.vxs, a.vys = 7.5, 0.0                          # running straight downfield
+        # thrown from (0, 0), coming down 5 yd short of where his run takes him
+        land = (10.0 + 7.5 * seconds - 5.0, 0.0)
+        b = FS.BallInAir(frm='qb', to='wr1', at=land, seconds=seconds, origin=(0.0, 0.0))
+        return a, b
+
+    def testEarlyHeTakesItToBeOnHisPath(self):
+        a, b = self._setup(2.0)
+        sx, _sy = FS._depthReadLate(a, b, 0.5)
+        self.assertAlmostEqual(sx, a.x + a.vxs * b.seconds, places=6)
+
+    def testLateHeReadsTheCarry(self):
+        a, b = self._setup(0.2)
+        self.assertEqual(FS._depthReadLate(a, b, 0.5), b.at)
+
+    def testADefenderReadsItAsBefore(self):
+        a, b = self._setup(2.0, slot='cb1')
+        self.assertEqual(FS._depthReadLate(a, b, 0.5), b.at)
+
+    def testVisionReadsItSooner(self):
+        a, b = self._setup(FS.DEPTH_READ_SECONDS)
+        sharp = FS._field.distance(FS._depthReadLate(a, b, 1.0), b.at)
+        poor = FS._field.distance(FS._depthReadLate(a, b, 0.0), b.at)
+        self.assertLess(sharp, poor)
+
+
 class EveryRoleSharesOneVerb(unittest.TestCase):
     """⚠️ BUILDING IT PER ROLE IS HOW THE RECEIVER ENDED UP WITH A CALLER-SIDE OVERRIDE WHILE
     THE CORNER HAD A PHASE -- two mechanisms for one behaviour."""

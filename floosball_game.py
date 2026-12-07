@@ -4231,8 +4231,16 @@ class Game:
         # When a FG only ties (down by exactly 3) or it's the first
         # possession, play for TD on downs 1–3 and only kick on 4th.
         fgOnlyTies = (scoreDiff == -self._fgValue())
+        # ⚠️ ...AND ONLY WHEN THE CLOCK MAY NOT GET HIM TO THE LAST DOWN (owner, 2026-12-06: *"teams are attempting field
+        # goals on 3rd down in OT to win when there's plenty of time left, which seems odd. I'd expect that theyd try to get
+        # as close as they can and kick on 4th down"*). Nothing here read the clock, so a 90% kick went up on 1st, 2nd or 3rd
+        # down with ten minutes left, when two more plays make it a chip shot. NFL 2016-23, tied in overtime with more than
+        # 2:00 left: 42 of 63 field goals on 4th down, 11 on 3rd, 10 on 1st-2nd; inside the last 0:15 most come early. So
+        # an early kick waits until the plays to the last down no longer fit (`_estimateAvailablePlays`).
+        downsToLast = self.gameRules.downsPerSeries - self.down
+        clockShort = self._estimateAvailablePlays() < downsToLast
         if (self.down < self.gameRules.downsPerSeries and scoreDiff >= -self._fgValue() and not isFirstPoss and not fgOnlyTies
-                and self.yardsToEndzone <= kickerMaxFg):
+                and self.yardsToEndzone <= kickerMaxFg and clockShort):
             aggrNorm = (coach.aggressiveness - COACH_ATTR_NEUTRAL) / COACH_ATTR_RANGE if coach else 0.0
             # 60 aggr → 0.96 (chip shot only), 80 → 0.92, 100 → 0.88
             earlyDownFgThreshold = 0.92 - aggrNorm * 0.04
@@ -4337,9 +4345,10 @@ class Game:
             # How easy is this FG? Use probability directly (0.96 = chip shot, threshold = max range)
             fgEase = max(0.0, (fgProb - fgThreshold) / (0.96 - fgThreshold))
             clockIQ = self._coachClockIQ(coach)
-            # Chance to kick FG now — scales with proximity, down, and coach IQ
+            # Chance to kick FG now — scales with proximity, down, and coach IQ. ⚠️ Only when the clock may not get him
+            # to the last down (`clockShort`, above): with time to spare he plays on for a shorter kick, safely, below.
             downBase = {1: 0.05, 2: 0.15, 3: 0.40}.get(self.down, 0.05)
-            fgChance = fgEase * (downBase + clockIQ * 0.25)
+            fgChance = fgEase * (downBase + clockIQ * 0.25) if clockShort else 0.0
             if _random.random() < fgChance:
                 self.play.playType = PlayType.FieldGoal
                 return
@@ -8939,6 +8948,14 @@ class Game:
                     toChance = 0.5 + 0.5 * gameIQ
                     if fgStopPriority:
                         toChance = max(toChance, 0.9)
+                    # ⚠️ IN THE TWO-MINUTE DRILL IT IS AUTOMATIC (owner, 2026-12-07: *"make the timeout automatic in the
+                    # two-minute drill"*; reported: *"two teams were tied, closing seconds in the 4th, and teams are in hurry
+                    # up mode with timeouts available, and they dont call the timeouts"*). The roll above ran every snap, so a
+                    # team hurrying to the line could still let a needed huddle's seconds run (600 seeded games: SFP tied at
+                    # its own 19 with 0:23 and two timeouts, a completion in bounds, 15 seconds gone). The drill is the read
+                    # that the clock is the constraint; once the clock binds (`_offensiveTimeoutNeeded`) the stop follows.
+                    if self._isHurryUp():
+                        toChance = 1.0
                 else:
                     # 2-3 min — urgency builds toward 2:00. A one-score/tied team
                     # in FG range gets a stronger pull than a multi-score chase.
@@ -10945,12 +10962,23 @@ class Game:
                 t['after'] = {'score': (self.homeScore, self.awayScore), 'stats': FL.statsSnapshot(self)}
         self._filmPending.append({'film': film, 'kind': name, 'play': self.play, 'offense': offense,
                                   'clockSnap': float(self.gameClockSeconds),       # the game clock at the snap (the live clock)
+                                  # both clubs' timeouts at the snap, home first, for the scorebug (owner, 2026-12-04)
+                                  'timeouts': [int(self.homeTimeoutsRemaining), int(self.awayTimeoutsRemaining)],
                                   'quarter': self.currentQuarter, 'clock': self.formatTime(self.gameClockSeconds),
                                   'score': (self.homeScore, self.awayScore)})
+        if getattr(self, '_filmDeferWait', None) is not None and name != 'resolveKickoff':
+            self._filmAlignAndWait(film, offense)              # a no-huddle snap, played: its formation out, then the gap
 
     def _filmFlush(self, isRealPlay):
         """The tapes waiting since the last broadcast as film items, in order. A play's own tape waits for its play's
         broadcast (it needs the play's text and result); a kickoff goes with whichever broadcast comes first."""
+        if getattr(self, '_filmDeferWait', None) is not None:     # a held no-huddle wait whose snap left no tape: take it now
+            import time as _t
+            import physics_worker
+            secs, t0 = self._filmDeferWait
+            self._filmDeferWait = None
+            if secs - (_t.monotonic() - t0) > 0 and self._filmGapWaits():
+                physics_worker.waitHere(self.timingManager.waitBetweenPlays(extra=secs - (_t.monotonic() - t0)))
         pending = getattr(self, '_filmPending', None)
         if not pending:
             return []
@@ -10984,7 +11012,12 @@ class Game:
             FL.rollIntoEndZone(row)                # a punt touchback seen into the end zone (`rollIntoEndZone`)
             row.setdefault('stats', FL.statsSnapshot(self))
             row['clockSnap'] = t.get('clockSnap')
-            rp = FL.replayFor(row)                 # a slow-motion replay of the moment, for a big play (`replayFor`)
+            if t.get('timeouts') is not None:
+                row['timeouts'] = t['timeouts']
+            say = FL.sayFor(t['play']) if t['kind'] != 'resolveKickoff' else None
+            if say is not None:
+                row['say'] = say                   # the player's reaction, said over him after the whistle (`sayFor`)
+            rp = FL.replayFor(row)                # a slow-motion replay of the moment, for a big play (`replayFor`)
             if rp is not None:
                 row['replay'] = rp
             items.append(row)
@@ -11060,7 +11093,15 @@ class Game:
                 return None
             off = 0 if self.offensiveTeam is self.homeTeam else 1
             home = 1 if q % 2 else -1
-            return {'los': int(round((100 - ytg) * 10)), 'dir': home if off == 0 else -home, 'offense': self.offensiveTeam.abbr}
+            out = {'los': int(round((100 - ytg) * 10)), 'dir': home if off == 0 else -home, 'offense': self.offensiveTeam.abbr}
+            # ⚠️ AND WHERE ACROSS THE FIELD (owner, 2026-12-04: *"on no huddles, the ref doesnt always put the ball inside the
+            # hash marks, so the ball then teleports where it needs to be and all the players have to move"*): the spot the
+            # next snap is made from (`snapY`, the play's end between the hashes), in yards off the middle in the offense's
+            # frame, as the tape draws it (`reelcore`, hash included). None when a hash is still to be drawn.
+            y = self.snapY() if self._partialYards() else None
+            if y is not None and q == self.currentQuarter:
+                out['y'] = round(float(y), 2)
+            return out
         except Exception:
             return None
 
@@ -11115,8 +11156,16 @@ class Game:
             g = FL.gapFor(it.get('clockEnd'), self.gameClockSeconds, hurry, tos)
             if g['hurry'] and tempo.get('urgent'):
                 g['urgent'] = True                # nothing to stop the clock with: they sprint to the line (`_noTimeToSpare`)
-            if g['hurry'] and it.get('replay'):   # no replay when they stay at the line: the clock runs in real time
+            # (a no-huddle's big play keeps its replay: the viewer's to take, and the game no longer waits for it,
+            # `film_live.REPLAY_IN_WAIT`; it used to be dropped here, the clock running in real time)
+            if g['hurry'] and it.get('replay') and FL.REPLAY_IN_WAIT:
                 extra -= float(it.pop('replay').get('secs') or 0.0)
+            # ⚠️ A PLAY WITH SOMETHING SAID HOLDS A LITTLE LONGER (owner, 2026-12-07: *"on plays where there is a quote maybe
+            # we should linger on it for a couple more seconds? shouldnt add too much more time to the game"*): a huddle's gap
+            # takes `film_live.SAY_LINGER_SECONDS` more before the cut, so the bubble is read. A no-huddle's is the clock's run.
+            if not g['hurry'] and ((it.get('say') or {}).get('line')):
+                g['secs'] += FL.SAY_LINGER_SECONDS
+                g['say'] = FL.SAY_LINGER_SECONDS
             g['idx'] = len(items) - 1
             it['gap'] = g
             self.filmGap = g
@@ -11124,8 +11173,43 @@ class Game:
         if self._filmGapWaits():
             secs = self._filmWait() + extra
             if secs > 0:
+                # ⚠️ A NO-HUDDLE'S WAIT COMES AFTER ITS SNAP IS PLAYED (owner, 2026-12-04: *"for the no huddle, the ref now puts it
+                # in the right spot, but the players dont line up to it correctly and still end up having to move once its
+                # ready"*). The Watch view plays the gap with the offense hustling to the line, and the formation it lines up
+                # in only exists once the snap is played -- after this wait -- so it lined up in the last play's and shifted
+                # when the next arrived. Here the snap is played first and the wait taken as its tape comes back
+                # (`_filmTape` -> `_filmAlignAndWait`), with its opening formation published for the view (`filmNextAlign`);
+                # nothing of the play is applied or broadcast until the wait is over. The same snap, the same draws, the
+                # same results: only where the game waits moves. A snap already played (a spike, a kneel) is published now.
+                if (it.get('gap') or {}).get('hurry'):
+                    import time as _t
+                    self._filmDeferWait = (secs, _t.monotonic())
+                    played = [t for t in (getattr(self, '_filmPending', None) or []) if t.get('play') is self.play]
+                    if played:
+                        self._filmAlignAndWait(played[-1]['film'], played[-1]['offense'])
+                    return
                 import physics_worker
                 physics_worker.waitHere(self.timingManager.waitBetweenPlays(extra=secs))
+
+    def _filmAlignAndWait(self, film, offense):
+        """Publish a no-huddle snap's opening formation for the Watch view (`filmNextAlign`, `GET /film` `nextAlign`) and
+        take the gap's wait that was held for it (`_filmGap`), less the time the snap took to play."""
+        held = getattr(self, '_filmDeferWait', None)
+        self._filmDeferWait = None
+        try:
+            self.filmNextAlign = {'idx': len(getattr(self, 'filmItems', None) or []) + max(0, len(getattr(self, '_filmPending', None) or []) - 1),
+                                  'offense': offense,
+                                  'film': dict({k: film.get(k) for k in ('kind', 'team', 'slots', 'pos', 'los', 'dir', 'names')},
+                                               frames=(film.get('frames') or [])[:1])}
+        except Exception:
+            self.filmNextAlign = None
+        if held is None:
+            return
+        import time as _t
+        import physics_worker
+        left = held[0] - (_t.monotonic() - held[1])
+        if left > 0:
+            physics_worker.waitHere(self.timingManager.waitBetweenPlays(extra=left))
 
     def _filmWait(self):
         """Seconds of film sent since the last wait between snaps: the next snap waits for the film (owner, 2026-10-20)."""
@@ -14465,6 +14549,17 @@ class Game:
         """
         if self.personalityManager is None:
             return None
+        # ⚠️ ONCE A PLAY (2026-12-04): `broadcastGameState` calls this twice for a play (to keep it on the play, then
+        # for the payload), and each call drew a new line, so the play kept one line and the feed sent another, and a
+        # third-down conversion could fire on either. The broadcast's speech bubble reads the play's (`_filmFlush`).
+        play = getattr(self, 'play', None)
+        if play is not None and getattr(play, '_personalityDrawn', False):
+            return getattr(play, 'personalityEvent', None)
+        if play is not None:
+            try:
+                play._personalityDrawn = True
+            except Exception:
+                pass
 
         trigger = self._resolvePersonalityTrigger()
         if trigger is None:
@@ -14596,6 +14691,13 @@ class Game:
                 # to `games.postgame_quotes` at completion; it is a handful of rows rather
                 # than a whole feed.
                 self.postgameQuotes.append(eventDict)
+        # ...and said on the broadcast at the final whistle, in bubbles over the men who said them (`film_live.postgameSays`)
+        try:
+            import film_live as FL
+            if FL.filmEnabled():
+                self.filmPostgame = FL.postgameSays(self.postgameQuotes, getattr(self.winningTeam, 'abbr', None))
+        except Exception:
+            pass
 
     def _buildSidelineCutaway(self, triggerType: str = 'downtime'):
         """

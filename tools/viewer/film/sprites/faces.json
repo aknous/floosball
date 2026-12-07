@@ -1,0 +1,38 @@
+{
+ "size": 16,
+ "columns": [
+  "good",
+  "bad"
+ ],
+ "rows": {
+  "melancholy": 0,
+  "stoic": 1,
+  "chill": 2,
+  "cool": 3,
+  "lively": 4,
+  "fiery": 5,
+  "unhinged": 6,
+  "wholesome": 7,
+  "goofy": 8,
+  "alien": 9,
+  "android": 10,
+  "prophet": 11,
+  "cursed": 12,
+  "time_traveler": 13,
+  "sleepwalker": 14,
+  "superstitious": 15,
+  "oblivious": 16,
+  "prankster": 17,
+  "vain": 18,
+  "fossil": 19,
+  "ghost": 20,
+  "perfectionist": 21,
+  "paranoid": 22,
+  "poetic": 23,
+  "dramatic": 24,
+  "trash_talker": 25,
+  "mystic": 26,
+  "knight": 27
+ },
+ "credit": "Dotto Emoji by Henry Chandler and the Meritite Union, CC BY-SA 4.0"
+}

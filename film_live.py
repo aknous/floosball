@@ -40,6 +40,7 @@ GAP_SECONDS = 8.0
 TIMEOUT_SECONDS = 3.0           # the TIMEOUT card and the walk to the sidelines (the page's `BREAK_SECS` + its walk)
 HURRY_MIN_SECONDS = 6.0         # no huddle: the gap is the clock's own run, but long enough to get to the line
 HURRY_MAX_SECONDS = 20.0        # ...and no longer than this (a longer run is cut, as a huddle is)
+SAY_LINGER_SECONDS = 2.0        # a huddle's gap after a play with a line said over it (`Game._filmGap`, owner 2026-12-07)
 
 
 def gapFor(clockEnd, clockSnap, hurry, timeouts) -> dict:
@@ -164,9 +165,51 @@ def teamHeader(team):
     """A club as the film page's reel names it (`capture.py` + `roster.rosterOf`)."""
     _viewer()
     import roster as RO
-    return {'abbr': team.abbr, 'name': team.name, 'city': getattr(team, 'city', ''), 'color': team.color,
+    # `id`: the site tells the page which club its fans are rallying behind by id (`film_views.html`, `RALLY`)
+    return {'id': getattr(team, 'id', None), 'abbr': team.abbr, 'name': team.name, 'city': getattr(team, 'city', ''), 'color': team.color,
             'secondaryColor': getattr(team, 'secondaryColor', None), 'tertiaryColor': getattr(team, 'tertiaryColor', None),
             'roster': RO.rosterOf(team)}
+
+
+# ⚠️ THE PLAYER SAYS HIS REACTION ON THE FIELD (owner, 2026-12-04: *"I want to have actual speech bubbles on the players on
+# the field with their end of play reactions"*). The play's personality reaction (`Game._buildPersonalityEvent`, spoken
+# lines only: `PersonalityManager.composeReaction`) rides on its film item as `say`; the page finds him by name among the
+# men on the tape (`f.names`) and puts the line in a bubble over his head after the whistle. A man not on the tape (the
+# kicker on a try, say) says nothing.
+SAY_MAX_CHARS = 140             # a longer line is cut at a word with an ellipsis: the bubble is a few words, not a speech
+
+
+def postgameSays(quotes, winner):
+    """The postgame lines (`Game._buildPostgameReactions`) as the broadcast says them at the final whistle: {name, line,
+    team, won}, the winners' and the losers' in turn, a winner first."""
+    rows = []
+    for q in quotes or []:
+        name, line = q.get('playerName'), (q.get('quote') or '').strip()
+        if not name or not line:
+            continue
+        if len(line) > SAY_MAX_CHARS:
+            line = line[:SAY_MAX_CHARS].rsplit(' ', 1)[0].rstrip(',;:') + '...'
+        rows.append({'name': name, 'line': line, 'team': q.get('teamAbbr'), 'won': bool(q.get('won')),
+                     'personality': q.get('personality'), 'mood': 'good' if q.get('won') else 'bad'})
+    won, lost = [r for r in rows if r['won']], [r for r in rows if not r['won']]
+    out = []
+    for i in range(max(len(won), len(lost))):
+        out += won[i:i + 1] + lost[i:i + 1]
+    return out
+
+
+def sayFor(p):
+    ev = getattr(p, 'personalityEvent', None) if p is not None else None
+    if not isinstance(ev, dict):
+        return None
+    name, line = ev.get('playerName'), (ev.get('quote') or '').strip()
+    if not name or not line:
+        return None
+    if len(line) > SAY_MAX_CHARS:
+        line = line[:SAY_MAX_CHARS].rsplit(' ', 1)[0].rstrip(',;:') + '...'
+    # (and his face for it, `sprites/faces.png`: his personality's good or bad one, owner 2026-12-06)
+    return {'name': name, 'line': line, 'personality': ev.get('personality'),
+            'mood': 'bad' if ev.get('polarity') == 'negative' else 'good'}
 
 
 def playRow(game, p):
@@ -177,7 +220,10 @@ def playRow(game, p):
             'playType': getattr(getattr(p, 'playType', None), 'name', ''), 'yardsGained': getattr(p, 'yardage', 0),
             'text': getattr(p, 'playText', ''),
             'playResult': p.playResult.value if getattr(p, 'playResult', None) else None,
-            'isTouchdown': bool(getattr(p, 'isTd', False)),
+            # ⚠️ A TRY IS NOT A TOUCHDOWN (owner, 2026-12-07: *"need some callouts for two-point conversions"*): one run into
+            # the end zone read as one on the page (TOUCHDOWN!, a replay); it carries its points instead (2, or a 3-5 rung)
+            'isTouchdown': bool(getattr(p, 'isTd', False)) and not getattr(p, 'conversionPoints', None),
+            'conversionPoints': getattr(p, 'conversionPoints', None),
             'isTurnover': bool(getattr(p, 'isFumbleLost', False) or getattr(p, 'isInterception', False)),
             'home': getattr(p, 'homeTeamScore', None), 'away': getattr(p, 'awayTeamScore', None),
             'offense': getattr(getattr(p, 'offense', None), 'abbr', ''),
@@ -187,12 +233,15 @@ def playRow(game, p):
 
 # ⚠️ A SLOW-MOTION REPLAY OF THE MOMENT THAT MADE A BIG PLAY (owner, 2026-11-28: *"What would be cool is a slo mo replay of
 # big plays. Ideally just partial replays of the most important moments"*; chose touchdowns, turnovers, big gains and sacks
-# on third and fourth down, the live view's own zoom, a wipe in the key team's colours). Not the whole play: the event that
+# on third and fourth down, the live view's own zoom, a wipe in the key team's colours). Since 2026-12-07 the whole play at
+# speed, slowed through the moment (see the end of `replayFor`). The moment is the event that
 # decided it, read off the tape's own events -- the pick, the strip, the last move or broken tackle that sprang the carrier,
 # else the catch, else the dive over the line or the burst through the hole -- `REPLAY_BEFORE` seconds ahead of it to
 # `REPLAY_AFTER` past it, at `REPLAY_RATE`. The page plays it after the whistle's call-outs and the game waits for it
 # (`filmSeconds`): about six seconds a replay, well inside the 45 minutes a game may take (owner, same day).
 REPLAY_RATE = 0.35               # of real speed
+REPLAY_FULL_RATE = 1.0          # ...and the rest of the play, snap to whistle
+REPLAY_TAIL = 0.6                # seconds on past the whistle when the moment ends before it
 REPLAY_BEFORE = 1.0              # seconds of play before the moment
 REPLAY_AFTER = 0.8               # ...and after it
 REPLAY_WIPE = 1.0                # the wipe in and the wipe out, together (the page's 2 x `RP_HALF`)
@@ -262,12 +311,17 @@ def replayFor(row):
     te, focus, who, why = moment
     # ⚠️ PAST THE WHISTLE (owner, 2026-11-29: a sack's replay *"ends just as the defender gets to the QB"*): the tape stops
     # at the whistle, and the man going down is the page's (`postGap`), so the replay runs on into it, `REPLAY_PAST` at most
-    t0 = max(0.0, te - REPLAY_BEFORE)
-    t1 = min(dur + REPLAY_PAST, max(te + REPLAY_AFTER, endAt if endAt is not None else 0.0))
-    if t1 - t0 < 0.6:
+    # ⚠️ THE WHOLE PLAY, SLOWED AT THE MOMENT (owner, 2026-12-07: *"the replay needs to be the entire play, not just a
+    # snippet of the play"*): from the snap to the whistle and on into the fall (`REPLAY_PAST`), at `REPLAY_FULL_RATE`, and
+    # through the moment that decided it (`s0`-`s1`) at `REPLAY_RATE`.
+    s0 = max(0.0, te - REPLAY_BEFORE)
+    s1 = min(dur + REPLAY_PAST, max(te + REPLAY_AFTER, endAt if endAt is not None else 0.0))
+    if s1 - s0 < 0.6:
         return None
-    return {'t0': round(t0, 3), 't1': round(t1, 3), 'rate': REPLAY_RATE, 'focus': focus, 'side': who, 'why': why,
-            'secs': round((t1 - t0) / REPLAY_RATE + REPLAY_WIPE, 3)}
+    t0, t1 = 0.0, max(s1, min(dur + REPLAY_PAST, dur + REPLAY_TAIL))
+    secs = s0 / REPLAY_FULL_RATE + (s1 - s0) / REPLAY_RATE + (t1 - s1) / REPLAY_FULL_RATE + REPLAY_WIPE
+    return {'t0': round(t0, 3), 't1': round(t1, 3), 'rate': REPLAY_RATE, 'full': REPLAY_FULL_RATE,
+            's0': round(s0, 3), 's1': round(s1, 3), 'focus': focus, 'side': who, 'why': why, 'secs': round(secs, 3)}
 
 
 def _burst(f, fr, carrier):
@@ -338,24 +392,35 @@ def rollIntoEndZone(row):
         fr.append([pos, [int(round(bx)), int(round(by)), int(round(bz)), int(round(bx)), int(round(by))], round(t0 + t, 3)])
 
 
+# ⚠️ A REPLAY IS THE VIEWER'S, NOT THE GAME'S (owner, 2026-12-06: *"for replays, make it be optional. on a big play, show a
+# replay button that allows the viewer to replay that play. the game continues on, and they can rejoin the live broadcast
+# when they finish the replay"*). The game used to wait a replay's seconds after every big play (`filmSeconds`) while the
+# page played it to everyone; now the page offers it, a viewer who takes it steps out of the broadcast and back, and the
+# game does not wait for it.
+REPLAY_IN_WAIT = False
+
+
 def filmSeconds(items) -> float:
     """How long the film page takes to play these items to the whistle, and its walk-back after: the next snap waits for
-    it (owner, 2026-10-20) -- and any replay (`replayFor`)."""
+    it (owner, 2026-10-20). Not any replay (`REPLAY_IN_WAIT`)."""
     secs = 0.0
     for it in items or []:
         fr = (it.get('film') or {}).get('frames') or []
         if fr:
-            secs += float(fr[-1][2]) + POST_SECONDS + float((it.get('replay') or {}).get('secs') or 0.0)
+            secs += float(fr[-1][2]) + POST_SECONDS + (float((it.get('replay') or {}).get('secs') or 0.0) if REPLAY_IN_WAIT else 0.0)
     return secs
 
 
 # ── the Watch page (served by the API: `GET /api/games/{id}/watch`) ─────────────────────────────────────────────────
 FILM_DIR = os.path.join(HERE, 'tools', 'viewer', 'film')
 ASSET_DIR = os.path.join(FILM_DIR, 'out', 'assets')
-ART_FILES = (['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)] + ['bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)]
+# the stands cheering, by club (`art/bgs.py`): the page's bgs 6-17 the home fans (h), 18-29 the visitors' (a), two frames a level
+CHEER_FILES = ['bg%d%s%d.webp' % (t, k, c) for k in ('h', 'a') for t in range(6) for c in (0, 1)]
+ART_FILES = (['fx.json', 'fx.png'] + ['bg%d.webp' % t for t in range(6)] + CHEER_FILES
              + ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)])
 _DRAWING = set()
-_DRAW_SLOTS = None          # two matchups drawn at a time (a week starts sixteen at once, `Game._playGame`)
+_DRAW_SLOTS = None          # matchups drawn at a time (`DRAW_AT_ONCE`): a week's sixteen, then the next week's, are queued at once
+DRAW_AT_ONCE = 3            # (`SeasonManager._drawWatchArt`); a draw is one process, and the game itself runs on two
 
 
 def artReady(home, away) -> bool:
@@ -375,7 +440,7 @@ def drawArt(home, away):
 
     global _DRAW_SLOTS
     if _DRAW_SLOTS is None:
-        _DRAW_SLOTS = threading.Semaphore(2)
+        _DRAW_SLOTS = threading.Semaphore(DRAW_AT_ONCE)
 
     def run():
         try:
@@ -402,7 +467,7 @@ def artUrls(home, away, base='/api'):
     fx = json.load(open(os.path.join(ASSET_DIR, '%s_%s' % (home, away), 'fx.json')))
     fx['image'] = url + 'fx.png'
     return {'fx': fx,
-            'bgs': [url + 'bg%d.webp' % t for t in range(6)] + [url + 'bg%dc%d.webp' % (t, c) for t in range(6) for c in (0, 1)],
+            'bgs': [url + 'bg%d.webp' % t for t in range(6)] + [url + f for f in CHEER_FILES],
             'kicks': [url + f for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]]}
 
 
@@ -416,7 +481,7 @@ def watchPage(game, base='/api', poll=2.0) -> str:
     page = open(os.path.join(FILM_DIR, 'film_views.html')).read()
     page = page.replace('__INTRO__', '')
     page = page.replace('__REEL__', json.dumps(reel, separators=(',', ':')).replace('</', '<\\/'))
-    page = page.replace('__SPRITES__', B.sheet_json('players')).replace('__BALL__', B.sheet_json('ball'))
+    page = page.replace('__SPRITES__', B.sheet_json('players')).replace('__BALL__', B.sheet_json('ball')).replace('__FACES__', B.sheet_json('faces'))
     art = artUrls(h, a, base)
     if art:
         page = page.replace('__FX__', json.dumps(art['fx'])).replace('__BG__', json.dumps(art['bgs'])).replace('__KICK__', json.dumps(art['kicks']))

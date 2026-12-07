@@ -507,7 +507,8 @@ class Tape:
             self.mark('reaches', m['who'], off=[round(sgn * (bx - dx_) * 10), round(sgn * (by - dy_) * 10), round(bz * 10)])
             self.__dict__.setdefault('_reachedAt', {})[m['who']] = f.clock
         moves = getattr(f, 'moveLog', [])
-        for carrier, tackler, move in moves[getattr(self, '_moves', 0):]:
+        reachOf = getattr(f, 'diveReach', None) or {}
+        for i, (carrier, tackler, move) in enumerate(moves[getattr(self, '_moves', 0):], getattr(self, '_moves', 0)):
             if move in ('slide', 'outOfBounds', 'stretch', 'dive for ball', 'goes up', 'dive for the line'):
                 self.mark(move, carrier)
             elif move == 'blocked punt':
@@ -554,7 +555,8 @@ class Tape:
             elif move in ('fair catch', 'fields it', 'muff', 'touchback', 'downed', 'dead', 'out of bounds'):
                 self.mark('punt ' + move, carrier)
             elif move in ('missed dive', 'diving tackle', 'trip tackle'):
-                self.mark(move, tackler, on=carrier)
+                # (how much of him reached: a lunge a hand short is drawn as a grab, not a layout, `film_views.html`)
+                self.mark(move, tackler, on=carrier, **({'reach': round(float(reachOf[i]), 2)} if i in reachOf else {}))
             elif move in ('pulls up', 'stays down'):
                 self.mark(move, carrier, **({'frm': tackler} if tackler else {}))
             elif move in ('step up', 'pocket slide'):

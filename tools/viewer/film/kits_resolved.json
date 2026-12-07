@@ -38,8 +38,8 @@
    "mask": "#1565c0",
    "jersey": "#f8fafc",
    "trim": "#1565c0",
-   "pants": "#1565c0",
-   "piping": "#ff8c00",
+   "pants": "#ff8c00",
+   "piping": "#1565c0",
    "socks": "#ff8c00"
   }
  },
@@ -60,8 +60,8 @@
    "mask": "#f8fafc",
    "jersey": "#f8fafc",
    "trim": "#c51162",
-   "pants": "#00bcd4",
-   "piping": "#c51162",
+   "pants": "#c51162",
+   "piping": "#00bcd4",
    "socks": "#00bcd4"
   }
  },
@@ -70,11 +70,11 @@
    "helmet": "#f8fafc",
    "stripe": "#b71c1c",
    "mask": "#b71c1c",
-   "jersey": "#b71c1c",
-   "trim": "#ffb300",
-   "pants": "#f8fafc",
-   "piping": "#b71c1c",
-   "socks": "#ffb300"
+   "jersey": "#ffb300",
+   "trim": "#b71c1c",
+   "pants": "#b71c1c",
+   "piping": "#ffb300",
+   "socks": "#f8fafc"
   },
   "away": {
    "helmet": "#f8fafc",
@@ -82,8 +82,8 @@
    "mask": "#b71c1c",
    "jersey": "#f8fafc",
    "trim": "#b71c1c",
-   "pants": "#b71c1c",
-   "piping": "#ffb300",
+   "pants": "#ffb300",
+   "piping": "#b71c1c",
    "socks": "#f8fafc"
   }
  },
@@ -113,17 +113,17 @@
   "home": {
    "helmet": "#d50000",
    "stripe": "#b2ff59",
-   "mask": "#d50000",
-   "jersey": "#d50000",
-   "trim": "#b2ff59",
-   "pants": "#f8fafc",
-   "piping": "#d50000",
-   "socks": "#d50000"
+   "mask": "#b2ff59",
+   "jersey": "#b2ff59",
+   "trim": "#d50000",
+   "pants": "#d50000",
+   "piping": "#b2ff59",
+   "socks": "#b2ff59"
   },
   "away": {
    "helmet": "#d50000",
    "stripe": "#b2ff59",
-   "mask": "#d50000",
+   "mask": "#b2ff59",
    "jersey": "#f8fafc",
    "trim": "#d50000",
    "pants": "#d50000",
@@ -265,9 +265,9 @@
  },
  "NOR": {
   "home": {
-   "helmet": "#f8fafc",
-   "stripe": "#6b297f",
-   "mask": "#6b297f",
+   "helmet": "#6b297f",
+   "stripe": "#f8fafc",
+   "mask": "#f8fafc",
    "jersey": "#546dff",
    "trim": "#6b297f",
    "pants": "#f8fafc",
@@ -275,8 +275,8 @@
    "socks": "#6b297f"
   },
   "away": {
-   "helmet": "#f8fafc",
-   "stripe": "#6b297f",
+   "helmet": "#6b297f",
+   "stripe": "#f8fafc",
    "mask": "#6b297f",
    "jersey": "#f8fafc",
    "trim": "#6b297f",
@@ -389,7 +389,7 @@
    "stripe": "#ff5252",
    "mask": "#f8fafc",
    "jersey": "#f8fafc",
-   "trim": "#00bfa5",
+   "trim": "#ff5252",
    "pants": "#ff5252",
    "piping": "#ff5252",
    "socks": "#00bfa5"
@@ -402,9 +402,9 @@
    "mask": "#880e4f",
    "jersey": "#d4af37",
    "trim": "#880e4f",
-   "pants": "#f8fafc",
-   "piping": "#880e4f",
-   "socks": "#d4af37"
+   "pants": "#880e4f",
+   "piping": "#d4af37",
+   "socks": "#f8fafc"
   },
   "away": {
    "helmet": "#d4af37",
@@ -447,7 +447,7 @@
    "jersey": "#00ffff",
    "trim": "#ff00b8",
    "pants": "#ff00b8",
-   "piping": "#ff00b8",
+   "piping": "#00ffff",
    "socks": "#00ffff"
   },
   "away": {
@@ -456,7 +456,7 @@
    "mask": "#00ffff",
    "jersey": "#f8fafc",
    "trim": "#ff00b8",
-   "pants": "#ff00b8",
+   "pants": "#00ffff",
    "piping": "#ff00b8",
    "socks": "#00ffff"
   }
@@ -544,9 +544,9 @@
    "mask": "#5c2016",
    "jersey": "#f8fafc",
    "trim": "#5c2016",
-   "pants": "#ede7da",
-   "piping": "#5c2016",
-   "socks": "#5c2016"
+   "pants": "#5c2016",
+   "piping": "#ede7da",
+   "socks": "#ede7da"
   }
  },
  "TOR": {
@@ -619,17 +619,17 @@
   "home": {
    "helmet": "#3d2a16",
    "stripe": "#e8b22a",
-   "mask": "#3d2a16",
-   "jersey": "#e8b22a",
-   "trim": "#3d2a16",
-   "pants": "#f8fafc",
+   "mask": "#fbc02d",
+   "jersey": "#3d2a16",
+   "trim": "#e8b22a",
+   "pants": "#e8b22a",
    "piping": "#3d2a16",
-   "socks": "#e8b22a"
+   "socks": "#3d2a16"
   },
   "away": {
    "helmet": "#3d2a16",
    "stripe": "#e8b22a",
-   "mask": "#3d2a16",
+   "mask": "#fbc02d",
    "jersey": "#f8fafc",
    "trim": "#3d2a16",
    "pants": "#e8b22a",

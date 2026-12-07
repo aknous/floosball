@@ -3200,6 +3200,9 @@ KICK_DICE_BEAT_FG = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_FG', '0.0006'))
 KICK_DICE_BEAT_PUNT = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_PUNT', '0.002'))
 KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '0.5'))    # yd/s the protection gives, drive = hold
 KICK_DICE_MIN_DEPTH = 2.0         # no nearer the block point than this while still held
+# a field goal's edge man ridden round the wing (`fieldgoal.FG_EDGE_ARC`): his apex this far outside the kick, and the pace
+KICK_DICE_ARC_WIDTH = float(_os.environ.get('FLOOS_KICK_DICE_ARC_WIDTH', '4.0'))
+KICK_DICE_ARC_YPS = float(_os.environ.get('FLOOS_KICK_DICE_ARC_YPS', '3.0'))
 KICK_DICE_CONTACT = float(_os.environ.get('FLOOS_KICK_DICE_CONTACT', '0.8'))           # yards past chest to chest at which a rusher has reached his protector
 
 
@@ -4011,6 +4014,43 @@ class RushPasser(Objective):
 TRACK_ERROR = 0.87               # yards of misread per second of flight still to come
 TRACK_FLOOR = 0.10               # ...and what is left at the catch point
 
+# ⚠️ HE READS HOW FAR IT CARRIES LATE (owner, 2026-12-06: *"it seems like most downfield passes are completions,
+# regardless of how covered the receiver is"*; *"go ahead with the late depth read"*). The read above is a misread in any
+# direction that shrinks with the flight, so from the moment a deep ball left the hand the man it was thrown to knew
+# within a yard or so where it would come down, eased off and drifted back under it. Real league (60 games) against NFL
+# tracking (BDB 2021, the 2018 season), 20+ air yards: a ball 3+ yd short of his path is 47% of the sim's deep throws
+# (NFL 21%) and he still got within a yard of it 88% (NFL 45%); balls on him at the arrival 84% (NFL 33%), completion
+# 46% (29%). The catch itself was not it: given the placement the sim catches less (covered, ball within half a yard:
+# 42%, NFL 67%). A ball coming over his shoulder is judged for line early and for depth late: until
+# `DEPTH_READ_SECONDS` before it comes down he takes it to be landing where he is running to, and keeps running; the
+# real carry comes in over the last `DEPTH_READ_RAMP`. Vision reads it sooner. Only the man it is thrown to: a defender
+# reads the ball as he always has, which is what lets the trailing man play the underthrow.
+DEPTH_READ_LATE = _os.environ.get('FLOOS_DEPTH_READ_LATE', '1') not in ('0', 'False')
+DEPTH_READ_SECONDS = float(_os.environ.get('FLOOS_DEPTH_READ_SECONDS', '0.9'))   # at average vision (sight 0.5)
+DEPTH_READ_RAMP = float(_os.environ.get('FLOOS_DEPTH_READ_RAMP', '0.3'))
+DEPTH_READ_VISION = 0.5          # +/- this share of it from the worst eyes to the best
+
+
+def _depthReadLate(a, b, sight: float) -> Tuple[float, float]:
+    """Where the man the ball is thrown to believes it comes down, before his read of the carry (`DEPTH_READ_LATE`): its
+    line as it is, its depth moved toward where his own run takes him by the time it lands, all the way while it is
+    more than `DEPTH_READ_SECONDS` (by his vision) from coming down and none of the way at the end."""
+    if getattr(a, 'slot', None) != b.to or getattr(b, 'origin', None) is None or b.seconds <= 0.0:
+        return b.at
+    readAt = DEPTH_READ_SECONDS * (1.0 + DEPTH_READ_VISION * (2.0 * sight - 1.0))
+    w = max(0.0, min(1.0, (b.seconds - readAt) / max(1e-6, DEPTH_READ_RAMP)))
+    if w <= 0.0:
+        return b.at
+    ux, uy = b.at[0] - b.origin[0], b.at[1] - b.origin[1]
+    n = _m.hypot(ux, uy)
+    if n < 1e-6:
+        return b.at
+    ux, uy = ux / n, uy / n
+    px = a.x + float(getattr(a, 'vxs', 0.0)) * b.seconds - b.at[0]
+    py = a.y + float(getattr(a, 'vys', 0.0)) * b.seconds - b.at[1]
+    along = (px * ux + py * uy) * w
+    return (b.at[0] + ux * along, b.at[1] + uy * along)
+
 
 def perceivedArrival(a, b, sight: float) -> Tuple[float, float]:
     """Where this player THINKS the ball is coming down.
@@ -4026,9 +4066,10 @@ def perceivedArrival(a, b, sight: float) -> Tuple[float, float]:
     a slant is read immediately -- which is also what makes deep balls genuinely harder and
     gives `vision` a job on the receiving end, where it previously had none.
     """
+    at = _depthReadLate(a, b, sight) if DEPTH_READ_LATE else b.at
     err = TRACK_FLOOR + max(0.0, b.seconds) * TRACK_ERROR * (1.0 - 0.75 * sight)
     if err <= TRACK_FLOOR:
-        return b.at
+        return at
     # ⚠️ DETERMINISTIC PER PLAYER PER BALL, NOT A FRESH DRAW EACH TICK. A re-rolled error is a
     # jitter he chases in circles; a real misread is a WRONG PICTURE that he corrects as the
     # ball falls, which is one direction converging on the truth.
@@ -4040,7 +4081,7 @@ def perceivedArrival(a, b, sight: float) -> Tuple[float, float]:
     # target. `zlib.crc32` is stable across processes and versions.
     h = (_crc32(f'{a.slot}|{b.frm}|{b.to}|{b.at[0]:.2f}'.encode()) % 1000) / 1000.0
     ang = h * 6.283185307
-    return (b.at[0] + err * _m.cos(ang), b.at[1] + err * _m.sin(ang))
+    return (at[0] + err * _m.cos(ang), at[1] + err * _m.sin(ang))
 
 
 def chaseBall(a, field):
@@ -11909,6 +11950,12 @@ TACKLE_DOWN_SPEED = 1.5          # yards per second -- a walk
 # there: 30 of 264 made a play, the rest fell a median 0.86 yards FURTHER behind in the next second. The solver
 # charges nothing for turning his hips round or for bodies in the way, so it flatters a man who was just beaten.
 # A lunge at the ankles of a back going past you is ordinary football; what is short is the chase after it.
+# ⚠️ AND AGAIN, 2026-12-07 (owner: *"I see them diving alot when they visually look close enough to try a grapple, and these
+# dives often lead to long gains"*). Real league, 60 games: 0.48 dives a carry, 74% missed, 80% from behind; none within his
+# arm's reach (a quarter of them a quarter-yard past it, made 40%); a quarter at full stretch, made 8%; 183 of 341 20+ gains
+# had a missed dive. Holding back the dives under 30% of reach: ypc 4.29 -> 4.80, runs 20+ 1.9 -> 2.7%, points 46.5 -> 49.3.
+# The dive is the beaten man's last chance, not the cause of the long gain. What looked wrong was the film: a lunge a hand
+# short was drawn as a full layout; it is now drawn as a grab (`diveReach`, `film_views.html` `DIVE_GRAB_REACH`).
 MISSED_LUNGE_BY_STRETCH = True   # a missed lunge puts him down for as long as he laid out (`contestCarrier`)
 DIVE_ONLY_WHEN_OUTRUN = False    # a defender lays out only when running will not catch the carrier (`contestCarrier`)
 MOVE_LEAVES_A_SECOND_TRY = True  # a tackler beaten by a move regathers, then may try again in reach (`contestCarrier`)
@@ -12372,6 +12419,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             if rng.random() < tripOdds(a, rb, lev, share):
                 field.moveLog = getattr(field, 'moveLog', []) + [
                     (rb.slot, a.slot, 'diving tackle' if near > upright else 'trip tackle')]
+                field.__dict__.setdefault('diveReach', {})[len(field.moveLog) - 1] = share   # how much of him got there (the film)
                 _bringDown(field, a, rb)
                 return (slot, None, when)
             if MISSED_LUNGE_BY_STRETCH:
@@ -12390,6 +12438,7 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
                 a.downFor = GET_UP_SECONDS
                 a.setSpeed(0.0)
             field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, 'missed dive')]
+            field.__dict__.setdefault('diveReach', {})[len(field.moveLog) - 1] = share
             continue
         # ⚠️ A WRAP IS NOT A TACKLE YET. The collision takes what it takes -- head on, most of his
         # speed; from the side, little of it -- and then the tackler hangs on, and `holdCarrier`
@@ -21071,7 +21120,8 @@ class FieldState:
                 continue
             dice[r.slot] = {'r': r.slot, 'b': [best.slot], 'ux': (px - cx) / pd, 'uy': (py - cy) / pd,
                             'depth': pd, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
-                            'from': self.clock, 'rx': px, 'ry': py, 'kick': True, 'edge': False,
+                            'from': self.clock, 'rx': px, 'ry': py, 'kick': True,
+                            'edge': DICE_EDGE_ARC and bool(getattr(liveObjective(r), 'edge', False)),
                             'boff': (best.x - px, best.y - py)}
             r.diceBody = True
             if best.slot not in owner:
@@ -21202,9 +21252,10 @@ class FieldState:
                 # stalled at 3.7 / 4.3, and at the tuck a scrambler had ~4 yd of daylight (NFL ~8).
                 rx, ry = st['rx'], st['ry']
                 side = 1.0 if ry >= qb.y else -1.0
-                ax, ay = qb.x, qb.y + side * DICE_ARC_WIDTH
+                kick = bool(st.get('kick'))
+                ax, ay = qb.x, qb.y + side * (KICK_DICE_ARC_WIDTH if kick else DICE_ARC_WIDTH)
                 if rx > ax + DICE_ARC_TURN:
-                    tx, ty, sp = ax, ay, DICE_ARC_YPS * min(1.5, 0.5 + 0.5 * drive)
+                    tx, ty, sp = ax, ay, (KICK_DICE_ARC_YPS if kick else DICE_ARC_YPS) * min(1.5, 0.5 + 0.5 * drive)
                 else:
                     tx, ty, sp = qb.x, qb.y, st['push']
                 dx, dy = tx - rx, ty - ry
@@ -21213,7 +21264,7 @@ class FieldState:
                     step = min(n, sp * dt)
                     rx, ry = rx + dx / n * step, ry + dy / n * step
                 qd = _m.hypot(rx - qb.x, ry - qb.y)
-                lim = DICE_MIN_DEPTH + DICE_GAP
+                lim = (KICK_DICE_MIN_DEPTH if st.get('kick') else DICE_MIN_DEPTH) + DICE_GAP
                 if qd < lim and qd > 1e-6:
                     rx, ry = qb.x + (rx - qb.x) / qd * lim, qb.y + (ry - qb.y) / qd * lim
                     qd = lim

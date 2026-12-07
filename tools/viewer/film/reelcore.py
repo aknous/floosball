@@ -93,6 +93,8 @@ def slim(t, offense, quarter, home, every=2):
                **({'jar': 1} if e['kind'] == 'broken up' and e['t'] in jarAt.values() else {}),
                **({'tip': 1} if e['kind'] in ('dropped', 'broken up') and e['t'] < lastTake else {}),
                **({'off': e['off']} if e['kind'] in ('catch', 'dropped', 'reaches') and e.get('off') else {}),   # where the ball met him (`export.Tape.reach`)
+               # how much of a diving tackler reached the carrier (`field_state` `diveReach`): a hand short is drawn as a grab
+               **({'reach': e['reach']} if e['kind'] in ('missed dive', 'diving tackle') and e.get('reach') is not None else {}),
                # ...and a defender's hands on a ball he knocked away (`export.Tape.handsOn`: `reachWho` is the man the hands are)
                **({'off': e['off']} if e['kind'] == 'broken up' and e.get('off') and e.get('reachWho') == e.get('who') else {}),
                **({'how': e['how'], 'by': slots.index(e['by']) if e.get('by') in slots else -1,

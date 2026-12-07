@@ -44,7 +44,8 @@ SEAM = {'J': 'j', 'j': 'j', 'P': 'p', 'p': 'p', 'S': 's', 's': 's', 'K': 'k', 'k
 VIEW_ROWS = ['runToward', 'runAway', 'runTowardCarry', 'runAwayCarry',
              'jogToward', 'jogAway', 'jogTowardCarry', 'jogAwayCarry', 'walkToward', 'walkAway', 'standToward', 'standAway']
 HEAD_ROWS = [b + 'Look' + l for b in VIEW_ROWS for l in ('Right', 'Left')]   # the same bodies with a turned head (`head`)
-ROWS = VIEW_ROWS[:4] + ['spin'] + VIEW_ROWS[4:] + HEAD_ROWS + ['blockToward', 'blockAway']
+ROWS = VIEW_ROWS[:4] + ['spin'] + VIEW_ROWS[4:] + HEAD_ROWS + ['blockToward', 'blockAway', 'throwToward', 'throwAway',
+                                                                'diveToward', 'diveAway', 'downToward', 'downAway']
 
 
 class Cell:
@@ -477,6 +478,159 @@ def blockFrame(front, drive):
     return creases(c)
 
 
+# ── the throw seen from the front and from behind (owner, 2026-12-06: *"I feel like we need a throwing sprite/animation when
+# the throw is basically sideways like on screens"*). The throw was profile only, so a pass across the field -- a screen
+# to the flat -- was thrown side-on, at a man up or down the screen. Two frames as the profile's: the ball cocked up by
+# the helmet in his right hand (drawn), then the release, the arm through and the ball gone. His right arm is on the
+# screen's left from the front, on its right from behind. The glove arm points at his man and then pulls down; he steps
+# into it on his left foot.
+def _throwArmPath(pose):
+    """The screen-left throwing arm's pixels with b = 0: 'cock' (up by the helmet, the ball in the hand), 'through' (from
+    the front: across his body at us), 'over' (from behind: up and over, away from us)."""
+    if pose == 'cock':
+        return ([(9, 12, 'J'), (10, 12, 'J'), (9, 11, 'J'), (10, 11, 'J'), (8, 10, 'J'), (9, 10, 'J'), (8, 9, 'T'), (9, 9, 'T')]
+                + [(8, 8, 'K'), (9, 8, 'k'), (8, 7, 'K'), (9, 7, 'K'), (8, 6, 'K'), (9, 6, 'K')]
+                + [(7, 4, 'b'), (8, 4, 'l'), (9, 4, 'b'), (7, 5, 'b'), (8, 5, 'b'), (9, 5, 'b')])
+    if pose == 'through':
+        return ([(9, 12, 'J'), (10, 12, 'J'), (9, 13, 'J'), (10, 13, 'J'), (10, 14, 'T'), (11, 14, 'T')]
+                + [(11, 15, 'K'), (12, 15, 'K'), (13, 15, 'K'), (14, 15, 'K'), (12, 16, 'k'), (13, 16, 'k'), (14, 14, 'K'), (15, 14, 'K')])
+    if pose == 'over':                       # up past the side of the helmet, the hand at its crown, reaching away
+        return ([(9, 12, 'J'), (10, 12, 'J'), (9, 11, 'J'), (10, 11, 'J'), (10, 10, 'J'), (10, 9, 'T'), (11, 9, 'T')]
+                + [(10, 8, 'K'), (11, 8, 'k'), (10, 7, 'K'), (11, 7, 'K'), (11, 6, 'K'), (11, 5, 'K'), (12, 4, 'K'), (12, 3, 'K')])
+    raise ValueError(pose)
+
+
+def throwArm(side, pose, b):
+    px = _throwArmPath(pose)
+    if side > 0:
+        px = [(31 - x, y, ch) for x, y, ch in px]
+    return [(x, y + b, ch) for x, y, ch in px]
+
+
+def throwFrame(front, release):
+    """From the front his right arm is on the screen's left and he steps toward us on his left (the screen's right);
+    from behind both are mirrored. Cocked: the glove arm forward at his man; released: the glove arm down."""
+    tSide = -1 if front else 1                                                          # the throwing arm's side on the screen
+    gSide = -tSide
+    lead = 1 if release else 0                                                          # the lead knee, up as he steps
+    c = Cell()
+    # from behind the arm going over is past his head, so the head is drawn over it; the cocked arm is beside it either way
+    behindHead = not front and release
+    if behindHead:
+        c.part(throwArm(tSide, 'over', 0), 'armT')
+    c.part(arm(gSide, not release, 0), 'armB') if not front else None
+    c.part(leg(-1, 0 if gSide < 0 else lead, 0), 'legL')
+    c.part(leg(1, lead if gSide > 0 else 0, 0), 'legR', over=('legL',))
+    c.part(torso(front, 0), 'body', over=('armB', 'armT'))
+    c.part(head(front, 0), 'head', over=('body', 'armT'), bare='Kkm' if LOOK else '')
+    if front:
+        c.part(arm(gSide, not release, 0), 'armF', over=('body',))
+    if not behindHead:
+        c.part(throwArm(tSide, 'through' if release else 'cock', 0), 'armT2', over=('body', 'head', 'armF'))
+    return creases(c)
+
+
+# ⚠️ A DIVE ACROSS THE FIELD IS SEEN END ON (owner, 2026-12-07: *"we may need a sprite for when a player dives/falls toward
+# or away from the camera"*). The dive and the man lying after it were profile only, so a defender laying out up or down the
+# field was drawn side-on. Laid out chest down: toward the camera his hands reach at us under the crown of his helmet, his
+# back above it and his legs trailing up the screen, the field's depth squashing him to about two thirds of the profile's
+# length; away from it his soles are nearest, then his legs and back, and the back of his helmet with his hands reaching on
+# past it. `dive*` is in the air, two rows clear of the ground as the profile dive is; `down*` the same man lying on it.
+def _limb(pts, w, ch, tip=None, tipCh=None):
+    """A limb along `pts` (x, y) pixels, `w` wide across it (to the screen's right), with its last `tip` points in `tipCh`."""
+    out = []
+    for i, (x, y) in enumerate(pts):
+        c = tipCh if (tip and i >= len(pts) - tip) else ch
+        out += [(x + k, y, c) for k in range(w)]
+    return out
+
+
+def _diveBody(front, lift):
+    """(parts) of a man laid out chest down along the camera's line, `lift` rows off the ground, head up: toward the camera
+    his facemask is lowest, his arms reaching past his chin, his shoulders and back above it and his legs trailing up the
+    screen to the soles of his cleats; away from it his soles are nearest, then his legs, his back and the back of his helmet,
+    his arms reaching past it. The helmets are the run's (`helmet`); the body between is foreshortened, as the field's depth
+    is. (Owner, 2026-12-07, of the first tries: *"they look like road kill. the arms are too skinny looking, and the chest in
+    the away sprites are too bulbous"*.)"""
+    o = -lift
+    if front:
+        legs = rect(12, 7 + o, 3, 3, 'P') + rect(17, 7 + o, 3, 3, 'P') + rect(15, 9 + o, 2, 1, 'P')
+        legs += [(12, y + o, 'Q') for y in range(7, 10)] + [(19, y + o, 'Q') for y in range(7, 10)]
+        legs += rect(12, 6 + o, 3, 1, 'S') + rect(17, 6 + o, 3, 1, 'S')
+        legs += rect(12, 4 + o, 3, 2, 'c') + rect(17, 4 + o, 3, 2, 'c') + [(13, 4 + o, 'n'), (18, 4 + o, 'n')]   # his soles, up
+        body = rect(12, 10 + o, 8, 1, 'T')                                                  # the belt
+        body += rect(11, 11 + o, 10, 4, 'J')                                                # his back, the number on it
+        body += [(13, 12 + o, 'T'), (14, 12 + o, 'T'), (17, 12 + o, 'T'), (18, 12 + o, 'T'), (14, 13 + o, 'T'), (17, 13 + o, 'T')]
+        body += [(20, 12 + o, 'j'), (20, 13 + o, 'j'), (20, 14 + o, 'j')]
+        body += rect(10, 15 + o, 12, 3, 'J') + [(21, 15 + o, 'j'), (21, 16 + o, 'j'), (21, 17 + o, 'j')]   # the shoulder pads
+        head = [(x, y + o, ch) for x, y, ch in helmet(True, 13)]                            # the facemask, rows 17-24
+        arms = []
+        for side in (-1, 1):
+            x = 9 if side < 0 else 21
+            i = 1 if side < 0 else -1
+            arms += rect(x, 16 + o, 2, 3, 'J') + [(x, 19 + o, 'T'), (x + 1, 19 + o, 'T')]   # the sleeve, the cuff
+            arms += [(x, 20 + o, 'K'), (x + 1, 20 + o, 'K'), (x, 21 + o, 'K'), (x + 1, 21 + o, 'K'),
+                     (x + i, 22 + o, 'K'), (x + 1 + i, 22 + o, 'K'), (x + i, 23 + o, 'K'), (x + 1 + i, 23 + o, 'K'),
+                     (x + 2 * i, 24 + o, 'K'), (x + 1 + 2 * i, 24 + o, 'k')]             # the forearm in to his hands, under his chin
+        parts = [(legs, 'legs', ()), (body, 'body', ('legs',)), (head, 'head', ('body',)), (arms, 'armF', ('body', 'head'))]
+    else:
+        head = [(x, y + o, ch) for x, y, ch in helmet(False, 3)]                            # the back of his helmet, rows 7-14
+        arms = []
+        for side in (-1, 1):
+            x = 9 if side < 0 else 21
+            arms += rect(x, 13 + o, 2, 2, 'J') + [(x, 12 + o, 'T'), (x + 1, 12 + o, 'T')]
+            arms += rect(x + (1 if side < 0 else -1), 8 + o, 2, 4, 'K') + [(x + (1 if side < 0 else -1), 7 + o, 'K'), (x + (2 if side < 0 else 0), 7 + o, 'k')]
+        body = rect(10, 14 + o, 12, 2, 'J') + [(21, 14 + o, 'j'), (21, 15 + o, 'j')]      # the shoulder pads
+        body += rect(11, 16 + o, 10, 2, 'J') + rect(12, 18 + o, 8, 1, 'J') + rect(12, 19 + o, 8, 1, 'T')   # his back to the belt
+        body += [(13, 16 + o, 'T'), (14, 16 + o, 'T'), (17, 16 + o, 'T'), (18, 16 + o, 'T'), (14, 17 + o, 'T'), (17, 17 + o, 'T'),
+                 (13, 18 + o, 'T'), (14, 18 + o, 'T'), (17, 18 + o, 'T'), (18, 18 + o, 'T')]
+        body += [(20, 16 + o, 'j'), (20, 17 + o, 'j'), (19, 18 + o, 'j')]
+        legs = rect(12, 20 + o, 3, 3, 'P') + rect(17, 20 + o, 3, 3, 'P') + rect(15, 20 + o, 2, 1, 'P')
+        legs += [(12, y + o, 'Q') for y in range(20, 23)] + [(19, y + o, 'Q') for y in range(20, 23)]
+        legs += rect(12, 23 + o, 3, 1, 'S') + rect(17, 23 + o, 3, 1, 'S')
+        legs += rect(11, 24 + o, 4, 3, 'c') + rect(17, 24 + o, 4, 3, 'c') + [(12, 25 + o, 'n'), (13, 25 + o, 'n'), (18, 25 + o, 'n'), (19, 25 + o, 'n')]
+        parts = [(arms, 'armB', ()), (head, 'head', ('armB',)), (body, 'body', ('head', 'armB')), (legs, 'legs', ('body',))]
+    c = Cell()
+    for px, grp, over in parts:
+        c.part(px, grp, over=over)
+    return creases(c)
+
+
+DIVE_END_ON_SQUASH = 0.6          # the profile's length kept, end on (owner chose this over drawing him end on, 2026-12-07)
+
+
+def _squashedProfile(row, keep=DIVE_END_ON_SQUASH):
+    """The sheet's own profile frame (`dive`, `down`), shortened along its length about the anchor: a man laid out at an
+    angle to the camera. The drawn end-on bodies (`_diveBody`) were tried twice and read as *"road kill"*; the profile is
+    the frame everyone already reads as a dive, so it is kept, foreshortened."""
+    man = json.load(open(MANIFEST))
+    r = next(a for a in man['animations'] if a['name'] == row)['row']
+    sheet = Image.open(SHEET).convert('RGBA')
+    src = sheet.crop((0, r * N, N, r * N + N)).load()
+    inv = {tuple(int(KEY[k][i:i + 2], 16) for i in (1, 3, 5)): k for k in KEY}
+    c = Cell()
+    ax = 15.5
+    for x in range(N):
+        sx = int(round(ax + (x - ax) / keep))                # nearest source column for this one
+        if not 0 <= sx < N:
+            continue
+        for y in range(N):
+            px = src[sx, y]
+            if px[3] and px[:3] in inv:
+                c.g[y][x] = (inv[px[:3]], 'body')
+    return c
+
+
+def diveFrames(name):
+    if DIVE_END_ON_PROFILE:
+        return [_squashedProfile('dive' if name.startswith('dive') else 'down')]
+    front = 'Toward' in name
+    return [_diveBody(front, 2 if name.startswith('dive') else 0)]
+
+
+DIVE_END_ON_PROFILE = False         # (the squashed profile, tried 2026-12-07: *"it just looks like the side on but shorter"*)
+
+
 def rigFrames(name):
     """A row's frames from the rig (`rig.js`), each 32 strings of its KEY characters."""
     js = 'const r=require(%s); process.stdout.write(JSON.stringify(r.frames(%s)))' % (json.dumps(str(HERE / 'rig.js')), json.dumps(name))
@@ -526,6 +680,10 @@ def rowFrames(name):
         return celebration(name)
     if name in ('blockToward', 'blockAway'):
         return [blockFrame(name == 'blockToward', d) for d in (0, 1)]
+    if name in ('diveToward', 'diveAway', 'downToward', 'downAway'):
+        return diveFrames(name)
+    if name in ('throwToward', 'throwAway'):
+        return [throwFrame(name == 'throwToward', r) for r in (False, True)]
     base = next((g for g in GAITS if name.startswith(g)), None)
     front, carry = 'Toward' in name, name.endswith('Carry')
     return gait(base, front, carry) if base else cycle(front=front, carry=carry)

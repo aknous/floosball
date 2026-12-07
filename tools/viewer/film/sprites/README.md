@@ -184,3 +184,42 @@ where a player is facing the wrong way while grappling"*. The page now turns a b
 (flag 2) to face the man the tape says he is engaged with, and uses these rows when that is more across the field than
 along it (`acrossView`, `VIEW_ACROSS`). Redraw with `python3 tools/viewer/film/sprites/src/views.py blockToward blockAway`.
 
+
+## throwToward / throwAway (2026-12-06)
+
+The throw seen from the front and from behind, 2 frames each like `throw` (`src/views.py`, `throwFrame`): frame 0 the ball
+cocked up by the helmet in his right hand (**the ball is drawn**), frame 1 the release, the ball gone. From the front his
+right arm is on the screen's left and comes through across his body at us; from behind it is on the right and goes up past
+the helmet, away. The glove arm points at his man, then pulls down. Owner: *"we need a throwing sprite/animation when the
+throw is basically sideways like on screens"*. The page uses them when the ball's first quarter second off his hand goes
+more across the field than along it (`THROW_VIEW`, `VIEW_ACROSS`): about 4 in 10 passes (screens, hitches, whips, checkdowns
+to a wide man). Redraw with `python3 tools/viewer/film/sprites/src/views.py throwToward throwAway`.
+
+## diveToward / diveAway / downToward / downAway: a dive along the camera's line (2026-12-07)
+
+Owner: *"we may need a sprite for when a player dives/falls toward or away from the camera"* -- 40% of the dives drawn and
+45% of the men drawn lying down face mostly up or down the field. One frame each, drawn by `src/views.py` (`_diveBody`), head up:
+toward the camera his facemask is lowest with both hands reaching under his chin, then his shoulders, his back and his legs
+trailing up the screen to his soles; away from it his soles are nearest, then his legs, his back and the back of his helmet
+with his arms past it. The helmets are the run's. `dive*` is two rows off the ground, `down*` on it. Never mirrored (`isAcross`).
+Tried and dropped the same day: arms flung wide (*"road kill"*), and the profile squashed (*"just looks like the side on but
+shorter"*); `DIVE_END_ON_PROFILE` keeps the second as a switch.
+
+## faces.png / faces.json: the players' faces (2026-12-06; Dotto Emoji since 2026-12-07)
+
+⚠️ **Since 2026-12-07 the sheet is Dotto Emoji's** (owner: *"i want to try using actual emojis (faces or people only)"*, then
+*"ok lets go with dotto and see how it looks"*): real emoji as 16 x 16 pixel art with black outlines, two a personality, written
+by `src/dotto_faces.py` (`PICKS`) from the set's own sheet and list vendored in `src/dotto/`. **Licence: CC BY-SA 4.0**
+(`src/dotto/LICENSE.md`); credit *"Dotto Emoji by Henry Chandler and the Meritite Union"* where the faces are shown
+(`faces.json` `credit`). Used unmodified; an edited face would have to be shared under the same licence. Running `faces.py`
+writes the tinted faces below back over it.
+
+
+Our own pixel emoji, one a personality (owner: *"I'd like to see actual "emojis", but I guess we'd actually need to create
+our own"*; of two sample styles, the tinted one). 16 x 16, a round face in the personality's colour, outlined like the
+players, with an expression and a prop (fiery's flames, the android's antenna, the knight's visor, the mystic's third eye).
+One row a personality, the good face (a positive moment, a win) in column 0 and the bad in column 1; `faces.json` names
+the rows. Drawn by `src/faces.py` (`FACES`: the tint, and each face's eyes, mouth and prop); `--preview PATH` writes a big
+labelled sheet. The broadcast shows the speaker's face at the left of his speech bubble and at the start of the line at the
+foot of the screen (`film_views.html` `faceImg`); the game sends his personality and the moment's mood with the line
+(`film_live.sayFor`, `postgameSays`). Draw over a face like any other sprite; running `faces.py` again redraws them all.

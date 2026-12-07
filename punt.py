@@ -35,6 +35,10 @@ PUNTER_DEPTH = 14.0              # yards behind the line the punter stands (NFL 
 SNAP_SECONDS = 0.86              # the long snap's flight
 CATCH_TO_KICK_SECONDS = 1.27     # the punter's catch, his steps and the drop to his foot
 PUNTER_STEP_YARDS = 1.5          # ...those steps
+# ⚠️ BACKED UP, HE STANDS AT THE BACK OF HIS END ZONE (owner, 2026-12-06: a punt from the own 2 had the punter lined up
+# behind the end zone, then stepping into it and turning round to kick). Fourteen yards back from the 2 is two yards past
+# the end line; he stands this far inside it instead, and his steps go forward from wherever he stands (`Punter.target`).
+PUNTER_END_LINE_ROOM = 1.0
 PUNTER_DROP_SECONDS = 0.3        # ...and the last of it, the ball held out and dropped to his foot (`Punter.pace`)
 PUNT_CONTACT_Z = 0.8             # yards off the ground where the foot meets the ball
 
@@ -584,6 +588,7 @@ class RushKick(FS.Objective):
     laneY = None                                      # his own lane in, from where he lined up (`alignPunt`)
     seam = None                                       # a field goal's interior man: the two protectors he splits
     through = False                                   # ...and he has beaten one of them (`FS._resolveEngagements`)
+    edge = False                                      # a field goal's man outside the wings: ridden round the edge (`FS.KICK_DICE`)
 
     def intent(self, a, field):
         return 'rush the punt'
@@ -783,7 +788,7 @@ class Punter(FS.Objective):
             # toward the line, whichever way that is: +x is upfield in the kicking team's frame (a fake), and the
             # field is turned round for a punt (`resolvePunt`)
             back = 1.0 if getattr(real, 'flipped', False) else -1.0
-            return (real.los + back * (PUNTER_DEPTH - PUNTER_STEP_YARDS), a.y)
+            return (real.los + back * (getattr(real, 'punterDepth', PUNTER_DEPTH) - PUNTER_STEP_YARDS), a.y)
         return None
 
 
@@ -1119,9 +1124,14 @@ def alignPunt(field, kicking, receiving, kickingFrame=False):
     nameless = list(kicking.get('nameless') or [])
     for i, slot in enumerate(('ls', 'pg1', 'pg2', 'pt1', 'pt2')):
         place[slot] = None
+    # the punter's depth: his usual, or as deep as his own end zone allows (yards from the line to his end line, less a yard)
+    ownYds = (FS.GOAL_LINE - field.los) if not kickingFrame else (field.los - FS.OWN_GOAL)
+    field.punterDepth = max(PUNTER_STEP_YARDS + 1.0, min(PUNTER_DEPTH, ownYds + 10.0 - PUNTER_END_LINE_ROOM))
     for slot, (dx, dy) in KICK_SPOTS.items():
         who = place[slot]
         a = ka.get(who, {}) if who else (nameless.pop(0) if nameless else {})
+        if slot == 'p':
+            dx = -field.punterDepth
         field.addActor(slot, kickSide, field.los + sx * dx, sx * dy, a,
                        ks.get(who, a.get('speed', 80.0)) if who else a.get('speed', 80.0))
         roles[slot] = who

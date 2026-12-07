@@ -230,17 +230,24 @@ class PersonalityManager:
         renderCtx = dict(ctx or {})
         renderCtx.setdefault('name', getattr(player, 'name', ''))
 
-        text = self.engine.composeReaction(personality, quirk, eventKey, polarity, renderCtx)
+        # ⚠️ SPOKEN LINES ONLY (owner, 2026-12-04: *"pare down the reactions to just quotes and not descriptions"*): the
+        # broadcast says a play's reaction in a speech bubble over the player (`quote`, without the "Name: " the game
+        # page's text carries), so a description ("{name} shrugs so hard it looks rehearsed") has no place in it.
+        text = self.engine.composeReaction(personality, quirk, eventKey, polarity, renderCtx, quotesOnly=True)
         if not text:
             return None
+        name = renderCtx.get('name') or ''
+        quote = text[len(name) + 2:] if name and text.startswith(name + ': ') else text
 
         payload = {
             'text': text,
+            'quote': quote,
             'playerId': getattr(player, 'id', None),
             'playerName': getattr(player, 'name', ''),
             'personality': personality,
             'quirk': quirk,
             'event': gameEventKey,
+            'polarity': polarity,                   # a good or bad moment: the face the broadcast shows (`film_live.sayFor`)
         }
         self._recordQuote(player, payload)
         return payload
@@ -268,9 +275,13 @@ class PersonalityManager:
         # are the real thing, and they are strict, so a personality that somehow lacks them
         # still degrades to the old generic behaviour rather than falling silent.
         eventKey = 'won_game' if polarity == 'positive' else 'lost_game'
-        text = self.engine.composeReaction(personality, quirk, eventKey, polarity, renderCtx)
+        # ⚠️ SPOKEN LINES ONLY, as a play's reaction (owner, 2026-12-04: *"for player quotes, make sure we're getting the end
+        # of game quotes too"*): the broadcast puts them in speech bubbles at the final whistle (`film_live.postgameSays`)
+        text = self.engine.composeReaction(personality, quirk, eventKey, polarity, renderCtx, quotesOnly=True)
         if not text:
             return None
+        name = renderCtx.get('name') or ''
+        quote = text[len(name) + 2:] if name and text.startswith(name + ': ') else text
 
         team = getattr(player, 'team', None)
         payload = {
@@ -282,6 +293,7 @@ class PersonalityManager:
             'personality': personality,
             'quirk': quirk,
             'event': 'postgame',
+            'quote': quote,
         }
         self._recordQuote(player, payload)
         return payload

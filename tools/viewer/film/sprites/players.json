@@ -542,6 +542,36 @@
       "name": "blockAway",
       "row": 98,
       "frames": 2
+    },
+    {
+      "name": "throwToward",
+      "row": 99,
+      "frames": 2
+    },
+    {
+      "name": "throwAway",
+      "row": 100,
+      "frames": 2
+    },
+    {
+      "name": "diveToward",
+      "row": 101,
+      "frames": 1
+    },
+    {
+      "name": "diveAway",
+      "row": 102,
+      "frames": 1
+    },
+    {
+      "name": "downToward",
+      "row": 103,
+      "frames": 1
+    },
+    {
+      "name": "downAway",
+      "row": 104,
+      "frames": 1
     }
   ],
   "keys": {

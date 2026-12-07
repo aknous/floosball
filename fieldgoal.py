@@ -183,6 +183,7 @@ BAR_HIT = 0.10                   # ...or to the bar
 BLOCK_POINT_AHEAD = 1.0          # the rush aims a yard in front of the hold: where the ball is rising past his hands
 FG_SEAM_RUSH = True              # the inside men attack the seams (`punt.RushKick.seam`)
 FG_RUSH_BY_WEIGHT = True         # bodies weigh what their position does; the heaviest rush inside (`alignFieldGoal`)
+FG_EDGE_ARC = FS._os.environ.get('FLOOS_FG_EDGE_ARC', '1') not in ('0', 'False')   # the men outside the wings arc (`resolveFieldGoal`)
 # what each named man weighs as: his own position on offense, his mapped one on defense (QB->S, RB->LB, WR->CB, TE->DE);
 # the nameless men are linemen
 _OFFENSE_BODY = {'qb': 'qb', 'rb': 'rb', 'wr1': 'wr', 'wr2': 'wr', 'te': 'te', 'k': ''}
@@ -585,6 +586,14 @@ def resolveFieldGoal(kicking, defending, rng, los=30.0, hashY=0.0, kind='fg', re
                                                                      (a.y - holdY) * PU.RUSH_LANE_SHARE))
             if FG_SEAM_RUSH:
                 a.objective.seam = _seamOf(field, a.y)
+            # ⚠️ THE EDGE IS RIDDEN ROUND, NOT STOPPED (owner, 2026-12-04: *"the edge rushers never even get past the LOS,
+            # even with nobody directly in front of them"*). Held by the kick's dice like the interior, a man outside the
+            # wings was caught a yard and a half off the wing and crept in at half a yard a second: at the kick the
+            # outermost was a median 1.7 yards past the line and the next man 0.7 (NFL BDB 2018: 3.1 and 1.8, still 4.3
+            # and 3.4 yards wide, 1.6 from the nearest protector). Freed instead, he ran straight at the ball and blocked
+            # one kick in ten. The wing rides him upfield and outside, as a tackle rides a pass rusher's arc
+            # (`FS.DICE_EDGE_ARC`), and he turns in only level with the kick, too late for it.
+            a.objective.edge = FG_EDGE_ARC and _seamOf(field, a.y) is None
     # the snap
     ls = field.get('ls')
     field.giveBall(None)

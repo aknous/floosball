@@ -960,22 +960,27 @@ HAIR = [C(c) for c in ('1c1917', '3b2314', '6b4423', 'd6b370', '9ca3af', '7c2d12
 SKINS = [C(c) for c in ('5c3a21', '8d5524', 'c68642', 'e0ac69', 'f1c27d')]
 
 
-def shirt_color(rng):
+def shirt_pick(rng):
+    """A fan's shirt and whose fan that makes him: 'home' in the home colours, 'away' in the visitors', None in white or grey."""
     r = rng.random()
     if r < 0.5:
-        return PRIM
+        return PRIM, 'home'
     if r < 0.68:
-        return SEC
+        return SEC, 'home'
     if r < 0.8:
-        return C('f1f5f9')
+        return C('f1f5f9'), None
     if r < 0.9:
-        return C('64748b')
-    return APRIM
+        return C('64748b'), None
+    return APRIM, 'away'
+
+
+def shirt_color(rng):
+    return shirt_pick(rng)[0]
 
 
 def fan(pic, x, y, rng, cheer_p=0.08, dim=0.0):
     skin = SKINS[rng.integers(len(SKINS))]
-    shirt = shirt_color(rng)
+    shirt, side = shirt_pick(rng)
     if dim:
         skin, shirt = dk(skin, dim), dk(shirt, dim)
     r = rng.random()
@@ -986,7 +991,11 @@ def fan(pic, x, y, rng, cheer_p=0.08, dim=0.0):
     if ANIM is not None:
         h = (x * 7919 + y * 104729) % 97
         if ANIM['mode'] == 'cheer':
-            cheer = h % 10 < 7
+            # ⚠️ ONLY THAT CLUB'S FANS (owner, 2026-12-02: *"theres a smattering of fans with the away team colors, so they
+            # shouldnt cheer when the home fans do"*): with a side ('home' / 'away'), a fan cheers only in its colours;
+            # white and grey shirts stay in their seats either way
+            want = ANIM.get('side')
+            cheer = h % 10 < 9 and side == want if want else h % 10 < 7
             if cheer and (ANIM['t'] + h) % 2:
                 y -= 1
         else:

@@ -2916,6 +2916,8 @@ async def get_game_film(game_id: int, since: int = Query(default=0, ge=0)):
             'total': len(items), 'since': since, 'items': items[since:], 'break': getattr(game, 'filmBreak', None),
             'gap': getattr(game, 'filmGap', None),             # the gap after the last play, once decided (`Game._filmGap`)
             'art': _filmArt(game),                              # the stadium, once drawn, for a page opened before it was
+            'postgame': getattr(game, 'filmPostgame', None),
+            'nextAlign': getattr(game, 'filmNextAlign', None),  # a no-huddle snap's formation, before it goes out (`Game._filmAlignAndWait`)    # the players' lines at the final whistle (`film_live.postgameSays`)
             **game.filmHeader()}
 
 

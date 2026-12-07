@@ -299,8 +299,15 @@ class PersonalityReactionEngine:
         return deck.pop()
 
     def pickPersonalityLine(self, personality: str, eventKey: str,
-                             polarity: str, ctx: Optional[Dict] = None) -> Optional[str]:
+                             polarity: str, ctx: Optional[Dict] = None,
+                             quotesOnly: bool = False) -> Optional[str]:
         """Pick a reaction line.
+
+        `quotesOnly`: only the SPOKEN lines -- the templates without `{name}` (see `_format`). A play reaction is said
+        in a speech bubble over the player on the broadcast (owner, 2026-12-04: *"I want to have actual speech bubbles
+        on the players on the field with their end of play reactions. so we'll need to pare down the reactions to just
+        quotes and not descriptions"*). A personality with no spoken line for the event falls back to its spoken
+        generic lines, as a strict event with no lines at all already did.
 
         Strategy depends on the event:
         - Context-specific events (sack/INT/fumble): use the event-specific
@@ -317,6 +324,9 @@ class PersonalityReactionEngine:
 
         eventLines = list(p.get(eventKey, []) or []) if eventKey else []
         genericLines = list(p.get(f'{polarity}_generic', []) or [])
+        if quotesOnly:
+            eventLines = [l for l in eventLines if '{name}' not in l]
+            genericLines = [l for l in genericLines if '{name}' not in l]
 
         if eventKey in CONTEXT_STRICT_EVENT_KEYS and eventLines:
             pool = eventLines
@@ -325,7 +335,7 @@ class PersonalityReactionEngine:
             pool = eventLines + genericLines
             mode = 'combined'
 
-        deckKey = f'reaction:{personality}:{eventKey}:{polarity}:{mode}'
+        deckKey = f'reaction:{personality}:{eventKey}:{polarity}:{mode}' + (':q' if quotesOnly else '')
         line = self._drawFromDeck(deckKey, pool)
         if not line:
             return None
@@ -348,13 +358,14 @@ class PersonalityReactionEngine:
     def composeReaction(self, personality: str, quirk: Optional[str],
                          eventKey: str, polarity: str,
                          ctx: Optional[Dict] = None,
-                         quirkAppendChance: float = 0.0) -> Optional[str]:
+                         quirkAppendChance: float = 0.0,
+                         quotesOnly: bool = False) -> Optional[str]:
         """Compose a play reaction. Personality line only — quirk is intentionally
         NOT appended here. Stacking a quirk's bench-action onto the immediate
         post-play moment was visually jarring. Quirks now fire only via
         pickSidelineCutaway during downtime cutaways.
         """
-        line = self.pickPersonalityLine(personality, eventKey, polarity, ctx)
+        line = self.pickPersonalityLine(personality, eventKey, polarity, ctx, quotesOnly=quotesOnly)
         if line is None:
             return None
         # quirk-append intentionally disabled here; kept as opt-in via the kwarg

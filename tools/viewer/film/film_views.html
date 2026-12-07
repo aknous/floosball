@@ -149,6 +149,12 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .bug .info .q { color: var(--muted); }
 .bug .dd { color: var(--gold); }
 .bug .poss { color: var(--gold); font-size: .7em; }
+/* each club's timeouts left, beside its score, as on a TV scorebug (owner, 2026-12-04: *"need to see team timeouts"*):
+   a lit bar for each one left, a faint one for each used (`scoreBug`) */
+.bug .tos { display: flex; gap: .2em; align-items: center; }
+.bug .tos i { display: block; width: .7em; height: .24em; border-radius: 1px; background: var(--gold); }
+.bug .tos i.used { background: rgba(148,163,184,.22); }
+.bug .tos[hidden] { display: none; }
 /* the play's text sits UNDER the screen, never over the field (owner: it blocked the action). Its height is held whether
    or not it is showing, so the page below does not jump at every whistle */
 .third { margin-top: -8px; min-height: calc(3em + 1.1em); box-sizing: border-box; background: var(--panel); border: 1px solid var(--line);
@@ -236,8 +242,89 @@ h2 { font-family: var(--pixel); font-size: 10px; letter-spacing: .08em; color: v
 body.broadcast { overflow: hidden; }
 body.broadcast .wrap { max-width: none; padding: 8px 16px 10px; gap: 0; }
 body.broadcast :is(header, .controls, .lower, #playersPanel, .third, #next) { display: none !important; }
-body.broadcast .bug { height: 52px; --fz: 1.4; }
-body.broadcast .bug .crest { width: 38px; height: 38px; }
+/* ⚠️ THE SCOREBUG, UP IN THE TOP LEFT, ONE ROW A CLUB IN ITS COLOUR (owner, 2026-12-06: the bar across the top was swapped for
+   the canvas's design E, "Broadcast bottom bar": *"go with E, build it into the broadcast"*). The same elements as the bar
+   (`scoreBug` fills them), moved onto the screen and laid out down it: a row a club (crest outlined so it stands off its own
+   colour, abbreviation, the ball, the score, the timeouts stacked), then the clock and the down and distance in gold. Sized
+   off the screen's width (`--u`, a pixel at 1280 across) so it reads the same in any window. */
+body.broadcast .screen { container-type: inline-size; --u: clamp(.72px, .078125cqw, 1.2px); }
+body.broadcast .bug { position: absolute; z-index: 6; left: calc(12 * var(--u)); top: calc(12 * var(--u)); width: calc(184 * var(--u));
+  height: auto; margin: 0; flex-direction: column; align-items: stretch; background: rgba(8,12,22,.97);
+  border: calc(2 * var(--u)) solid #0b1220; border-radius: calc(6 * var(--u)); box-shadow: 0 calc(3 * var(--u)) 0 rgba(0,0,0,.35);
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; font-size: calc(15 * var(--u)); pointer-events: none; }
+body.broadcast .bug .gap { display: none; }
+body.broadcast .bug .side { height: calc(42 * var(--u)); gap: calc(7 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(6 * var(--u));
+  background: var(--team, #334155); color: var(--ink, #f8fafc); }
+body.broadcast .bug #aSide { border-top: calc(2 * var(--u)) solid #0b1220; }
+body.broadcast .bug .crest { order: 0; width: calc(30 * var(--u)); height: calc(30 * var(--u));
+  filter: drop-shadow(calc(1.5 * var(--u)) 0 0 #0b1220) drop-shadow(calc(-1.5 * var(--u)) 0 0 #0b1220)
+          drop-shadow(0 calc(1.5 * var(--u)) 0 #0b1220) drop-shadow(0 calc(-1.5 * var(--u)) 0 #0b1220); }
+body.broadcast .bug .abbr { order: 1; padding: 0; background: none !important; color: inherit !important; font-weight: 900; letter-spacing: .06em;
+  font-size: calc(19 * var(--u)); }                                   /* (owner, 2026-12-06: bigger) */
+body.broadcast .bug .poss { order: 2; }
+body.broadcast .bug .poss:empty { display: none; }
+/* the ball: gold, outlined dark so it holds on a light club colour (owner, 2026-12-06: *"the possession indicator gets
+   washed out on lighter team colors"*) */
+body.broadcast .bug .poss:not(:empty) { font-size: 0; width: calc(11 * var(--u)); height: calc(8 * var(--u)); border-radius: 50%; background: var(--gold);
+  box-shadow: 0 0 0 calc(1.5 * var(--u)) #0b1220; }
+body.broadcast .bug .pts { order: 3; margin-left: auto; min-width: 0; font-family: Graduate, serif; font-size: calc(32 * var(--u)); line-height: 1;
+  text-shadow: 0 calc(2 * var(--u)) 0 rgba(0,0,0,.3); }
+body.broadcast .bug .tos { order: 4; flex-direction: column; gap: calc(3 * var(--u)); }
+body.broadcast .bug .tos i { width: calc(5 * var(--u)); height: calc(8 * var(--u)); background: var(--ink, #f8fafc); }
+body.broadcast .bug .tos i.used { background: color-mix(in srgb, var(--ink, #f8fafc) 25%, transparent); }
+body.broadcast .bug .info { height: calc(32 * var(--u)); margin: 0; padding: 0; gap: 0; align-items: stretch; border-top: calc(2 * var(--u)) solid #0b1220; }
+body.broadcast .bug #clock { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; gap: calc(6 * var(--u));
+  font-weight: 900; font-size: calc(20 * var(--u)); font-variant-numeric: tabular-nums; }
+body.broadcast .bug #clock .q { font-weight: 800; font-size: calc(13 * var(--u)); letter-spacing: .08em; color: #94a3b8; }
+/* one width whatever it says (owner, 2026-12-06: *"the down/distance section changes size depending on the contents"*): room
+   for the longest, 4th & Goal, the text centred in it; the clock takes the rest of the row */
+body.broadcast .bug .dd { display: flex; align-items: center; justify-content: center; flex: none; width: calc(96 * var(--u)); padding: 0;
+  background: var(--gold); color: #0b1220; font-weight: 900; font-size: calc(17 * var(--u)); white-space: nowrap; overflow: hidden; }
+body.broadcast .bug .dd:empty { display: none; }
+/* (owner, 2026-12-06: *"you can put the streak callouts under the scorebug"*): the banner and the REPLAY tag, under it */
+/* ⚠️ ...OUT OF ITS CLUB'S ROW (owner, 2026-12-06: *"for the streak callouts, can we have them extend out from the scorebug
+   depending on the team its for?"*): the banner slides out from behind the scorebug's right edge, level with the row of the
+   club it is for (`data-side`, home the top row), the height of that row */
+body.broadcast .banner { left: calc(194 * var(--u)); top: calc(14 * var(--u)); z-index: 5; overflow: hidden;
+  transform: none; transition: none; font-size: calc(13 * var(--u));
+  /* (owner, 2026-12-06: *"reduce the drop shadow on the callout so it just looks like an extension of the scorebug row"*):
+     the scorebug's own 2-unit edge above, below and at the end, and nothing hanging under it */
+  filter: drop-shadow(calc(2 * var(--u)) 0 0 #0b1220) drop-shadow(0 calc(2 * var(--u)) 0 #0b1220) drop-shadow(0 calc(-2 * var(--u)) 0 #0b1220); }
+body.broadcast .banner[data-side="1"] { top: calc(58 * var(--u)); }
+body.broadcast .banner .bi { height: calc(42 * var(--u)); box-sizing: border-box; padding: 0 2.2em 0 1.1em;
+  transform: translateX(-105%); transition: transform .24s steps(6); }
+body.broadcast .banner.on .bi { transform: none; }
+body.broadcast .rptag { top: calc(148 * var(--u)); left: calc(12 * var(--u)); }
+/* the fantasy points, top right, level with the scorebug (owner, 2026-12-06: they sat at 11% down, a gap left over from
+   when the scorebug was a strip across the top) */
+body.broadcast .stage .toasts { top: calc(12 * var(--u)); right: calc(12 * var(--u)); }
+/* the player's line, at the foot of the screen in the middle until the next snap (`showQuote`) */
+.quote { display: none; }
+body.broadcast .quote { position: absolute; left: 50%; bottom: calc(14 * var(--u)); transform: translateX(-50%); z-index: 6; width: max-content; max-width: 44%;
+  display: flex; align-items: flex-start; gap: calc(8 * var(--u)); padding: calc(7 * var(--u)) calc(14 * var(--u)) calc(7 * var(--u)) calc(10 * var(--u));
+  background: rgba(3,6,14,.92); border-radius: calc(4 * var(--u)); border-left: calc(3 * var(--u)) solid var(--team, #334155);
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; pointer-events: none; opacity: 0; transition: opacity .25s ease; }
+body.broadcast .quote.on { opacity: 1; }
+body.broadcast .quote img { width: calc(20 * var(--u)); height: calc(20 * var(--u)); flex: none; }
+body.broadcast .quote img.face { width: calc(32 * var(--u)); height: calc(32 * var(--u)); margin: calc(-6 * var(--u)) 0; image-rendering: pixelated; }
+body.broadcast .quote b { font-weight: 800; font-size: calc(14 * var(--u)); line-height: calc(20 * var(--u)); letter-spacing: .02em; white-space: nowrap; color: var(--name, #cbd5e1); }
+/* (the whole line, wrapped: a line is at most `film_live.SAY_MAX_CHARS`, so three rows at the most) */
+body.broadcast .quote span { font-weight: 600; font-size: calc(15 * var(--u)); line-height: calc(20 * var(--u)); font-style: italic; color: #f8fafc; }
+/* the replay offered after a big play, and BACK TO LIVE while one plays (`offerReplay`) */
+.rpBtns { display: none; }
+body.broadcast .rpBtns { display: block; position: absolute; z-index: 7; right: calc(14 * var(--u)); bottom: calc(14 * var(--u)); }
+body.broadcast:not(.hosted) .rpBtns { right: calc(14 * var(--u) + 120px); }
+body.broadcast #rpBtn { display: flex; align-items: center; gap: calc(7 * var(--u)); cursor: pointer;
+  font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 900; font-size: calc(15 * var(--u)); letter-spacing: .08em;
+  color: #f8fafc; background: rgba(3,6,14,.92); border: 1px solid var(--line); border-left: calc(4 * var(--u)) solid var(--rt, #f59e0b);
+  border-radius: calc(4 * var(--u)); padding: calc(8 * var(--u)) calc(14 * var(--u)) calc(8 * var(--u)) calc(10 * var(--u));
+  animation: rpIn .3s steps(5) both; }
+body.broadcast #rpBtn[hidden] { display: none; }
+body.broadcast #rpBtn:hover { background: rgba(15,23,42,.96); }
+body.broadcast #rpBtn img { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+@keyframes rpIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* with the site's tray (`floosball:host` `tray`), the screen's own buttons give way to it */
+body.broadcast.hosted .scrBtns { display: none; }
 /* the players' stats, opened and closed on the screen itself (owner, 2026-11-27: *"it would be cool if the player stats
    could be a toggleable panel on the actual broadcast viewer that the user could show and hide on their own (and make sure
    to use inconsolata font)"*) */
@@ -250,7 +337,9 @@ body.broadcast #boxPanel .boxwhen { font-size: 12px; }
 body.broadcast #boxPanel .boxes { grid-template-columns: minmax(0, 1fr); }
 body.broadcast #boxPanel :is(table, h3) { font-size: 14px; }
 body.broadcast #boxPanel :is(th, h4) { font-size: 12px; }
-.statsBtn { position: absolute; right: 1.2%; bottom: 2.5%; z-index: 6; pointer-events: auto; cursor: pointer;
+/* the buttons on the screen, bottom right: FEED (when the site shows the fans' feed, `floosball:host`) and STATS */
+.scrBtns { position: absolute; right: 1.2%; bottom: 2.5%; z-index: 6; display: flex; gap: 8px; pointer-events: none; }
+.statsBtn { pointer-events: auto; cursor: pointer;
   font-family: Inconsolata, Consolas, ui-monospace, monospace; font-weight: 700; font-size: 14px; letter-spacing: .1em; color: #f8fafc;
   background: rgba(11,18,32,.85); border: 1px solid var(--line); border-radius: 4px; padding: 6px 12px; }
 .statsBtn:hover { border-color: var(--muted); }
@@ -362,9 +451,9 @@ body.kitroom .wrap { max-width: 1320px; }
 
   <div class="stage">
   <div class="bug">
-    <div class="side"><img class="crest" id="hCrest" alt="" hidden><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="poss" id="hPoss"></span></div>
+    <div class="side" id="hSide"><img class="crest" id="hCrest" alt="" hidden><span class="abbr" id="hAbbr"></span><span class="pts" id="hPts"></span><span class="tos" id="hTos" hidden></span><span class="poss" id="hPoss"></span></div>
     <div class="gap"></div>
-    <div class="side"><img class="crest" id="aCrest" alt="" hidden><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="poss" id="aPoss"></span></div>
+    <div class="side" id="aSide"><img class="crest" id="aCrest" alt="" hidden><span class="abbr" id="aAbbr"></span><span class="pts" id="aPts"></span><span class="tos" id="aTos" hidden></span><span class="poss" id="aPoss"></span></div>
     <div class="gap"></div>
     <div class="info"><span id="clock"></span><span class="dd" id="dd"></span></div>
   </div>
@@ -380,6 +469,7 @@ body.kitroom .wrap { max-width: 1320px; }
     <div class="wipe" id="wipe" aria-hidden="true"></div>
     <div class="rptag" id="rptag" aria-live="polite"></div>
     <div class="brk" id="brk" hidden aria-live="polite"></div>
+    <div class="quote" id="quote" aria-live="polite"></div>
     <div class="loading" id="loading">Loading the field…</div>
   </div>
   </div>
@@ -426,6 +516,7 @@ body.kitroom .wrap { max-width: 1320px; }
 <script type="application/json" id="reel">__REEL__</script>
 <script type="application/json" id="sprites">__SPRITES__</script>
 <script type="application/json" id="ballsheet">__BALL__</script>
+<script type="application/json" id="facesheet">__FACES__</script>
 <script type="application/json" id="fxsheet">__FX__</script>
 <script type="application/json" id="stadium">__BG__</script>
 <script type="application/json" id="kickstrips">__KICK__</script>
@@ -609,7 +700,17 @@ body.kitroom .wrap { max-width: 1320px; }
   // moment plays at its rate, a wipe back, and the walk back to the line picks up where it stopped. Skipped when the page is
   // catching up on a live game.
   const RP_HALF = 0.5, RP_COVER = 0.2, RP_HOLD = 0.1;                 // each wipe: sweep on, hold (the cut), sweep off
-  const rpLen = r => (r.t1 - r.t0) / r.rate + 2 * RP_HALF;
+  // ⚠️ THE WHOLE PLAY (owner, 2026-12-07: *"the replay needs to be the entire play, not just a snippet of the play"*): the
+  // replay runs snap to whistle at `full`, slowed to `rate` through the moment (`s0`-`s1`); a replay without them is one
+  // span at `rate`. `rpSegs` are [tape from, tape to, rate]; `rpTape` is the tape time `e` seconds into the replay.
+  const rpSegs = r => r.s0 == null ? [[r.t0, r.t1, r.rate]]
+    : [[r.t0, r.s0, r.full || 1], [r.s0, r.s1, r.rate], [r.s1, r.t1, r.full || 1]].filter(g => g[1] > g[0]);
+  const rpPlay = r => rpSegs(r).reduce((a, g) => a + (g[1] - g[0]) / g[2], 0);
+  function rpTape(r, e) {
+    for (const [a, b, k] of rpSegs(r)) { const d = (b - a) / k; if (e <= d) return { t: a + e * k, slow: k < 1 }; e -= d; }
+    return { t: r.t1, slow: false };
+  }
+  const rpLen = r => rpPlay(r) + 2 * RP_HALF;
   const state = { idx: 0, t: 0, phase: 'pre', wait: 0, playing: false, speed: 1, pace: BROADCAST ? B_PACE : 8, rp: null, rpDone: false, gapT: 0 };
   const PRE = 1.6;
   // ⚠️ THE SNAP IS THE PAGE'S, NOT THE TAPE'S (owner, 2026-10-23: *"we need to have snap animations, both when the QB is under
@@ -622,6 +723,12 @@ body.kitroom .wrap { max-width: 1320px; }
   let KNEEL = null;                                                      // the quarterback taking a knee: { who, t }
   const KNEEL_SINK = 0.2, KNEEL_HOLD = 1.3;                              // s: sinking before the mark; on his knee after the whistle
   let hits = [], release = null, qbIndex = -1, labelEls = [], plateInfo = [];
+  // ⚠️ A PASS ACROSS THE FIELD IS THROWN FROM THE FRONT OR FROM BEHIND (owner, 2026-12-06: *"we need a throwing sprite/animation
+  // when the throw is basically sideways like on screens"*). The throw was profile only, so a screen to the flat was thrown
+  // side-on at a man up or down the screen. The ball's first quarter second off his hand says which way it went
+  // (`load`): past `VIEW_ACROSS` across the field it is 'Toward' (at the camera, the near side) or 'Away', and the passer
+  // takes `throwToward` / `throwAway` (`sprites/src/views.py`) when the sheet has them.
+  let THROW_VIEW = '';
   const camX = { v: 60, ready: false };
   const film = () => R.plays[state.idx].film;
   const duration = () => { const f = film().frames; return f[f.length - 1][2]; };
@@ -630,8 +737,11 @@ body.kitroom .wrap { max-width: 1320px; }
   // to the marker (the goal line on goal to go), `distance` the whole-yard one the scorebug reads ('Goal', 'Inches')
   const isGoal = p => p.distance === 'Goal' || (typeof p.distance === 'number' && p.yardsToEndzone <= p.distance);
   const togo = p => typeof p.toGo === 'number' ? p.toGo : (typeof p.distance === 'number' ? p.distance : p.yardsToEndzone);
+  // a try for 2 (or a 3-5 point rung): its points, else 0 (`film_live.playRow` `conversionPoints`, or the result's words)
+  const convPts = p => !p ? 0 : (p.conversionPoints || (/^2-Pt/.test(p.playResult || '') ? 2 : /^Conversion/.test(p.playResult || '') ? 2 : 0));
+  const convGood = p => /^(2-Pt|Conversion) Good$/.test(p.playResult || '');
   const sit = p => p.playType === 'Kickoff' ? 'Kickoff' : (p.playType === 'ExtraPoint' ? 'PAT'
-    : `${ord(p.down)} & ${isGoal(p) ? 'Goal' : p.distance}`);
+    : convPts(p) ? `${convPts(p)}-PT TRY` : `${ord(p.down)} & ${isGoal(p) ? 'Goal' : p.distance}`);
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   function bolded(p) {
     let h = esc(p.text || '');
@@ -839,7 +949,7 @@ body.kitroom .wrap { max-width: 1320px; }
   // the camera follows the ball up and down the field; before the snap it sits just past the line
   function aimX(m) {
     const f = film();
-    if (state.phase === 'pre' && state.t <= 0) return toX(f.los / 10 + (m.kick ? 14 : 4), f.dir);
+    if (state.phase === 'pre' && state.t <= 0) return toX(f.los / 10 + (m.kick ? SNAP_AHEAD_KICK : SNAP_AHEAD), f.dir);
     if (m.ball) return m.ball.X;
     if (m.carrier >= 0) return m.P[m.carrier].X;
     return toX(f.los / 10, f.dir);
@@ -890,7 +1000,8 @@ body.kitroom .wrap { max-width: 1320px; }
   // every view is drawn the smooth way (`beginFit`): crisp at the next whole scale, shrunk to the box
   function fitBroadcast() {
     DPR = window.devicePixelRatio || 1;
-    const stage = screen.parentElement, bugEl = stage.querySelector('.bug'), wrap = stage.parentElement, ws = getComputedStyle(wrap);
+    // (the scorebug is on the screen in a broadcast, not a strip over it: it takes no height and keeps its own width)
+    const stage = screen.parentElement, bugEl = stage.querySelector(':scope > .bug'), wrap = stage.parentElement, ws = getComputedStyle(wrap);
     const cs = getComputedStyle(screen), border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     const availW = stage.clientWidth - border;
     const availH = window.innerHeight - parseFloat(ws.paddingTop) - parseFloat(ws.paddingBottom) - (bugEl ? bugEl.offsetHeight : 0) - border;
@@ -997,6 +1108,17 @@ body.kitroom .wrap { max-width: 1320px; }
   // (`DZ_X`, `DZ_Y`: that share of the view either side), and the camera moves only to keep what it follows inside it.
   // A still frame (`dt` null) still goes straight to its aim.
   const DZ_X = 0.2, DZ_Y = 0.18;
+  // ⚠️ BETWEEN PLAYS THE CAMERA GOES ALL THE WAY TO THE NEXT SNAP (owner, 2026-12-04: *"the camera is sometimes centered too
+  // far from the LOS, either too far back or forward. when a play ends, the camera should move to a good spot to show as
+  // much action on the next play. I dont want it to have to pan around too much unless its a long play downfield"*). The
+  // hold box above applied between plays too, so the camera stopped as soon as the next snap's spot was inside it: up to
+  // a fifth of the screen (about ten yards) behind or past where it should be, and the next play had to pan to catch up.
+  // After the whistle and before the snap it now settles on the spot itself, gently (`SETTLE_RATE`); the box is for
+  // following a play. The spot is `SNAP_AHEAD` yards past the line: measured over 696 live snaps (season 3 week 10),
+  // centring there leaves 15% of plays under 20 yards panning at all, against 32% at the old 4 yards and 54% at 6 --
+  // the quarterback's drop behind the line (a median 5.9 yards at its deepest) and the short game ahead both fit.
+  const SNAP_AHEAD = 2, SNAP_AHEAD_KICK = 14, SETTLE_RATE = 1.5, SETTLE_MAX_YPS = 14;
+  const ENDS_HOLD = 2.5;                // seconds the END OF Q1/Q3 card is up before both teams and the camera go to the other end
   const holdAim = (cur, aim, box) => aim > cur + box ? aim - box : aim < cur - box ? aim + box : cur;
   function prepareView(m, dt, targetX) {
     const kc = kickCamOn();
@@ -1004,8 +1126,10 @@ body.kitroom .wrap { max-width: 1320px; }
       fitS = kc ? pix.height / PH : pix.height / PH * B_ZOOM;
       DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
       const halfB = PW / 2 / S;
-      const wantB = dt == null ? targetX : holdAim(camX.v, targetX, PW / S * DZ_X);
-      camX.v = dt == null ? wantB : camX.v + (wantB - camX.v) * Math.min(1, dt * 3);
+      const follow = state.phase === 'live';                              // during a play it holds; between plays it settles
+      const wantB = dt == null ? targetX : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
+      camX.v = dt == null ? wantB : camX.v + (follow ? (wantB - camX.v) * Math.min(1, dt * 3)
+        : Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (wantB - camX.v) * Math.min(1, dt * SETTLE_RATE))));
       camX.v = Math.max(halfB - 6, Math.min(120 - halfB + 6, camX.v));
       camY = camYv = kc ? 0 : Math.max(0, PH - VH);                     // the whole field's height, held (`B_ZOOM`)
       return true;
@@ -1019,8 +1143,10 @@ body.kitroom .wrap { max-width: 1320px; }
     else if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; }
     else { fitS = 0; setScale(kc); }
     const half = PW / 2 / S;
-    const want = dt == null ? targetX : holdAim(camX.v, targetX, PW / S * DZ_X);
-    camX.v = dt == null ? want : camX.v + (want - camX.v) * Math.min(1, dt * 3);
+    const follow = state.phase === 'live';
+    const want = dt == null ? targetX : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
+    camX.v = dt == null ? want : camX.v + (follow ? (want - camX.v) * Math.min(1, dt * 3)
+      : Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (want - camX.v) * Math.min(1, dt * SETTLE_RATE))));
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
     cameraY(m, dt, tz);
     return fitOn;
@@ -1077,7 +1203,10 @@ body.kitroom .wrap { max-width: 1320px; }
       LIVE.brk = d.break || null;                                          // a break the game is in right now (`drawBreak`)
       if (d.art && !lateArt.done && !bgImgs.length) lateArt(d.art);       // the stadium, drawn after the page opened
       if (d.gap && d.gap.idx != null && R.plays[d.gap.idx] && !R.plays[d.gap.idx].gap) R.plays[d.gap.idx].gap = d.gap;   // (`gapOf`)
-      if (d.status === 'Final' && (d.total || 0) <= R.plays.length) LIVE.over = true;
+      if (d.nextAlign) LIVE.nextAlign = d.nextAlign;                     // a no-huddle snap's formation, ahead of it (`endOf`)
+      if (d.postgame) LIVE.postgame = d.postgame;                         // the players' lines at the final whistle (`postgameSay`)
+      // (over once the postgame lines are here too, or a few polls on without them: a tie has none)
+      if (d.status === 'Final' && (d.total || 0) <= R.plays.length && (d.postgame || (LIVE.finalPolls = (LIVE.finalPolls || 0) + 1) > 3)) LIVE.over = true;
     }).catch(() => {}).finally(() => { if (!LIVE.over) setTimeout(livePoll, (LIVE.poll || 2) * 1000); });
   }
   let liveStart = null;
@@ -1563,6 +1692,23 @@ body.kitroom .wrap { max-width: 1320px; }
   let sheetImg = null;
   // the ball sheet (sprites/ball.png + ball.json): spiral rows by nose angle, a tumble for kicks, a carry and a dead ball
   const BALL = (() => { try { return JSON.parse(document.getElementById('ballsheet').textContent); } catch (e) { return null; } })();
+  // ⚠️ THE PLAYERS' FACES (owner, 2026-12-06; since 2026-12-07 Dotto Emoji's pixel-art faces, `sprites/src/dotto_faces.py`,
+  // CC BY-SA 4.0, credited in `FACES.credit`), one a personality, good and bad:
+  // beside his line in the speech bubble (`drawSay`) and at the foot of the screen (`tellSaid`). `faceImg` cuts one out.
+  const FACES = (() => { try { return JSON.parse(document.getElementById('facesheet').textContent); } catch (e) { return null; } })();
+  let faceSheet = null;
+  if (FACES && FACES.image) { const im = new Image(); im.onload = () => { faceSheet = im; }; im.src = FACES.image; }
+  const faceCache = {};
+  function faceImg(personality, mood) {
+    if (!faceSheet || !FACES || !personality || !FACES.rows || FACES.rows[personality] == null) return null;
+    const key = personality + ':' + mood;
+    if (faceCache[key]) return faceCache[key];
+    const n = FACES.size || 16, c = document.createElement('canvas');
+    c.width = c.height = n;
+    c.getContext('2d').drawImage(faceSheet, (mood === 'bad' ? 1 : 0) * n, FACES.rows[personality] * n, n, n, 0, 0, n, n);
+    c.url = c.toDataURL();
+    return (faceCache[key] = c);
+  }
   let ballImg = null;
   const ballAnim = name => BALL && BALL.animations.find(a => a.name === name);
   function drawBallSprite(g, row, col, x, y, ay) { const [cw, ch] = BALL.cell; g.drawImage(ballImg, col * cw, row * ch, cw, ch, x - (cw >> 1), y - (ay ?? (ch >> 1)), cw, ch); }
@@ -1614,12 +1760,19 @@ body.kitroom .wrap { max-width: 1320px; }
     'rakes at it': ['swipe', -0.1, 0.3, 0], 'missed dive': ['dive', -0.05, 0.35, 0], 'diving tackle': ['dive', -0.05, 0.35, 0],
     'dive for ball': ['dive', -0.05, 0.4, 0], 'dive for the line': ['dive', -0.05, 0.5, 0],
   };
+  const DIVE_GRAB_REACH = 0.6;
   let moves = [];
   function findMoves(f) {
     moves = [];
     for (const e of f.events) {
-      const spec = MOVE_ANIM[e.kind === 'move' ? e.move : e.kind];
+      let spec = MOVE_ANIM[e.kind === 'move' ? e.move : e.kind];
       if (!spec || e.who < 0) continue;
+      // ⚠️ A HAND SHORT IS A GRAB, NOT A LAYOUT (owner, 2026-12-07: *"I see them diving alot when they visually look close
+      // enough to try a grapple"*): the engine's dive starts just past his arms, and a quarter of them a quarter-yard past,
+      // where he reaches with a hand and stumbles rather than leaves his feet (`field_state.MISSED_LUNGE_BY_STRETCH`). Most of
+      // him reaching (`reach`, the share of him that got there) is drawn as the reach, not the dive.
+      if ((e.kind === 'missed dive' || e.kind === 'diving tackle') && e.reach != null && e.reach >= DIVE_GRAB_REACH && has('swipe'))
+        spec = ['swipe', -0.05, 0.3, 0];
       const when = f.frames[Math.min(e.f, f.frames.length - 1)][2];
       moves.push({ k: e.who, anim: spec[0], start: when + spec[1], end: when + spec[1] + spec[2], hop: spec[3] });
     }
@@ -1700,6 +1853,15 @@ body.kitroom .wrap { max-width: 1320px; }
       return out;
     });
   }
+  // each man's steps between plays (`frameName`): [the time last counted, frames stepped], advanced at his rate; a jump in
+  // the time (a new play, a pause, a still) starts the count again from where it was
+  const LEG = [];
+  function legPhase(k, t, rate) {
+    const s = LEG[k];
+    if (!s || t < s[0] || t - s[0] > 0.25) { LEG[k] = [t, s ? s[1] : 0]; return LEG[k][1]; }
+    s[1] += (t - s[0]) * rate; s[0] = t;
+    return s[1];
+  }
   function distAt(k, t) {
     const D = DIST[k], { i, u } = at(t);
     return D[i] + (D[Math.min(i + 1, D.length - 1)] - D[i]) * u;
@@ -1762,12 +1924,15 @@ body.kitroom .wrap { max-width: 1320px; }
   // without `jogToward` / `jogAway` still borrows the run's; one without `walkToward` / `walkAway` keeps the profile walk.
   const ACROSS_ROWS = base => has(base + 'Toward') && has(base + 'Away') ? base : base === 'jog' && has('runToward') && has('runAway') ? 'run' : '';
   function acrossView(q, base) {
-    if ((base !== 'run' && base !== 'jog' && base !== 'walk' && base !== 'stand' && base !== 'block') || q.lat == null || !ACROSS_ROWS(base)) return '';
+    // ⚠️ ...AND SO DOES A DIVE, AND THE MAN LYING AFTER IT (owner, 2026-12-07: *"we may need a sprite for when a player
+    // dives/falls toward or away from the camera"*; `sprites/src/views.py` `diveToward` / `downToward` ...), on a sheet that has them
+    if ((base !== 'run' && base !== 'jog' && base !== 'walk' && base !== 'stand' && base !== 'block' && base !== 'dive' && base !== 'down')
+        || q.lat == null || !ACROSS_ROWS(base)) return '';
     const fz = film().dir * q.lat, fx = q.dx;                           // his facing in the world: across (+ near side), along
     if (Math.abs(fz) <= Math.abs(fx) * VIEW_ACROSS) return '';
     return fz > 0 ? 'Toward' : 'Away';
   }
-  const isAcross = name => /^(run|jog|walk|stand|block)(Toward|Away)/.test(name) || /^(robot|chicken|shuffle)\d/.test(name);   // facing the camera: never mirrored
+  const isAcross = name => /^(run|jog|walk|stand|block|throw|dive|down)(Toward|Away)/.test(name) || /^(robot|chicken|shuffle)\d/.test(name);   // facing the camera: never mirrored
   function frameName(m, k, t) {
     const q = m.P[k];
     let pose = q.pose;
@@ -1805,7 +1970,10 @@ body.kitroom .wrap { max-width: 1320px; }
       // man with hold of the carrier was drawn diving; only one off his feet and hanging on (`HANG_ON`, flag 64) is. On his
       // feet he grapples, in the engaged frame. A tape from before the flag keeps the old look.
       else if (q.flags & 2) pose = (q.flags & 64) || !film().hangFlag ? 'dive' : 'block';
-      else if (k === qbIndex && release != null && t > release - 0.38 && t < release + 0.22) return t < release - 0.08 ? 'throw0' : 'throw' + Math.min(1, animCount('throw') - 1);
+      else if (k === qbIndex && release != null && t > release - 0.38 && t < release + 0.22) {
+        const row = THROW_VIEW && has('throw' + THROW_VIEW) ? 'throw' + THROW_VIEW : 'throw';
+        return t < release - 0.08 ? row + '0' : row + Math.min(1, animCount(row) - 1);
+      }
       else {
         const f = film();
         // ...and for a ball he gets his hands to and drops (owner, 2026-10-26, Q4 10:58: *"its not shown actually even
@@ -1857,6 +2025,16 @@ body.kitroom .wrap { max-width: 1320px; }
       const n = animCount(pose);
       return pose + (Math.floor(distAt(k, t) / (cycleUnits(base) / n)) % n);
     }
+    // ⚠️ OFF THE FILM THE LEGS KEEP THE FILM'S CADENCE (owner, 2026-12-04: *"occasionally when the play stops, all the players
+    // on the field do their walking animation very quickly for like a second"*). Between plays a run or a jog stepped on the
+    // clock at the sheet's sprint rate, whatever his pace: a man squaring up a yard to his spot, or jogging back to the
+    // huddle at 4 yd/s, churned his legs like a back in the open field. Now his steps come as they do on the film for the
+    // same speed (`cycleUnits`), counted up as the gap runs (`legPhase`), so a change of pace changes the cadence and
+    // never jumps the frame.
+    if (scaled) {
+      const n = animCount(pose);
+      return pose + (Math.floor(legPhase(k, t, n * Math.sqrt(Math.max(1, Math.min(10, q.speed))) / cycleUnits(base))) % n);
+    }
     if (fps) { const a = sheetImg && sheetAnims[pose]; return pose + (Math.floor(clock * (a && a.fps ? a.fps * (scaled ? fps / 9 : 1) : fps)) % animCount(pose)); }
     return pose + '0';
   }
@@ -1905,6 +2083,13 @@ body.kitroom .wrap { max-width: 1320px; }
   const CIV = {"coachSheet":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJ###..........",".............#jJJJ#GGg#.........",".............#jJJJ#GGg#.........","............##jJJJ#GGg#.........","...........#k#BBBB#GGg#.........","...........#k#PPPPP####.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"walk":[["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........","............##jJJJJK#...........",".............#jJJJK###..........","............##jJJJ#GGg#.........","............##jJJJ#GGg#.........","............##BBBB#GGg#.........","...........#k#PPPP#GGg#.........","...........#k#PPPPP####.........","...........#kk#ppPPP##..........","............##p##PPP#...........",".............#ppp#PPP#..........",".............#ppp##PP#..........","............#ppp#.#PPP#.........","...........#ccp#...#PPc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJJ####..........",".............#jJJ#GGg#..........",".............#BBB#GGg#..........","............##PPP#GGg#..........","............##PPP#GGg#..........","............#k#pPP####..........",".............####PPP#...........","..............#p#PPP#...........","..............#pp#PP#...........",".............#ppp#PP#...........","............#ccc##PP#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............#PPP#............","...............#PPP##...........","...............#PPP##...........","................#PP##...........","...............#PPP##...........","...............#PP##............","..............#cccc#............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","...............#PPP##...........","..............#PPP#pp#..........","..............#PPP#pp#..........","..............#PPP#ppp#.........","..............#PP#.#ppc#........",".............#PPP##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJ#...........",".............#jJJKJJJ#..........",".............###KKJJJ#..........","............#GGg#JJJJ#..........","............#GGg#BBB#...........","............#GGg#PPP#...........","............#GGg#PPP#...........",".............###PPpp#...........","..............#PPP###...........",".............#PPP#ppp#..........",".............#PPP##pp#..........","............#PPP#.#ppp#.........","...........#ccP#...#ppc#........","............#cc#..#cccc#........",".............#cc#.#cc##.........","..............##...##..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJKJKJJ#..........",".............####KJJJ#..........",".............#GGg#JJJ#..........",".............#GGg#BB#...........",".............#GGg#PP#...........",".............#GGg#PP#...........","..............###PPp#...........","..............#PPP##............","..............#PPP#p#...........","..............#PP#pp#...........",".............#PPP#pp#...........","............#ccc##pp#...........","............#cc##cccc#..........",".............##.#cccc#..........",".................####..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJKJJ#..........",".............#jJ###JJ#..........",".............#j#GGg#J#..........",".............#B#GGg##...........",".............#P#GGg##...........",".............#P#GGg##...........","..............#p###p#...........","...............##PPP#...........","...............##PPP#...........","...............#p#PP#...........","................##PP#...........","...............##ccc#...........","...............##cc#............","..............#cc###............","..............#cccc#............","...............####............."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKJ#..........",".............#jJJ###J#..........",".............#jJ#GGg##..........",".............#BB#GGg#...........","............##PP#GGg#...........","............##PP#GGg#...........","............#k#pp####...........",".............####PPP#...........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#ppp#PPP#.........","..............#pp#.#PPc#........",".............#ppp##cccc#........","............#cccc##cc##.........","............#cccc#.##...........",".............####..............."]]},"coach":{"clap":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJJ##KKKK#....",".............#jJJJJJJ#.####.....",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AEEKKK##..........",".............#KEEK#KK#..........",".............#KEEKKK#...........",".............#kKKEEEE#..........","..............#kKKK##...........","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJJ####.......",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AlAA#...##.......","........#kk#.#AAAAAA###KK#......","........#kkk##aaaaaaVVKKK#......",".........#kkk#AEEKKK##KK#.......","..........#kk#KEEK#KKKKK#.......","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AlAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##aaaaaaVVKK#.......",".........#kkk#AEEKKK#KKK#.......","..........#kk#KEEK#KKKK#........","..........#kk#KEEKKKKKK#........","...........#k#kKKEJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"frustrated":[["................................","................................","................................","...............####.............","...........##.#AlAA#.##.........","..........#kk#AAAAAA#KK#........","..........#kk#aaaaaaVKK#........","...........#k#AEEKKKKKK#........","...........#k#KEEK#KKK#.........","............##KEEKKKKK#.........","............##kKKEJKK#..........","............#j#kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","............###AlAA###..........","...........#k#AAAAAAKK#.........","...........#k#aaaaaaKK#.........","............##AEEKKKKK#.........","............##KEEK#KKK#.........",".............#KEEKKKK#..........",".............#kKKEJKK#..........",".............##kKJJJK#..........",".............##TTJJJ#...........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#jJJJJJJ#..........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"asst":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJK#...........",".............#jJJJKKK#..........",".............#jJJJJKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJT#............",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJKK#..........",".............#jJJJJKK#..........","............##jJJJJKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]],"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............####PPP#..........",".............#ppp#PPP#..........",".............#ppp##PPP#.........",".............#ppp#.#PP#.........",".............#pp#.#PPP#.........","............#ppp#.#PP#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#j#kKJJJK#..........",".............##TTJJJK#..........",".............#jJJJJK#...........",".............#jJJJKJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#pPPPp#...........","..............###PPP#...........","..............#p#PPP#...........","..............#p#PPP#...........","...............#p#PP#...........","..............#p#PPP#...........","..............#p#PP#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"clap":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJJ#...........",".............#jJJJJJJ###........",".............#jJJJJJKKKK###.....",".............#jJJJJKKKKKKKK#....",".............#jJJJJJ###KKKK#....",".............#jJJJJJ#..####.....",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#TTJJ#............",".............#jJJJJJ#####.......",".............#jJJJJKKKKKK#......",".............#jJJJJKKKKKK#......",".............#jJJJJJ#####.......",".............#jJJJJJ#...........",".............#jJJJJJ#...........",".............#BBBBBB#...........",".............#PPPPPP#...........",".............#PPPPPP#...........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"refPole":{"hold":[["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["......................#RRR#.....","......................#RRR#.....","......................#RRR#.....",".......................#O#......","...............####....#O#......","..............#AlAA#...#O#......",".............#AAAAAA##.#O#......",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]],"walkHold":[["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........",".............#p##PPP##O#........",".............#ppp#PPP#O#........",".............#ppp##PP#O#........","............#ppp#.#PP#O#........","...........#ccp#...#P#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............###PPP##O#........","..............#p#PPP##O#........","..............#pp#PP##O#........",".............#ppp#PP##O#........","............#ccc##PP##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP#.#O#........","...............#PPP###O#........","...............#PPP###O#........","................#PP###O#........","...............#PPP###O#........","...............#PP##.#O#........","..............#cccc#.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............#PPP###O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PPP#pp#O#........","..............#PP#.#p#O#........",".............#PPP##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#PPPpp##O#........","..............#PPP####O#........",".............#PPP#ppp#O#........",".............#PPP##pp#O#........","............#PPP#.#pp#O#........","...........#ccP#...#p#O#........","............#cc#..#cc#O#........",".............#cc#.#cc##.........","..............##...##..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......",".....................#O#........","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","..............#PPP##.#O#........","..............#PPP#p##O#........","..............#PP#pp##O#........",".............#PPP#pp##O#........","............#ccc##pp##O#........","............#cc##cccc#O#........",".............##.#cccc##.........",".................####..........."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#pPPPp##O#........","...............##PPP##O#........","...............##PPP##O#........","...............#p#PP##O#........","................##PP##O#........","...............##ccc##O#........","...............##cc#.#O#........","..............#cc###.#O#........","..............#cccc#..#.........","...............####............."],["....................#RRR#.......","....................#RRR#.......","....................#RRR#.......","...............####..#O#........","..............#AlAA#.#O#........",".............#AAAAAA##O#........",".............#aaaaaaV#O#........",".............#AKKKKK##O#........",".............#KkKK#KK#O#........",".............#KkKKKK##O#........",".............#kKKKKK##O#........","..............#kKKK#.#O#........","..............#ZZJZ#.#O#........",".............#jZJJJJ##O#........",".............#jZJJJJ####........",".............#jZJJJK#KK#........",".............#jZJJKKKKK#........",".............#jZJJZKKK##........",".............#jZJJZJ##O#........",".............#BBBBBB##O#........",".............#PPPPPP##O#........",".............#PPPPPP##O#........","..............#ppPPP##O#........","..............###PPP##O#........","..............#pp#PPP#O#........","..............#ppp#PP#O#........","..............#ppp#PP#O#........","..............#pp#.#P#O#........",".............#ppp##cc#O#........","............#cccc##cc#O#........","............#cccc#.##.#.........",".............####..............."]]},"refBox":{"hold":[["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA#RRRRRRR#...",".............#aaaaaaV###O###....",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJZ#...#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJJ#..#O#......",".............#jZJJJKK#####......",".............#jZJJZKKKKKK#......",".............#jZJJZJKKKKK#......",".............#jZJJZJ######......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......","..............#pp#PPP#.#O#......",".............#ppp#PP#..#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."],["....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","....................#RRRRRRR#...","...............####.#RRRRRRR#...","..............#AlAA##RRRRRRR#...",".............#AAAAAA####O###....",".............#aaaaaaVV##O#......",".............#AKKKKK##.#O#......",".............#KkKK#KK#.#O#......",".............#KkKKKK#..#O#......",".............#kKKKKK#..#O#......","..............#kKKK#...#O#......","..............#ZZJJ#...#O#......",".............#jZJJJJ####O#......",".............#jZJJJKKKK###......",".............#jZJJZKKKKKK#......",".............#jZJJZJ##KKK#......",".............#jZJJZJ#.####......",".............#jZJJZJ#..#O#......",".............#BBBBBB#..#O#......",".............#PPPPPP#..#O#......",".............#PPPPPP#..#O#......","..............#ppPPP#..#O#......","..............###PPP#..#O#......","..............#pp#PPP#.#O#......","..............#pp#PPP#.#O#......","..............#ppp#PP#.#O#......",".............#ppp#PPP#.#O#......","............#ccc#cccc#.#O#......","............#ccc#cccc#..#.......",".............########..........."]]},"ref":{"stand":[["................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJK#...........",".............#jZJJKKK#..........",".............#jZJJZKK#..........","............##BBBBBKKK#.........","...........#k#PPPPPPKK#.........","...........#k#PPPPPPKK#.........","............###ppPPP##..........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........","..............#pp#PPP#..........",".............#ppp#PP#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AlAA#............",".............#AAAAAA##..........",".............#aaaaaaVV#.........",".............#AKKKKK##..........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","..............#kKKK#............","..............#ZZJZ#............",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJJ#...........",".............#jZJJJKK#..........",".............#jZJJZKK#..........","............##jZJJZKKK#.........","...........#k#BBBBBBKK#.........","...........#k#PPPPPPKK#.........","............##PPPPPP##..........","..............#ppPPP#...........","..............###PPP#...........","..............#pp#PPP#..........","..............#pp#PPP#..........","..............#ppp#PP#..........",".............#ppp#PPP#..........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"benchHelmet":{"stand":[["................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJK#...........",".............#TTJTKKK#..........",".............#jJJJJ####.........","............##TTTT#HYYH#........","...........#k#pPP#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............###pp#HHHHHm#.......","..............###P#HHHH#........","..............#pp#P####.........","..............#pp#PJP#..........",".............#ssp#SPS#..........",".............#ss#TTT#...........","............#sss#SSS#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."],["................................","................................","................................","................................","...............####.............","..............#AaAA#............",".............#AAAAAA#...........",".............#AAAKKK#...........",".............#AKKKKK#...........",".............#KkKK#KK#..........",".............#KkKKKK#...........",".............#kKKKKK#...........","............#TTkKKKT#...........","...........#JJJJJJJJj#..........","...........#JJJJJJJJj#..........","............#JJJJJJJJ#..........","............#jTTjJJJ#...........","............#JJTTTJKK#..........",".............#TTJTJ####.........","............##jJJJ#HYYH#........","...........#k#TTT#HhhHHH#.......","...........#k#pPP#HHHHHm#.......","............##pPP#HHHHHm#.......","..............#ppP#HHHH#........","..............###PJ####.........","..............#pp#PJP#..........","..............#pp#PJP#..........",".............#ssp#SPS#..........","............#sss#TTT#...........","............#ccc#cccc#..........","............#ccc#cccc#..........",".............########..........."]]},"bench":{"celebrate":[["................................","................................","................................","...............####.............",".........##...#AaAA#...##.......","........#kk#.#AAAAAA#.#KK#......","........#kkk##AAAKKK##KKK#......",".........#kkk#AKKKKK##KK#.......","..........#kk#KkKK#KKKKK#.......","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#ppPJP#...........","..............####PJP#..........",".............#ppp#PJP#..........",".............#ppp##PJP#.........","............#ssp#.#SPS#.........","............#sss##TTT#..........","...........#sss#.#SSS#..........","...........#cccc##cccc#.........","...........#cccc##cccc#.........","............####..####.........."],["................................",".........##....####....##.......","........#kk#..#AaAA#..#KK#......","........#kkk##AAAAAA##KKK#......",".........#kk##AAAKKK##KK#.......",".........#kkk#AKKKKK#KKK#.......","..........#kk#KkKK#KKKK#........","..........#kk#KkKKKKKKK#........","...........#k#kKKKJKKK#.........","............#TTkKJJJK#..........","...........#JJJJJJJJK#..........","...........#JJJJJJJKj#..........","............#JJJJJKJJ#..........","............#jTTjTjj#...........","............#JJTTTJJ#...........",".............#TTJTJJ#...........",".............#jJJJJJ#...........",".............#TTTTTT#...........",".............#pPPPPP#...........",".............#pPPJPP#...........","..............#pPJPp#...........","..............###PJP#...........","..............#p#PJP#...........","..............#p#PJP#...........","..............#s#SPS#...........",".............#s#TTT#............",".............#s#SSS#............",".............#c#ccc#............",".............#c#cc#.............","..............####..............","................................","................................"]],"kneel":[["................................","................................","................................","................................","................................","................................","................................","................................","................####............","...............#AaAA#...........","..............#AAAAAA#..........","..............#AAAKKK#..........","..............#AKKKKK#..........","..............#KkKK#KK#.........","..............#KkKKKK#..........","..............#kKKKKK#..........",".............#TTkKKKT#..........","............#JJJJJJJJj#.........","............#JJJJJJJJj#.........",".............#JJJJJJJJ#.........",".............#jTTjJKK#..........",".............#JJTTTKK##.........",".............#jTTJTKKKK#........",".............#jJJJJJKKK#........",".............#TTTTTPPJP#........",".............#pPPPPJJPS#........",".............#pPPJJPPTT#........",".......########ppPPpSSS#........","......#ccsssspp#####SSS#........","......#ccsssppp#...#cccc#.......","......#ccssssp#....#cccc#.......",".......#######......####........"]]}};
   const mixHex = (a, b, t) => { const x = hexRgb(a), y = hexRgb(b); return '#' + x.map((v, i) => Math.round(v * (1 - t) + y[i] * t).toString(16).padStart(2, '0')).join(''); };
   const litH = (c, t) => mixHex(c, '#ffffff', t), dkH = (c, t) => mixHex(c, '#000000', t);
+  // the umpire's run: he has no frames of his own beyond standing, so his top over the chain crew's stride, the pole lifted
+  // out of the legs (`postGap`: he runs the ball to the spot in a no-huddle)
+  CIV.ref.run = CIV.refPole.walkHold.map(fr => {
+    const xo = fr[24].indexOf('O');
+    const legs = fr.slice(24).map(r => xo < 0 ? r : r.slice(0, xo) + '..' + r.slice(xo + 2));
+    return ['.'.repeat(32), ...CIV.ref.stand[0].slice(0, 23), ...legs];
+  });
   function civPalette(kind, team, skin, hair) {
     const sk = SKINS[skin], hr = HAIR[hair], T = team == null ? null : teams[team];
     const PRIM = T ? T.color : '#64748b', SEC = T ? kitBest([T.secondaryColor, T.tertiaryColor, '#f8fafc'], T.color) : '#f8fafc';
@@ -2021,13 +2206,18 @@ body.kitroom .wrap { max-width: 1320px; }
     // timers, which read as a wave. The cheering side's sections now swap to the stands drawn cheering (`bgs.py`: the same
     // fans, arms up, two frames that bob each fan on his own), each section joining as the noise builds and keeping its
     // own beat; towels and flashes go over them as before.
+    // ⚠️ ONLY THAT CLUB'S FANS (owner, 2026-12-02: *"make sure it only makes the fans with the team colors cheer. theres a
+    // smattering of fans with the away team colors, so they shouldnt cheer when the home fans do"*). The stands are drawn
+    // cheering once per club (`bgs.py`: bgs 6-17 the fans in the home colours, 18-29 those in the visitors'), so a section
+    // that joins in lifts only the cheering club's fans in it; there are no visitors' sections, the visitors' fans are the
+    // ones in their colours wherever they sit.
     const now = performance.now() / 1000, CW = 4, SEC = 50, colr = teams[lv.side].color;
-    const cheer = [bgImgs[6 + tier * 2], bgImgs[7 + tier * 2]];
+    const c0i = (lv.side === 1 ? 18 : 6) + tier * 2, cheer = [bgImgs[c0i], bgImgs[c0i + 1]];
     if (cheer[0] && cheer[1] && bgImgs[tier]) {
       for (let sx = Math.floor(camPx / SEC) * SEC; sx < camPx + PW + SEC; sx += SEC) {
         if (sx < 0 || sx >= cheer[0].width) continue;
-        const sec = sx / SEC, visitors = sh(sec, 9) < 0.16;               // a few sections are the visitors'
-        if (visitors !== (lv.side === 1) || sh(sec, 3) > Math.min(1, 0.3 + lv.amt * 0.3)) continue;
+        const sec = sx / SEC;
+        if (sh(sec, 3) > Math.min(1, 0.3 + lv.amt * 0.3)) continue;
         const fr = cheer[Math.floor(now * 4.5 + sh(sec, 5) * 2) % 2], w = Math.min(SEC, fr.width - sx);
         g.drawImage(fr, sx, 0, w, fr.height, sx - camPx, 0, w, fr.height);
       }
@@ -2036,9 +2226,8 @@ body.kitroom .wrap { max-width: 1320px; }
     for (let c = c0; c <= c1; c++) {
       const x = c * CW;
       if (x < 0 || x + CW > src.width) continue;
-      const visitors = sh(Math.floor(x / SEC), 9) < 0.16;
-      if (visitors !== (lv.side === 1)) continue;
-      if (lv.amt > 1.5 && sh(c, 6) < 0.12 * lv.amt) {                     // a towel overhead
+      // a towel overhead: the visitors are a tenth of the crowd (`gen.shirt_pick`), so a seventh as many of theirs
+      if (lv.amt > 1.5 && sh(c, 6) < 0.12 * lv.amt * (lv.side === 1 ? 0.15 : 1)) {
         const ty = 8 + Math.floor(sh(c, 7) * 52), wave = Math.round(Math.sin(now * 11 + c) * 1.5);
         g.fillStyle = '#0b1220'; g.fillRect(sn(x - camPx) + wave - 1, ty - 1, 4, 4);
         g.fillStyle = colr; g.fillRect(sn(x - camPx) + wave, ty, 2, 2);
@@ -2075,7 +2264,7 @@ body.kitroom .wrap { max-width: 1320px; }
     camPx = sn((camX.v + 10) * S - PW / 2);
     const f = film(), g = pg, p = R.plays[state.idx];
     g.drawImage(stad || bg, -camPx, 0);
-    const T0 = effectTime(), lv = crowdLevel(T0);
+    const T0 = effectTime(), lvPlay = crowdLevel(T0), lvRally = rallyLevel(), lv = lvRally.amt > lvPlay.amt ? lvRally : lvPlay;
     drawCrowd(g, lv);
     drawSideline(g, T0, lv);
     const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => sn(ox(X)), py = Z => sn(oy(Z));
@@ -2107,7 +2296,8 @@ body.kitroom .wrap { max-width: 1320px; }
     if (FXI && m.carrier >= 0) { const q = m.P[m.carrier]; fx('ring' + q.team, 0, px(q.X), py(q.Z)); }   // the ring at his feet
     drawPlates(g, m, k => [px(m.P[k].X), py(m.P[k].Z)]);                 // the name plates: on the grass, under every man
     if (m.official) {                                                     // the back judge, come to take a touchdown ball
-      const o = m.official, spr = civSprite('ref', 'stand', Math.floor(performance.now() / 900), 'ref', null, 2, 0, o.left);
+      const o = m.official, spr = o.run != null ? civSprite('ref', 'run', Math.floor(o.run / 0.3), 'ref', null, 2, 0, o.left)
+        : civSprite('ref', 'stand', Math.floor(performance.now() / 900), 'ref', null, 2, 0, o.left);
       g.drawImage(spr, px(o.X) - spr.ax, py(o.Z) - spr.ay);
     }
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
@@ -2122,9 +2312,9 @@ body.kitroom .wrap { max-width: 1320px; }
       if (k === m.carrier && !m.ball && !name.startsWith('throw') && !name.includes('Carry') && !/^(hold1|punt[01]|slide[01]|takeKnee[01]|lunge0|stiffarm[01]|juke[01]|hurdle[012]|spin[0-3]|spike0|handBall[01]|highStep[0-3])$/.test(name)) {   // these frames draw their own ball
         // the dive is head-first since 2026-11-18 (rig.js), its chest up and ahead of the anchor: the ball goes there, in
         // his arms, not where the old level body's middle was (now empty air under his belly)
-        const diving = name.startsWith('dive'), turned = diving || name.startsWith('down');
-        const bx = diving ? (q.dx < 0 ? px(q.X) - 5 : px(q.X) + 1) : turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3),
-              by = diving ? py(q.Z) - 10 : turned ? py(q.Z) - 6 : py(q.Z) - 16;
+        const diving = name.startsWith('dive'), turned = diving || name.startsWith('down'), endOn = isAcross(name) && turned;
+        const bx = endOn ? px(q.X) - 2 : diving ? (q.dx < 0 ? px(q.X) - 5 : px(q.X) + 1) : turned ? px(q.X) - 2 : (q.dx < 0 ? px(q.X) - 7 : px(q.X) + 3),
+              by = endOn ? py(q.Z) - (/Toward/.test(name) ? 5 : 18) : diving ? py(q.Z) - 10 : turned ? py(q.Z) - 6 : py(q.Z) - 16;
         if (ballImg && ballAnim('carry')) drawBallSprite(g, ballAnim('carry').row, 0, bx + 2, by + 1, 7);
         else { g.fillStyle = '#5c2e0f'; g.fillRect(bx - 1, by - 1, 6, 5);
           g.fillStyle = '#7a3d14'; g.fillRect(bx, by, 4, 3); g.fillStyle = '#f8fafc'; g.fillRect(bx + 1, by + 1, 2, 1); }
@@ -2174,6 +2364,7 @@ body.kitroom .wrap { max-width: 1320px; }
       g.fillStyle = '#fbbf24';
       for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
     });
+    drawSay(g, m, k => [px(m.P[k].X), py(m.P[k].Z)], SAY_HEAD);         // his reaction, in a bubble over his head
   }
   // ── the ball's trail: the arc through the air, and its shadow running along the grass under it ─────────────────────
   // ⚠️ THE OWNER'S PICK OF EIGHT (2026-10-22, the effects film: *"I like the shadow arc trail"*). The shadow is what reads the
@@ -2336,7 +2527,27 @@ body.kitroom .wrap { max-width: 1320px; }
   const CRESTS = (() => { try { return JSON.parse(document.getElementById('crests').textContent) || {}; } catch (e) { return {}; } })();
   const upName = n => String(surname(n)).toUpperCase();          // his surname, as the plates show it, for banners and toasts
   const sideOf = ab => (R.home.abbr === ab ? 0 : 1);
-  const posOf = (ab, nm) => ((teams[sideOf(ab)].roster || []).find(r => r.name === nm) || {}).pos || '';
+  // ⚠️ THE FANS' RALLY (owner, 2026-12-02: *"when fans are cheering and the message ... have the actual fans of that team in
+  // the stands look like they are cheering"*). The site's Watch view hears a rally surge on its socket (the backend's
+  // `rallyManager._maybeEmitSurge`, the same moment the game page's feed says "The fans are rallying behind the ...") and
+  // posts `{type: 'floosball:rally', teamId}` here. That club's sections of the stands get up as they do for a big play
+  // (`crowdLevel`), on the wall clock rather than the play's, so it lands whenever the fans make it, and the banner names
+  // them. Only the team id is taken from the message: the words are the page's own, so nothing posted in is ever drawn.
+  const RALLY_LEVEL = 2.0, RALLY_HOLD = 6, RALLY_CALL = 4.5;
+  let RALLY = null;
+  window.addEventListener('message', e => {
+    const d = e.data;
+    if (!d || d.type !== 'floosball:rally' || d.teamId == null) return;
+    const side = teams.findIndex(t => t.id != null && String(t.id) === String(d.teamId));
+    if (side >= 0) RALLY = { side, at: performance.now() / 1000 };
+  });
+  function rallyLevel() {
+    if (!RALLY) return { amt: 0, side: 0 };
+    const d = performance.now() / 1000 - RALLY.at;
+    if (d > 20) { RALLY = null; return { amt: 0, side: 0 }; }             // (kept past the noise for a banner that waited)
+    return { amt: RALLY_LEVEL * (d < 0.6 ? d / 0.6 : d < RALLY_HOLD ? 1 : Math.exp(-(d - RALLY_HOLD) / 1.6)), side: RALLY.side };
+  }
+  const posOf =(ab, nm) => ((teams[sideOf(ab)].roster || []).find(r => r.name === nm) || {}).pos || '';
   // ⚠️ +FP IS THE ENGINE'S OWN FANTASY SCORING (owner, 2026-11-26: *"a notification when players receive fantasy points"*):
   // each play's stat lines carry every player's fantasy total after it (capture.py, index 19), and a toast is the change
   // across the play. A reel filmed before that falls back to the box-score rules (`stat_tracker`: 1 per 25 passing yards,
@@ -2419,6 +2630,7 @@ body.kitroom .wrap { max-width: 1320px; }
     return out;
   }
   let bannerKey = null, toastIdx = null;
+  let TO_CALLED = null;                                                   // timeouts called in the gap now playing: { idx, left: {side: n} }
   // ⚠️ A BREAK IN PLAY IS CALLED OUT (owner, 2026-11-27; the engine's `Game._filmMark`). A timeout, a quarter's end or
   // halftime rides on the next play's item (`breaks`) and is called in the gap before it, the gap held `BREAK_SECS` a
   // break longer to read it; live, the game's current break (`LIVE.brk`, off the poll) is called while the page waits
@@ -2426,6 +2638,22 @@ body.kitroom .wrap { max-width: 1320px; }
   // ...after the play's own calls: TOUCHDOWN! and the rest live up to 2.6 s from the whistle, and a break card over one
   // covered it
   const BREAK_SECS = 2.6, BREAK_FROM = 2.6;
+  // ⚠️ A SCORE IS CALLED BEFORE THE BREAK (owner, 2026-12-04: *"if a team scores at the end of a half, it should show the
+  // score callout first, and then the end of half/game callout after it. right now they overlap"*): a play whose score
+  // card (TOUCHDOWN!, FIELD GOAL, SAFETY: `SCORE_LIFE`) is still up at `BREAK_FROM` holds its break cards until the card
+  // has gone, and the gap is that much longer (`breakGap`)
+  const BREAK_AFTER_SCORE = 0.4;
+  function scoreCardEnd(i) {                                            // seconds into the gap the play's score card is gone (0: none)
+    const p = R.plays[i], f = p && p.film;
+    if (!f || !f.frames || !f.frames.length || scoredSide(p) < 0) return 0;
+    if (f.kind === 'kick') return p.playType === 'FieldGoal' ? KC_LINGER + SCORE_LIFE : 0;
+    const safety = /safety/i.test(p.playResult || '');
+    const w = f.events.find(e => e.kind === 'whistle' && (e.how === 'touchdown' || safety));
+    if (!w) return 0;
+    const end = f.frames[f.frames.length - 1][2], when = f.frames[Math.min(w.f, f.frames.length - 1)][2];
+    return Math.max(0, SCORE_LIFE - (end - when));
+  }
+  const breakFromOf = i => { const e = scoreCardEnd(i); return e > 0 ? Math.max(BREAK_FROM, e + BREAK_AFTER_SCORE) : BREAK_FROM; };
   const brkKey = b => [b.kind, b.quarter, b.clock, b.team || ''].join(':');
   const liveShown = new Set();
   let brkShown = null;
@@ -2441,7 +2669,8 @@ body.kitroom .wrap { max-width: 1320px; }
   // to the other end of the field)
   const BREAK_WALK = { timeout: 0.4, half: 4, final: 4, quarter: 6 };   // (a timeout's: about the game's own wait, `waitAfterTimeout`)
   const breakGap = i => breakList(i).filter(b => !(gapOf(i) && b.kind === 'timeout'))   // (a gap's timeouts are in its `secs`)
-    .reduce((s, b) => s + BREAK_SECS + (b.kind === 'quarter' && b.ended !== 1 && b.ended !== 3 ? 0 : BREAK_WALK[b.kind] || 0), 0);
+    .reduce((s, b) => s + BREAK_SECS + (b.kind === 'quarter' && b.ended !== 1 && b.ended !== 3 ? 0 : BREAK_WALK[b.kind] || 0), 0)
+    + (breakList(i).length ? breakFromOf(i) - BREAK_FROM : 0);        // (held for a score card, `breakFromOf`)
   const gapLen = i => { const g = gapOf(i); return (g ? g.secs : state.pace) + breakGap(i); };
   // a huddle's gap ends in a cut to the line-up; no huddle (or no gap from the game) is one walk, no cut
   const cutting = i => { const g = gapOf(i); return !!g && !g.hurry; };
@@ -2449,8 +2678,9 @@ body.kitroom .wrap { max-width: 1320px; }
   // currently after a TD both teams run to line up for the PAT"*): the celebration plays out, then the try opens set
   const cutsToTry = i => { const p = R.plays[i], nx = R.plays[i + 1]; return !!p && !!p.isTouchdown && (!nx || nx.playType !== 'Kickoff'); };
   function breakCall() {
-    if (state.phase !== 'post' || state.wait < BREAK_FROM) return null;
-    const bl = breakList(state.idx), b = bl[Math.floor((state.wait - BREAK_FROM) / BREAK_SECS)];
+    const from = breakFromOf(state.idx);
+    if (state.phase !== 'post' || state.wait < from) return null;
+    const bl = breakList(state.idx), b = bl[Math.floor((state.wait - from) / BREAK_SECS)];
     if (b || state.idx < R.plays.length - 1 || !LIVE) return b || null;
     const p = R.plays[state.idx];
     if (LIVE.over) return { kind: 'final', quarter: p.quarter, home: p.home, away: p.away };
@@ -2474,12 +2704,16 @@ body.kitroom .wrap { max-width: 1320px; }
     if (k === brkShown) return;
     brkShown = k; el.hidden = true;
     if (!b) return;
+    if (b.kind === 'timeout' && b.left != null && b.team) {             // the scorebug loses the bar as the card goes up
+      if (!TO_CALLED || TO_CALLED.idx !== state.idx) TO_CALLED = { idx: state.idx, left: {} };
+      TO_CALLED.left[sideOf(b.team)] = b.left;
+    }
     const h = breakHtml(b);
     el.innerHTML = h.html; el.style.setProperty('--team', h.team); el.style.setProperty('--ink', h.team === '#0b1220' ? '#fde68a' : inkOn(h.team));
     void el.offsetWidth; el.hidden = false;
   }
   function overlays() {
-    drawBreak();
+    drawBreak(); drawReplayButton();
     if (!STREAKS) STREAKS = findStreaks();
     const p = R.plays[state.idx], ban = $('banner'), box = $('toasts');
     let want = null;
@@ -2489,12 +2723,22 @@ body.kitroom .wrap { max-width: 1320px; }
       const s = list[slot], c = teams[sideOf(s.ab)];
       // ⚠️ EVERY RUNG IN THE CLUB'S COLOUR (owner, 2026-11-27: *"the streak callouts are sometimes in a gray background
       // instead of the team color"*): the first rung was slate and the top one gold; the rung shows in the badge (`.t3 .x`)
-      want = { key: 's:' + state.idx + ':' + slot, cls: 't' + s.tier, team: c.color,
+      want = { key: 's:' + state.idx + ':' + slot, cls: 't' + s.tier, team: c.color, side: sideOf(s.ab),
                html: `<span class="x">${s.badge}</span><span>${s.text}${s.tier === 3 && s.kind !== 'mile' ? ' - ON FIRE' : ''}</span>` };
+    }
+    // the fans' rally (`RALLY`), called while their stands are up; a streak between plays keeps the banner first, and a
+    // replay hides it (this is not called during one), so the call waits for its turn, up to 12 s, and then runs in full
+    const nowR = performance.now() / 1000;
+    if (!want && RALLY && RALLY.shown == null && nowR - RALLY.at < 12) RALLY.shown = nowR;
+    if (!want && RALLY && RALLY.shown != null && nowR - RALLY.shown < RALLY_CALL) {
+      const t = teams[RALLY.side];
+      want = { key: 'r:' + RALLY.at, cls: 't1', team: t.color, side: RALLY.side,
+               html: `<span class="x">RALLY</span><span>THE FANS ARE RALLYING BEHIND THE ${esc(String(t.name || t.abbr).toUpperCase())}</span>` };
     }
     if (want && want.key !== bannerKey) {
       bannerKey = want.key;
       ban.className = 'banner ' + want.cls; ban.innerHTML = '<div class="bi">' + want.html + '</div>';
+      ban.dataset.side = String(want.side ?? 0);                         // out of its club's row on the scorebug (broadcast)
       ban.style.setProperty('--team', want.team); ban.style.setProperty('--ink', inkOn(want.team));
       void ban.offsetWidth; ban.classList.add('on');
     } else if (!want && bannerKey) { bannerKey = null; ban.classList.remove('on'); }
@@ -3032,6 +3276,7 @@ body.kitroom .wrap { max-width: 1320px; }
     }
     drawPlates(g, m, k => { const p = kcProj(c, m.P[k].X, m.P[k].Z, 0); return [Math.round(p.x), Math.round(p.y)]; });
     items.sort((p, q) => q.d - p.d).forEach(it => it.draw());
+    drawSay(g, m, k => { const p = kcProj(c, m.P[k].X, m.P[k].Z, 0); return [Math.round(p.x), Math.round(p.y)]; }, SAY_HEAD + 4);
     const kt = state.phase === 'live' ? state.t : duration() + state.wait;
   }
   function projKick(X, Z, h) {
@@ -3132,6 +3377,182 @@ body.kitroom .wrap { max-width: 1320px; }
     const a = Math.max(0, 1 - Math.max(0, state.wait - WHISTLE_HOLD) / WHISTLE_FADE);
     return { w: lastLive.w.map(x => x * a), size: 0 };
   }
+  // ⚠️ THE PLAYER SAYS HIS REACTION (owner, 2026-12-04: *"I want to have actual speech bubbles on the players on the field
+  // with their end of play reactions"*). The play's reaction (`say`: his name and the line, spoken lines only, from
+  // `film_live.sayFor`) goes up in a bubble over his head `SAY_AT` seconds after the whistle and stays up for a reading
+  // time (`SAY_BASE` + a second per `SAY_READ` characters), never past the gap, following him as he walks. Drawn after
+  // everyone, so nothing covers it. A man who is not on this tape says nothing; a replay hides it (it plays as the play).
+  const SAY_AT = 0.6, SAY_BASE = 2.4, SAY_READ = 16, SAY_FADE = 0.2, SAY_HEAD = 27, SAY_W = 170, SAY_PX = 9;
+  let sayWrap = null;                                                    // { key, lines } for the bubble being shown
+  // ⚠️ AND THE LAST WORD (owner, 2026-12-04: *"for player quotes, make sure we're getting the end of game quotes too"*): the
+  // game's postgame lines (`film_live.postgameSays`, three a side, a winner first) go up one after another once the FINAL
+  // card is up, over the men who said them as the winners celebrate and the losers walk off; a man not on the last
+  // play's field says nothing here. The broadcast holds on the field until the last has been read (`pgEnd`).
+  const PG_AFTER_CARD = 1.0, PG_BETWEEN = 0.4;
+  function pgList() {
+    if (!LIVE || !LIVE.over || !LIVE.postgame || state.idx !== R.plays.length - 1) return null;
+    const f = film(), key = state.idx + ':' + LIVE.postgame.length;
+    if (pgList.key === key) return pgList.v;
+    const p = R.plays[state.idx], sy = p && p.say;
+    let t = Math.max(breakFromOf(state.idx) + PG_AFTER_CARD, sy && sy.line ? SAY_AT + SAY_BASE + sy.line.length / SAY_READ + PG_BETWEEN : 0);
+    const v = [];
+    for (const q of LIVE.postgame) {
+      const k = f.names ? Object.keys(f.names).find(sl => f.names[sl] === q.name) : null;
+      if (k == null) continue;
+      const life = SAY_BASE + q.line.length / SAY_READ;
+      v.push({ k: +k, name: q.name, line: q.line, team: f.team[+k], personality: q.personality, mood: q.mood, from: t, life });
+      t += life + PG_BETWEEN;
+    }
+    pgList.key = key; pgList.v = v;
+    return v;
+  }
+  const pgEnd = () => { const v = pgList(); return v && v.length ? v[v.length - 1].from + v[v.length - 1].life + 1.0 : 0; };
+  function sayNow() {
+    if (state.phase !== 'post') return null;
+    const pg = pgList();
+    if (pg) for (const q of pg) {
+      const age = state.wait - q.from;
+      if (age >= 0 && age <= q.life) return { k: q.k, name: q.name, line: q.line, team: q.team, personality: q.personality, mood: q.mood, a: Math.min(1, age / SAY_FADE, (q.life - age) / SAY_FADE) };
+    }
+    const p = R.plays[state.idx], sy = p && p.say, f = film();
+    if (!sy || !sy.line || !f.names) return null;
+    const k = Object.keys(f.names).find(s => f.names[s] === sy.name);
+    if (k == null) return null;
+    const base = SAY_AT + (f.kind === 'kick' ? KC_LINGER : 0);         // a kick's: once the view has cut back from the posts
+    // ⚠️ AT THE WHISTLE, BESIDE THE CALLS (owner, 2026-12-07: *"player quotes need to appear sooner"*). It used to wait for
+    // the calls (owner, 2026-12-04: *"have the bubble wait for the callout"*) and lost the gap to them; it goes up at `SAY_AT`
+    // and keeps clear of any call on the field instead (`sayBlocks`, `drawSay`).
+    const from = base;
+    // (down before the next play opens: a huddle's cut to the line-up, `END.nextPre` before the snap, used to take it mid-line)
+    const pre = state.idx < R.plays.length - 1 && END && END.nextPre != null ? END.nextPre : 0;
+    const life = Math.min(SAY_BASE + sy.line.length / SAY_READ, Math.max(1.5, gapLen(state.idx) - pre - from - 0.4));
+    const age = state.wait - from;
+    if (age < 0 || age > life) return null;
+    return { k: +k, name: sy.name, line: sy.line, team: f.team[+k], personality: sy.personality, mood: sy.mood, a: Math.min(1, age / SAY_FADE, (life - age) / SAY_FADE) };
+  }
+  // a club's crest as an image for the canvas (`drawSay`), loaded the first time it is asked for; null until it has loaded
+  const crestImgs = {};
+  function crestImg(ab) {
+    if (!ab || !CRESTS[ab]) return null;
+    let im = crestImgs[ab];
+    if (!im) { im = crestImgs[ab] = new Image(); im.src = CRESTS[ab]; }
+    return im.complete && im.naturalWidth ? im : null;
+  }
+  // the break card on the screen, in the drawing's own units (`drawSay` keeps clear of it), or null
+  function cardRect(g, el = $('brk')) {
+    if (!el || el.hidden) return null;
+    const cr = el.getBoundingClientRect(), pr = pix.getBoundingClientRect();
+    if (!cr.width || !pr.width) return null;
+    const r = g === OG ? fitS / DS : 1, inv = g.getTransform().inverse();
+    const toDraw = (cx, cy) => inv.transformPoint(new DOMPoint((cx - pr.left) * pix.width / pr.width / r, (cy - pr.top) * pix.height / pr.height / r));
+    const a = toDraw(cr.left, cr.top), b = toDraw(cr.right, cr.bottom);
+    return { x0: a.x, y0: a.y, x1: b.x, y1: b.y };
+  }
+  // what a bubble keeps clear of: the break card and every call on the field (`callOut`), in drawing coordinates
+  const sayBlocks = g => [cardRect(g), ...[...$('labels').querySelectorAll('.call')].map(e => cardRect(g, e))].filter(Boolean);
+  // ⚠️ THE LINE STAYS UP UNTIL THE NEXT SNAP (owner, 2026-12-04: *"sometimes they go away too fast and you cant always read
+  // them"*, and then *"i dont like that the player quotes stay in the feed for the whole game. the context is lost after
+  // the play is over"*): as a bubble goes up its line is set at the foot of the screen (`#quote`), with the club's crest
+  // and the man's name, and it goes once the next play is loaded and it has been up `QUOTE_HOLD` (`retireQuote`). Only what is said in a bubble: the play's
+  // spoken reaction and the postgame lines. (It was sent to the site's chat for a day, `floosball:say`; no longer.)
+  let saidKey = null;
+  function tellSaid(s) {
+    const key = state.idx + '|' + s.name + '|' + s.line;
+    if (key === saidKey) return;
+    saidKey = key;
+    const t = teams[s.team] || {}, el = $('quote'), c = t.color || '#334155';
+    el.style.setProperty('--team', c);
+    el.style.setProperty('--name', inkOn(c) === '#ffffff' ? `color-mix(in srgb, ${c} 45%, #ffffff)` : c);
+    const fc = faceImg(s.personality, s.mood);
+    el.innerHTML = (fc ? `<img class="face" src="${fc.url}" alt="">` : '') + (CRESTS[t.abbr] ? `<img src="${CRESTS[t.abbr]}" alt="">` : '')
+      + `<b>${esc(String(s.name).toUpperCase())}</b><span>\u201c${esc(s.line)}\u201d</span>`;
+    el.classList.add('on');
+    quoteAt = performance.now() / 1000; clearTimeout(quoteTimer); quoteTimer = null;
+  }
+  // ⚠️ ...AND AT LEAST `QUOTE_HOLD` SECONDS (owner, 2026-12-07: *"the quote callouts on the bottom should linger longer so fans
+  // can still have time to read them"*): the next play no longer takes it at once; one up for less than that stays on into
+  // it until its time is up, or until the next line replaces it.
+  // ...cut to 8 (owner, 2026-12-07: *"the quote on the bottom of the viewer doesnt need to stick around as long"*)
+  const QUOTE_HOLD = 8;
+  let quoteAt = 0, quoteTimer = null;
+  function clearQuote() { clearTimeout(quoteTimer); quoteTimer = null; saidKey = null; const el = $('quote'); if (el) el.classList.remove('on'); }
+  function retireQuote() {
+    const el = $('quote');
+    if (!el || !el.classList.contains('on')) return clearQuote();
+    const left = QUOTE_HOLD - (performance.now() / 1000 - quoteAt);
+    if (left <= 0) return clearQuote();
+    saidKey = null;                                                     // (the next play's line, even the same words, goes up)
+    if (!quoteTimer) quoteTimer = setTimeout(clearQuote, left * 1000);
+  }
+  // the site's tray (`floosball:host` `tray`): what play is on the screen, for its reaction buttons (`floosball:play`)
+  let HOSTED = false;
+  function toHostMsg(m) { if (window.parent === window) return; try { window.parent.postMessage(m, '*'); } catch (e) { /* no host */ } }
+  function tellPlay() { const p = R.plays[state.idx]; if (HOSTED && p) toHostMsg({ type: 'floosball:play', playNumber: p.playNumber ?? null, idx: state.idx }); }
+  function drawSay(g, m, at, head) {
+    const s = sayNow();
+    if (!s || !m.P[s.k]) return;
+    tellSaid(s);
+    g.save();
+    g.font = `700 ${SAY_PX}px Inconsolata, ui-monospace, monospace`; g.textBaseline = 'middle'; g.textAlign = 'left';
+    const key = state.idx + '|' + s.line;
+    if (!sayWrap || sayWrap.key !== key) {                               // wrapped once a bubble (a word that will not fit stands alone)
+      const lines = [];
+      let cur = '';
+      for (const w of s.line.split(/\s+/)) {
+        const t = cur ? cur + ' ' + w : w;
+        if (cur && g.measureText(t).width > SAY_W - 10) { lines.push(cur); cur = w; } else cur = t;
+      }
+      if (cur) lines.push(cur);
+      sayWrap = { key, lines };
+    }
+    // ⚠️ WHO IS TALKING, ON TOP (owner, 2026-12-04: *"for the player quotes, can we put the players name there as well?"*):
+    // his name in capitals over the line, the bubble as wide as the wider of the two
+    // ⚠️ ...AND HIS CLUB'S CREST BEFORE IT (owner, 2026-12-04: *"can we add the team crest to the quotes"*)
+    const lines = sayWrap.lines, LH = SAY_PX + 2, who = String(s.name || '').toUpperCase();
+    const crest = crestImg((teams[s.team] || {}).abbr), cw = crest ? LH + 2 : 0;
+    // ⚠️ ...AND HIS FACE AT THE LEFT, AT ITS OWN SIZE (`faceImg`): the name and the line move over beside it
+    const face = faceImg(s.personality, s.mood), FS = face ? face.width : 0, fw = face ? FS + 5 : 0;
+    const w = fw + Math.ceil(Math.max(cw + g.measureText(who).width, ...lines.map(l => g.measureText(l).width))) + 10;
+    const h = Math.max((lines.length + 1) * LH + 7, face ? FS + 8 : 0);
+    const [fx, fy] = at(s.k), tipY = Math.round(fy - head), x0 = Math.round(Math.max(3, Math.min(PW - w - 3, fx - w / 2)));
+    // ⚠️ NEVER UNDER A CARD: over a man the FINAL card (or any break card) covers -- the winners celebrate right under it --
+    // the bubble goes under his feet instead, its tail pointing up at him
+    // ⚠️ ...NOR UNDER A CALL (owner, 2026-12-07: *"player quotes need to appear sooner. its often too close to when the camera
+    // cut happens and they cant be read in time"*): it went up only once the calls were down, so after a FIRST DOWN or a
+    // SACK most of the gap was gone. It goes up at the whistle now and steps round the calls the way it steps round a card.
+    const blocks = sayBlocks(g), up = tipY - 5 - h;
+    const hitBy = y => blocks.filter(c => x0 < c.x1 && x0 + w > c.x0 && y - 6 < c.y1 && y + h + 6 > c.y0);
+    let under = hitBy(up).length > 0, y0 = under ? Math.round(fy) + 8 : up, tail = true;
+    const inTheWay = under ? hitBy(y0) : [];
+    if (inTheWay.length) {                                               // both sides covered: just clear of them, no tail
+      const above = Math.round(Math.min(...inTheWay.map(c => c.y0))) - h - 8, below = Math.round(Math.max(...inTheWay.map(c => c.y1))) + 8;
+      y0 = Math.abs(above - fy) <= Math.abs(below - fy) && above > 4 ? above : below; tail = false;
+    }
+    const tx = Math.max(x0 + 5, Math.min(x0 + w - 8, Math.round(fx) - 2));
+    g.globalAlpha = Math.max(0, s.a);
+    g.fillStyle = '#0b1220';                                             // the outline, then the bubble, then the tail
+    g.fillRect(x0 - 1, y0, w + 2, h); g.fillRect(x0, y0 - 1, w, h + 2);
+    if (!tail);
+    else if (under) { g.fillRect(tx - 1, y0 - 2, 6, 2); g.fillRect(tx, y0 - 4, 4, 2); g.fillRect(tx + 1, y0 - 5, 2, 1); }
+    else { g.fillRect(tx - 1, y0 + h, 6, 2); g.fillRect(tx, y0 + h + 2, 4, 2); g.fillRect(tx + 1, y0 + h + 4, 2, 1); }
+    g.fillStyle = '#f8fafc';
+    g.fillRect(x0, y0, w, h);
+    if (!tail);
+    else if (under) { g.fillRect(tx, y0 - 1, 4, 1); g.fillRect(tx + 1, y0 - 3, 2, 2); }
+    else { g.fillRect(tx, y0 + h, 4, 1); g.fillRect(tx + 1, y0 + h + 1, 2, 2); }
+    g.fillStyle = (teams[s.team] || {}).color || '#94a3b8'; g.fillRect(x0, y0, w, 2);   // his club's edge along the top
+    g.fillStyle = '#64748b';
+    if (face) { g.imageSmoothingEnabled = false; g.drawImage(face, x0 + 4, y0 + 4); }
+    if (crest) {
+      g.imageSmoothingEnabled = true;
+      g.drawImage(crest, x0 + 5 + fw, y0 + 4 + Math.round((LH - (LH - 1)) / 2), LH - 1, LH - 1);
+      g.imageSmoothingEnabled = false;
+    }
+    g.fillText(who, x0 + 5 + fw + cw, y0 + 4 + LH / 2);
+    g.fillStyle = '#0f172a';
+    lines.forEach((l, i) => g.fillText(l, x0 + 5 + fw, y0 + 5 + LH * (i + 1) + LH / 2));
+    g.restore();
+  }
   function drawPlates(g, m, at) {
     const mode = $('names').value;
     if (mode === 'none' || mode === 'heads' || !plateInfo.length) return;
@@ -3224,6 +3645,13 @@ body.kitroom .wrap { max-width: 1320px; }
           callOut(lab, 'FIELD GOAL', 'team td', { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 }, age, SCORE_LIFE, false, teams[side].color,
                   scoreCard('FIELD GOAL', side, kk >= 0 && f.names ? f.names[String(kk)] : null, pp, age));
       } }
+    // NO HUDDLE, over the quarterback as the offense gets to the line in a hurry-up gap (`postGap`), in the offense's colour
+    if (state.phase === 'post' && END && END.hurry && !kickCamOn()) {
+      const q = f.pos.indexOf('QB'), age = state.wait - NO_HUDDLE_CALL_AT;
+      const word = (gapOf(state.idx) || {}).urgent ? 'CLOCK RUNNING!' : 'NO HUDDLE';
+      if (q >= 0 && m.P[q] && age >= 0 && age <= 1.8)
+        callOut(lab, word, 'team', project(m.P[q].X, m.P[q].Z, 46), age, 1.8, false, teams[END.offTeam].color);
+    }
     // a call made at the whistle stays up past it: the film ends there, and SACK, TOUCHDOWN and SAFETY are whistle calls
     const tc = effectTime();
     if (tc < 0) return;
@@ -3241,6 +3669,11 @@ body.kitroom .wrap { max-width: 1320px; }
       // OUT OF BOUNDS at the whistle that says so, over the man who went out (owner, 2026-12-02: callouts so viewers can
       // tell what is going on -- touchbacks, plays out of bounds, shanked punts)
       if (ev.kind === 'whistle') word = /safety/i.test(R.plays[state.idx].playResult || '') ? 'SAFETY' : ({ sacked: 'SACK', touchdown: 'TOUCHDOWN', 'out of bounds': 'OUT OF BOUNDS' })[ev.how];
+      // ⚠️ A TRY'S WHISTLE SAYS WHETHER IT CONVERTED (owner, 2026-12-07: *"need some callouts for two-point conversions"*): made,
+      // the scoring club's card as a touchdown's (2-POINT CONVERSION!); not, NO GOOD in the defense's colour. Into the end zone
+      // is not a TOUCHDOWN on a try.
+      const tryPts = ev.kind === 'whistle' ? convPts(R.plays[state.idx]) : 0;
+      if (tryPts) word = convGood(R.plays[state.idx]) ? 'CONVERSION' : null;   // (a failed try's NO GOOD: `tryCall`)
       if ((ev.who < 0 && !ev.at) || !word) continue;
       const when = f.frames[Math.min(ev.f, f.frames.length - 1)][2];
       // ⚠️ A RECOVERY SAYS WHOSE BALL IT IS (owner, 2026-11-25: *"its hard to tell who recovered fumbles"*). The man who falls
@@ -3259,13 +3692,6 @@ body.kitroom .wrap { max-width: 1320px; }
       // ⚠️ TOUCHDOWN IS THE SCORING CLUB'S OWN CHIP (owner, 2026-11-26: *"make the touchdown callout more prominent like the
       // turnover callout"*), as BALL! is, a size up, and it stays a little longer
       // ...and it is the screen's, not the scorer's: a splash in the middle of the field (owner, the same day: *"I'm looking for
-    // NO HUDDLE, over the quarterback as the offense gets to the line in a hurry-up gap (`postGap`), in the offense's colour
-    if (state.phase === 'post' && END && END.hurry && !kickCamOn()) {
-      const q = f.pos.indexOf('QB'), age = state.wait - NO_HUDDLE_CALL_AT;
-      const word = (gapOf(state.idx) || {}).urgent ? 'CLOCK RUNNING!' : 'NO HUDDLE';
-      if (q >= 0 && m.P[q] && age >= 0 && age <= 1.8)
-        callOut(lab, word, 'team', project(m.P[q].X, m.P[q].Z, 46), age, 1.8, false, teams[END.offTeam].color);
-    }
       // it to be in the center of the screen"*)
       // ...and it is TOUCHDOWN!, with the scoring club's crest and the scorer's name (owner, 2026-11-27). A man the film has
       // no name for (an unnamed lineman falling on a loose ball in the end zone) leaves the name off.
@@ -3275,8 +3701,13 @@ body.kitroom .wrap { max-width: 1320px; }
         cls = 'team td'; team = c.color; life = SCORE_LIFE; centre = true; word = 'TOUCHDOWN!';
         card = { side, name: f.names && f.names[String(ev.who)] };
       }
-      // ...and a safety is the defense's score, on the same card (the man who made the tackle in the end zone is not named)
       const pp = R.plays[state.idx];
+      if (word === 'CONVERSION') {
+        const side = scoredSide(pp) >= 0 ? scoredSide(pp) : sideOf(pp.offense), c = teams[side];
+        cls = 'team td'; team = c.color; life = SCORE_LIFE; centre = true; word = `${tryPts}-POINT CONVERSION!`;
+        card = { side, name: ev.who >= 0 && f.team[ev.who] === side && f.names ? f.names[String(ev.who)] : null };
+      }
+      // ...and a safety is the defense's score, on the same card (the man who made the tackle in the end zone is not named)
       if (word === 'SAFETY' && ev.kind === 'whistle' && scoredSide(pp) >= 0) {
         const side = scoredSide(pp);
         cls = 'team td'; team = teams[side].color; life = SCORE_LIFE; centre = true;
@@ -3295,7 +3726,18 @@ body.kitroom .wrap { max-width: 1320px; }
       callOut(lab, word, cls, centre ? { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 } : over, age, span, false, team, html);
     }
     downCalls(lab, m, f, tc);
+    tryCall(lab, f, tc);
     ticker(lab, m, f);
+  }
+  // a try that did not convert: NO GOOD in the middle of the screen in the defense's colour as the play ends, however it
+  // failed (an incompletion has no whistle on the tape, so this is not one of the whistle's calls)
+  function tryCall(lab, f, tc) {
+    const p = R.plays[state.idx];
+    if (!convPts(p) || convGood(p) || !f.frames || !f.frames.length) return;
+    const when = f.frames[f.frames.length - 1][2], age = fxAge(when, tc), life = 2.4;
+    if (age < 0 || age > life) return;
+    callOut(lab, 'NO GOOD', 'team', { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 }, age, life, false,
+            teams[sideOf(p.offense) === 0 ? 1 : 0].color);
   }
   // ⚠️ FIRST DOWN AND FOURTH DOWN ARE CALLED (owner, 2026-11-26: *"I'd also like to see first down and fourth down
   // callouts"*). FIRST DOWN pops over the man who carries it past the line to gain, the moment he does (the yellow-line
@@ -3469,12 +3911,12 @@ body.kitroom .wrap { max-width: 1320px; }
   // ⚠️ AND THE CAMERA IS THERE BEFORE THE CUT (owner, 2026-11-29: *"the camera moves after the cut, and its a bit jarring.
   // can we move the camera at the end of the play so after the cut its in the same position?"*): where the next play's
   // camera opens (`snapCamX`), the gap's camera heads for once the next play (or the game's guess at its line) is known
-  const snapCamX = f => toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? 14 : 4), f.dir);
+  const snapCamX = f => toX(f.los / 10 + ((f.kind === 'kickoff' || f.kind === 'punt') ? SNAP_AHEAD_KICK : SNAP_AHEAD), f.dir);
   function cutCamX() {
     const nx = R.plays[state.idx + 1];
     if (nx) return snapCamX(nx.film);
     const ns = END && END.nextSnap;
-    return ns ? toX(ns.los / 10 + 4, ns.dir) : null;
+    return ns ? toX(ns.los / 10 + SNAP_AHEAD, ns.dir) : null;
   }
   const CELEB_GROUP = { stoic: 'stoic', chill: 'stoic', cool: 'stoic', melancholy: 'stoic', perfectionist: 'stoic', paranoid: 'stoic',
                         cursed: 'stoic', alien: 'stoic', android: 'stoic', fossil: 'stoic', ghost: 'stoic', mystic: 'stoic', poetic: 'stoic',
@@ -3489,6 +3931,7 @@ body.kitroom .wrap { max-width: 1320px; }
   const PERSONA = (() => { const o = {}; [R.home, R.away].forEach(t => (t.roster || []).forEach(p => {
     o[p.name] = { group: CELEB_GROUP[p.personality] || null, disc: p.discipline != null ? p.discipline : 80 }; })); return o; })();
   const personaOf = k => { const nm = film().names && film().names[String(k)]; return nm ? PERSONA[nm] || null : null; };
+  const HASH_Z = 3.08;                   // the hash marks, yards off the middle (`field_state.HASH_Y`)
   const SPOT_DRIVEN_BACK = 10;           // yards: how far ahead of a man driven back his forward-progress spot is trusted (`endOf`)
   const FALL_ON = 0.45;                  // yards a tackled man goes on past where he was brought down (`endOf`)
   const SLIDE_ON = 1.5;                  // ...and a man sliding feet first, on the seat of his pants
@@ -3535,8 +3978,29 @@ body.kitroom .wrap { max-width: 1320px; }
     // At the end of the first or third quarter that line is at the other end (owner: *"teams need to move to the new
     // yardline at the other end of the field"*), and the huddle walks there.
     const nextSnap = f.next ? f.next : flows ? { los: nx.film.los, dir: nx.film.dir, offense: nx.offense } : null;
-    const huddle = !!nextSnap && isScrimmage(f) && !p.isTouchdown && !p.isTurnover &&
-      (nextSnap.offense ? nextSnap.offense === p.offense : flows);
+    // ⚠️ ...AND THE TEAM THAT TAKES A KICK HUDDLES TOO (owner, 2026-12-04: *"after a kickoff, the teams go right into their
+    // formations and start a play, but they dont need to. the clock stops and they can huddle, there can be a cutaway
+    // there"*). After a kickoff or a punt the side with the ball next (`nextSnap.offense`, not this play's kicking side)
+    // huddles behind the new line, the kicking side drifts to its side of the ball, and the gap cuts to the line-up as
+    // after any huddle (`cutting`). Before, nobody huddled after a kick, and both sides walked into their sides of the
+    // ball as if lining up.
+    // ⚠️ WHERE ACROSS THE FIELD THE NEXT SNAP IS (owner, 2026-12-04: the umpire set the ball down outside the hashes, and it
+    // jumped to its real spot at the snap with everyone moving after it): the game's own spot (`f.next.y`,
+    // `Game._filmNextSnap`), else the next play's ball, else where this one ended pulled in to the hashes (`HASH_Z`)
+    // ⚠️ A NO-HUDDLE LINES UP IN THE FORMATION IT WILL SNAP FROM (owner, 2026-12-04: the players lined up and then had to move
+    // when the play was ready): the game plays a no-huddle snap before its gap's wait and publishes where everyone stands at
+    // it (`Game._filmAlignAndWait`, `nextAlign` on the poll), so the hustle to the line goes to the real spots, the ball
+    // included, before the play itself is here
+    const ali = !flows && LIVE && LIVE.nextAlign && LIVE.nextAlign.idx === state.idx + 1 && LIVE.nextAlign.offense === p.offense
+      && LIVE.nextAlign.film && (LIVE.nextAlign.film.frames || []).length ? LIVE.nextAlign.film : null;
+    const snapZ = nextSnap && nextSnap.y != null ? toZ(nextSnap.y, nextSnap.dir)
+      : flows && nx.film.frames[0][1] ? toZ(nx.film.frames[0][1][1] / 10, nx.film.dir)
+      : ali && ali.frames[0][1] ? toZ(ali.frames[0][1][1] / 10, ali.dir)
+      : Math.max(-HASH_Z, Math.min(HASH_Z, spot.Z));
+    const kickTaken = (f.kind === 'kickoff' || f.kind === 'punt') && !!nextSnap && !!nextSnap.offense;
+    const huddle = !!nextSnap && !p.isTouchdown && !p.isTurnover &&
+      (isScrimmage(f) ? (nextSnap.offense ? nextSnap.offense === p.offense : flows) : kickTaken);
+    const huddleTeam = huddle && nextSnap.offense ? (nextSnap.offense === R.home.abbr ? 0 : 1) : offTeam;   // who huddles
     if (huddle && carrier < 0) gather = { X: toX(nextSnap.los / 10, nextSnap.dir), Z: gather.Z };
     else if (huddle && Math.abs(toX(nextSnap.los / 10, nextSnap.dir) - gather.X) > 15) gather = { X: toX(nextSnap.los / 10, nextSnap.dir), Z: 0 };
     // ⚠️ AFTER A FIELD GOAL OR A TRY, EVERYBODY GOES TO HIS SIDELINE (owner, 2026-11-27): the kickoff comes next, by other men
@@ -3547,7 +4011,7 @@ body.kitroom .wrap { max-width: 1320px; }
       const team = f.team[k], slot = (f.slots || [])[k];
       if (kickOff) return sidelineSpot(k, team);
       if (huddle) {
-        const g = flows ? nx.film : null, j = g ? (g.slots || []).indexOf(slot) : -1, dir = nextSnap.dir;
+        const g = flows ? nx.film : ali, j = g ? (g.slots || []).indexOf(slot) : -1, dir = nextSnap.dir;
         const losX = toX(nextSnap.los / 10, dir);
         // ⚠️ NO HUDDLE (the game's gap, `gapOf`): the offense goes straight to the line -- to his spot in the next play
         // when it is here, else a step or two behind the ball, across the field about where he is -- and the walk-on sets it
@@ -3555,20 +4019,26 @@ body.kitroom .wrap { max-width: 1320px; }
         // after the play is over before getting into position"*). Live, the next play is not here until about its snap, so
         // they went to a clump behind the ball and stood there until it came. They hustle to this play's own formation set
         // on the new line instead (the same men, mostly the same set), and the walk-on squares it when the next play is here.
-        if (team === offTeam && hurry) {
+        if (team === huddleTeam && hurry) {
           if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) - g.dir * 0.5, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
           if (isScrimmage(f)) {
             const s = f.frames[0][0], b0 = f.frames[0][1], z0 = b0 ? toZ(b0[1] / 10, f.dir) : 0;
-            const zNew = Math.max(-6, Math.min(6, gather.Z)), back = (s[5 * k] / 10 - f.los / 10);   // yards behind his old line (negative)
+            const zNew = snapZ, back = (s[5 * k] / 10 - f.los / 10);   // yards behind his old line (negative)
             return { X: losX + dir * back - dir * 0.5, Z: Math.max(-HALF + 1, Math.min(HALF - 1, toZ(s[5 * k + 1] / 10, f.dir) - z0 + zNew)) };
           }
           return { X: losX - dir * (1 + hash(k, 7) * 4), Z: Math.max(-HALF + 3, Math.min(HALF - 3, e.Z * 0.6)) };
         }
-        if (team === offTeam) {                                           // the huddle, eight yards behind the next line
+        if (team === huddleTeam) {                                        // the huddle, eight yards behind the next line
           const a = hash(k, 5) * Math.PI * 2, r = 1.6 + hash(k, 6) * 1.4;
           return { X: losX - dir * 8 + Math.cos(a) * r, Z: Math.sin(a) * r * 1.3 };
         }
-        if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * 2, Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+        if (j >= 0) { const s = g.frames[0][0]; return { X: toX(s[5 * j] / 10, g.dir) + g.dir * (hurry ? 0.5 : 2), Z: toZ(s[5 * j + 1] / 10, g.dir) }; }
+        // in a no-huddle the defense lines up as it did for this play, on the new spot, a step off it: the walk-on squares
+        // it when the next play is here, so nobody has to cross the field at the snap (owner, 2026-12-04)
+        if (hurry && isScrimmage(f)) {
+          const s = f.frames[0][0], b0 = f.frames[0][1], z0 = b0 ? toZ(b0[1] / 10, f.dir) : 0, off = s[5 * k] / 10 - f.los / 10;
+          return { X: losX + dir * off + dir * 0.5, Z: Math.max(-HALF + 1, Math.min(HALF - 1, toZ(s[5 * k + 1] / 10, f.dir) - z0 + snapZ)) };
+        }
         return { X: losX + dir * (3 + hash(k, 7) * 7), Z: (hash(k, 8) - 0.5) * 26 };   // the defense, waiting on its side of the ball
       }
       const side = team === offTeam ? -1 : 1, dirOff = f.dir;
@@ -3672,8 +4142,8 @@ body.kitroom .wrap { max-width: 1320px; }
       }
     }
     const celeb = celebrationsFor(f, out, carrier, scorer, w, offTeam, runIn);
-    return { men: out, carrier, spot, gather, goals, flows, huddle, nextSnap, scorer, runIn, incomplete: carrier < 0 && !!b, mark, celeb,
-             hurry: hurry && huddle, offTeam };
+    return { men: out, carrier, spot, gather, goals, flows, huddle, nextSnap, snapZ, scorer, runIn, incomplete: carrier < 0 && !!b, mark, celeb,
+             hurry: hurry && huddle, offTeam, huddleTeam };
   }
   // ⚠️ THE CELEBRATIONS, BY PERSONALITY (owner, 2026-11-25: *"personality celebrations"*; the moves chosen 2026-11-27). Only a
   // named man has a personality (`roster.rosterOf`), and it falls in one of three groups (`CELEB_GROUP`):
@@ -3789,7 +4259,8 @@ body.kitroom .wrap { max-width: 1320px; }
   function postModel(tau) {
     const E = END, mode = breakMode();
     if (mode !== E.mode) {
-      E.mode = mode; E.legAt = mode ? Math.max(tau, LEG_FROM) : null;
+      // (the walk to the other end waits for the END OF Q card to have had its moment, `ENDS_HOLD`; the camera with it)
+      E.mode = mode; E.legAt = mode ? Math.max(tau, mode.startsWith('ends') ? breakFromOf(state.idx) + ENDS_HOLD : LEG_FROM) : null;
       E.legFrom = mode ? postGap(E.legAt).P.map(q => ({ X: q.X, Z: q.Z })) : null;
     }
     const m = postGap(tau);
@@ -3843,6 +4314,15 @@ body.kitroom .wrap { max-width: 1320px; }
     if (!m.ball || !m.ball.rest) m.ball = { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
     return m;
   }
+  const HURRY_SET_LEAD = 3.5;      // seconds before the snap a no-huddle offense is set at the line (`postGap`)
+  const HURRY_JOG = 3.2, HURRY_SPRINT = 7.0;   // yd/s: back to the line with time to spare, and with none
+  const HURRY_DOWN_AT = 1.5;       // seconds before the snap the line goes down into its stance and the rest set
+  const UMP_IN = 1.0, UMP_LEAVE = 1.6, UMP_BACK = 5.5;   // the umpire over the spot from a second after the whistle; out of the way
+  const UMP_OFF = 0.5, UMP_RUN = 6.5, UMP_RUN_MAX = 9.0;   // he sets off from the near sideline; his pace with time to spare, and the most
+  const UMP_PICK = 0.35, UMP_PLACE = 0.45;                // seconds to pick the ball up, and to set it down on the spot
+  const NO_HUDDLE_CALL_AT = 1.6;   // seconds after the whistle the NO HUDDLE call goes up
+  const HURRY_QB_CYCLE = 2.6;      // seconds: the quarterback points out the defense once a cycle, and looks it over between
+  const carryT0 = E => E.scorer >= 0 ? E.runIn.T : E.carrier >= 0 && E.men[E.carrier].kneeling ? E.men[E.carrier].kneeling : 0.7;   // the carrier gives the ball up
   function postGap(tau) {
     const f = film(), E = END, P = [], ri = E.runIn;
     let scorerBall, official = null;                                      // the scorer's celebration: the ball, the back judge
@@ -3878,12 +4358,6 @@ body.kitroom .wrap { max-width: 1320px; }
         X = ri.x0 + (ri.x1 - ri.x0) * ease; Z = ri.z0 + (ri.z1 - ri.z0) * ease; dx = ri.x1 - ri.x0;
         const cs = E.celeb && E.celeb.scorer;
         pose = u < 1 ? 'run' : 'celebrate'; speed = u < 1 ? 6 : 0;
-  const HURRY_SET_LEAD = 3.5;      // seconds before the snap a no-huddle offense is set at the line (`postGap`)
-  const HURRY_JOG = 3.2, HURRY_SPRINT = 7.0;   // yd/s: back to the line with time to spare, and with none
-  const HURRY_DOWN_AT = 1.5;       // seconds before the snap the line goes down into its stance and the rest set
-  const UMP_IN = 1.0, UMP_LEAVE = 1.6, UMP_BACK = 5.5;   // the umpire over the spot from a second after the whistle; out of the way
-  const NO_HUDDLE_CALL_AT = 1.6;   // seconds after the whistle the NO HUDDLE call goes up
-  const HURRY_QB_CYCLE = 2.6;      // seconds: the quarterback points out the defense once a cycle, and looks it over between
         if (u < 1) lat = f.dir * (ri.z1 - ri.z0);
         if (cs && u < 1 && cs.highStep && has('highStep')) { pose = 'highStep'; setFrame = Math.floor(tau * 8) % 4; lat = null; }
         else if (cs && u >= 1) {
@@ -3956,17 +4430,55 @@ body.kitroom .wrap { max-width: 1320px; }
           } else pose = setPose(pos, X) || pose;
         }
         else if (pose === 'stand') {
-          const away = E.huddle && team !== (R.plays[state.idx].offense === R.home.abbr ? 0 : 1);
+          const away = E.huddle && team !== E.huddleTeam;
           lat = away ? null : f.dir * (E.gather.Z - Z);                   // looking at the middle of the huddle, across the field or along it
           dx = away ? -dx : (E.gather.X - X) || dx;
         }
       }
       P.push({ X, Z, dx, lat, flags: 0, other: -1, team, pos: f.pos[k], speed, pose, frame: setFrame });
     }
+    // ⚠️ THE UMPIRE SPOTS THE BALL, AND THE SNAP WAITS ON HIM (owner, 2026-12-02, the no-huddle: they stood at the line with
+    // nothing to say why). The NFL's quickest offense still waits for the ball to be spotted and the umpire to get out of the
+    // way (about 11 s from the whistle to the snap with no timeouts in the last 0:30, NFL 2018-23). In a no-huddle gap he
+    // stands over the new spot until `UMP_LEAVE` before the snap, then steps back into the defense.
+    // ⚠️ ...AND HE BRINGS THE BALL (owner, 2026-12-04: *"for no huddle plays, we need to show the ref get the ball, run to
+    // the line, place it down and get out of the way"*). He used to appear over the new spot a second after the whistle.
+    // Now he comes on from the sideline nearer the ball at the whistle, runs to the ball where the play left it, picks it up, runs it
+    // to the new line and sets it down, stands over it, and steps back into the defense `UMP_LEAVE` before the snap. Short
+    // of time he runs faster (up to `UMP_RUN_MAX`) so the ball is down before he has to leave.
+    let umpBall;
+    if (E.hurry && !official && E.nextSnap) {
+      const dir = E.nextSnap.dir, losX = toX(E.nextSnap.los / 10, dir), left = gapLen(state.idx) - tau;
+      const z = E.snapZ, away = Math.max(0, Math.min(UMP_BACK, (UMP_LEAVE - left) * 4.5));
+      const S = { X: E.spot.X, Z: (E.spot.Z < 0 ? -1 : 1) * (HALF + 2) }, B = { X: E.spot.X, Z: E.spot.Z }, D = { X: losX, Z: z };   // from, the ball, the spot
+      const legA = Math.hypot(B.X - S.X, B.Z - S.Z), legB = Math.hypot(D.X - B.X, D.Z - B.Z);
+      const room = gapLen(state.idx) - UMP_LEAVE - UMP_OFF - UMP_PICK - UMP_PLACE - 0.3;
+      const pace = Math.max(UMP_RUN, Math.min(UMP_RUN_MAX, (legA + legB) / Math.max(0.5, room)));
+      const t1 = Math.max(UMP_OFF + legA / pace, carryT0(E) + 0.2), t2 = t1 + UMP_PICK, t3 = t2 + legB / pace, t4 = t3 + UMP_PLACE;
+      const along = (a, b, u) => ({ X: a.X + (b.X - a.X) * u, Z: a.Z + (b.Z - a.Z) * u });
+      if (tau < UMP_OFF) official = null;
+      else if (tau < t1) {                                               // on from the sideline, to the ball
+        const u = Math.min(1, (tau - UMP_OFF) * pace / Math.max(0.01, legA)), at = along(S, B, u);
+        official = { X: at.X, Z: at.Z, left: B.X < S.X, run: u * legA };
+      } else if (tau < t2) {                                             // picking it up
+        official = { X: B.X, Z: B.Z + 0.3, left: D.X < B.X };
+        umpBall = { X: B.X, Z: B.Z, Y: Math.min(1, (tau - t1) / UMP_PICK) * 0.8, rest: false };
+      } else if (tau < t3) {                                             // running it to the line
+        const u = (tau - t2) / Math.max(0.01, t3 - t2), at = along(B, D, u);
+        official = { X: at.X, Z: at.Z + 0.3, left: D.X < B.X, run: legA + u * legB };
+        umpBall = { X: at.X + (D.X < B.X ? -0.3 : 0.3), Z: at.Z, Y: 0.8, rest: false };
+      } else {                                                           // set down, over it, and out of the way
+        const set = tau < t4 ? (tau - t3) / UMP_PLACE : 1;
+        official = away > 0 ? { X: losX + dir * (0.9 + away), Z: z + away * 0.35, left: dir > 0, run: away }
+          : { X: losX + dir * 0.9 * set, Z: z + 0.3 * (1 - set), left: dir > 0 };
+        umpBall = { X: losX, Z: z, Y: 0.8 * (1 - set), rest: set >= 1 };
+      }
+    }
     const carryT = E.scorer >= 0 ? ri.T : E.carrier >= 0 && E.men[E.carrier].kneeling ? E.men[E.carrier].kneeling : 0.7;
     const carrying = E.carrier >= 0 && tau < carryT;
     let ball = carrying ? null : { X: E.spot.X, Z: E.spot.Z, Y: 0, rest: true };
-    if (scorerBall !== undefined) ball = scorerBall;                     // the celebration has it (null: in his frame)
+    if (scorerBall !== undefined) ball = scorerBall;
+    else if (umpBall) ball = umpBall;                                    // the umpire has it, or it is down on the new spot                     // the celebration has it (null: in his frame)
     return { P, carrier: carrying ? E.carrier : -1, ball, trail: [], flight: [], bursts: [], pulses: [], kick: false, official };
   }
   function preModel(tau) {
@@ -3975,19 +4487,22 @@ body.kitroom .wrap { max-width: 1320px; }
       const FX = toX(fr[5 * k] / 10, dir), FZ = toZ(fr[5 * k + 1] / 10, dir), face = fr[5 * k + 2] * Math.PI / 180;
       let X = FX, Z = FZ, dx = dir * Math.cos(face), pose = 'stand', lat = null;   // lat: his heading across the field while he comes out (see `postModel`)
       const from = FROM && FROM[k];
-      let arrived = true;
+      let arrived = true, walkSp = 0;
       if (from) {
         const delay = 0.15 + hash(k, 9) * 0.35, wx = FX - from.X, wz = FZ - from.Z, d = Math.hypot(wx, wz);
-        const sp = Math.max(3.2, d / Math.max(0.4, PRE_LEN - 0.6 - delay));
+        // (at least a walk: a man squaring up a yard or two to his spot walks it; he used to run every walk-on at 3.2 yd/s
+        // or more, so in a no-huddle the whole team took a burst of sprinting steps going nowhere, owner 2026-12-04)
+        const sp = Math.max(1.4, d / Math.max(0.4, PRE_LEN - 0.6 - delay));
         const go = Math.max(0, Math.min(d, (tau - delay) * sp));
         arrived = go >= d - 0.05;
+        walkSp = sp;
         if (go < d - 0.05) { X = from.X + (d ? wx / d * go : 0); Z = from.Z + (d ? wz / d * go : 0); pose = tau < delay ? 'stand' : (sp > 2.6 ? 'run' : 'walk'); if (tau >= delay) { dx = wx || dx; lat = dir * wz; } }
       }
       if (pose === 'stand' && arrived) {                                 // once he's set: linemen down in a stance, the holder on a knee
         if (KICK && k === KICK.holder && has('hold')) pose = 'hold';
         else pose = setPose(f.pos[k], X) || pose;
       }
-      P.push({ X, Z, dx, lat, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? 4 : 1, pose });
+      P.push({ X, Z, dx, lat, flags: fr[5 * k + 3] & 16, other: -1, team: f.team[k], pos: f.pos[k], speed: pose === 'run' ? walkSp : 1, pose });
     }
     const carrier = P.findIndex(q => q.flags & 16);
     if (SNAP) {
@@ -3998,15 +4513,6 @@ body.kitroom .wrap { max-width: 1320px; }
     return { P, carrier, ball: f.tee ? teeBall(f) : null, trail: [], flight: [], bursts: [], pulses: [], kick: f.kind === 'kickoff' || f.kind === 'punt' };
   }
   function currentModel() {
-    // ⚠️ THE UMPIRE SPOTS THE BALL, AND THE SNAP WAITS ON HIM (owner, 2026-12-02, the no-huddle: they stood at the line with
-    // nothing to say why). The NFL's quickest offense still waits for the ball to be spotted and the umpire to get out of the
-    // way (about 11 s from the whistle to the snap with no timeouts in the last 0:30, NFL 2018-23). In a no-huddle gap he
-    // stands over the new spot until `UMP_LEAVE` before the snap, then steps back into the defense.
-    if (E.hurry && !official && E.nextSnap) {
-      const dir = E.nextSnap.dir, losX = toX(E.nextSnap.los / 10, dir), left = gapLen(state.idx) - tau;
-      const z = Math.max(-6, Math.min(6, E.spot.Z)), away = Math.max(0, Math.min(UMP_BACK, (UMP_LEAVE - left) * 4.5));
-      if (tau >= UMP_IN) official = { X: losX + dir * (0.9 + away), Z: z + away * 0.35, left: dir > 0 };
-    }
     if (state.rpPast != null) return postGap(state.rpPast);              // a replay past the whistle (`film_live.REPLAY_PAST`)
     if (state.phase === 'pre') return preModel(state.wait);
     if (state.phase === 'post') return kickCamOn() ? kickAfter(postModel(state.wait), state.wait) : postModel(state.wait);
@@ -4017,15 +4523,78 @@ body.kitroom .wrap { max-width: 1320px; }
   $('hAbbr').textContent = R.home.abbr; $('hAbbr').style.background = R.home.color; $('hAbbr').style.color = inkOn(R.home.color);
   $('aAbbr').textContent = R.away.abbr; $('aAbbr').style.background = R.away.color; $('aAbbr').style.color = inkOn(R.away.color);
   [['hCrest', R.home], ['aCrest', R.away]].forEach(([id, t]) => { if (CRESTS[t.abbr]) { $(id).src = CRESTS[t.abbr]; $(id).hidden = false; } });
+  [['hSide', R.home], ['aSide', R.away]].forEach(([id, t]) => { $(id).style.setProperty('--team', t.color); $(id).style.setProperty('--ink', inkOn(t.color)); });
+  if (BROADCAST) {                                                        // the scorebug, on the screen in its top left
+    const bug = document.querySelector('.bug');
+    bug.style.width = ''; $('screen').appendChild(bug);                   // (no longer the strip's width, `fitBroadcast`)
+  }
   if (BROADCAST) {                                                        // the stats, a panel on the screen (`body.broadcast #boxPanel`)
     const bp = $('boxPanel'), btn = document.createElement('button');
     screen.appendChild(bp); bp.querySelector('h2').firstChild.textContent = 'Player stats ';
+    const btns = document.createElement('div');
+    btns.className = 'scrBtns';
     btn.type = 'button'; btn.className = 'statsBtn'; btn.textContent = 'STATS'; btn.setAttribute('aria-pressed', 'false');
-    btn.addEventListener('click', () => {
-      const on = screen.classList.toggle('stats-on');
+    const setStats = on => {
+      on = screen.classList.toggle('stats-on', on);
       btn.setAttribute('aria-pressed', String(on)); btn.textContent = on ? 'HIDE STATS' : 'STATS';
+      toHostMsg({ type: 'floosball:stats', open: on });
+    };
+    btn.addEventListener('click', () => setStats(!screen.classList.contains('stats-on')));
+    btns.appendChild(btn);
+    screen.appendChild(btns);
+    const rpWrap = document.createElement('div'), rpBtn = document.createElement('button');
+    rpWrap.className = 'rpBtns'; rpBtn.id = 'rpBtn'; rpBtn.type = 'button'; rpBtn.hidden = true;
+    rpBtn.addEventListener('click', () => { if (LIVE_AT) rejoinLive(); else startReplay(); });
+    rpWrap.appendChild(rpBtn); screen.appendChild(rpWrap);
+    // ⚠️ THE FANS' FEED, OPENED LIKE THE STATS (owner, 2026-12-02: *"lets find a better way to add in the cheer bar and feed
+    // that doesnt make the viewer smaller. maybe we make it a contextual feed like the stats"*). The feed is the site's (it
+    // posts as the signed-in fan, which this page cannot), so the site's Watch view says it can show one
+    // (`{type: 'floosball:host', feed: true}`), the FEED button appears beside STATS, and pressing it asks the site to lay
+    // its panel over this screen where the stats panel goes: the screen's box in this page and the room the buttons need
+    // under it (`clear`), so they stay clear to close it.
+    // ⚠️ NOW THE FANS' CHAT, OVER THE BROADCAST (owner, 2026-12-04: *"something like how twitch can overlay the chat stream
+    // over the video ... remove all the player quotes and just have it show fan chat messages"*): the site lays the fans'
+    // messages over the bottom left of this screen, where nothing else is called, so it is ON from the start, its button
+    // says CHAT, and it stays up beside the stats panel (on the right) instead of taking turns with it.
+    let feedBtn = null, feedOn = false;
+    const toHost = m => { try { window.parent.postMessage(m, '*'); } catch (e) { /* no host */ } };
+    const screenBox = () => {
+      const r = screen.getBoundingClientRect(), b = btns.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height, clear: Math.max(0, r.bottom - b.top) + 8 };
+    };
+    function setFeed(on) {
+      feedOn = on;
+      if (feedBtn) { feedBtn.setAttribute('aria-pressed', String(on)); feedBtn.textContent = on ? 'HIDE CHAT' : 'CHAT'; }
+      toHost({ type: 'floosball:feed', open: on, rect: screenBox() });
+    }
+    // ⚠️ THE SITE'S TRAY (owner, 2026-12-06, design E: the reactions, the feed picker and the CHAT and STATS buttons together at
+    // the bottom right): a host that says it has one (`tray`) gets this screen's box as it changes (`floosball:screen`) and
+    // the play on it (`floosball:play`), and drives the stats panel (`floosball:stats`); the screen's own buttons give way
+    const tellScreen = () => toHostMsg({ type: 'floosball:screen', rect: screenBox() });
+    window.addEventListener('resize', () => { if (HOSTED) tellScreen(); });
+    window.addEventListener('message', e => {
+      const d = e.data;
+      if (!d || e.source !== window.parent || window.parent === window) return;
+      if (d.type === 'floosball:stats' && typeof d.open === 'boolean') { setStats(d.open); return; }
+      if (d.type !== 'floosball:host') return;
+      if (d.tray) {
+        HOSTED = true; document.body.classList.add('hosted');
+        if (feedBtn) { feedBtn.remove(); feedBtn = null; feedOn = false; }
+        tellScreen(); tellPlay();
+        return;
+      }
+      if (HOSTED) { HOSTED = false; document.body.classList.remove('hosted'); }
+      if (d.feed && !feedBtn) {
+        feedBtn = document.createElement('button');
+        feedBtn.type = 'button'; feedBtn.className = 'statsBtn';
+        feedBtn.addEventListener('click', () => setFeed(!feedOn));
+        btns.insertBefore(feedBtn, btn);
+        setFeed(true);
+      } else if (!d.feed && feedBtn) {
+        setFeed(false); feedBtn.remove(); feedBtn = null;
+      }
     });
-    screen.appendChild(btn);
+    window.addEventListener('resize', () => { if (feedOn) toHost({ type: 'floosball:feed', open: true, rect: screenBox() }); });
     document.title = `Live: ${R.away.abbr} at ${R.home.abbr}`;
   }
   const list = $('plays');
@@ -4176,6 +4745,27 @@ body.kitroom .wrap { max-width: 1320px; }
       if (b) f.team.forEach((t, k) => { if (t !== recv) return; const d = Math.hypot(fr[5 * k] - b[0], fr[5 * k + 1] - b[1]); if (d < best) { best = d; who = k; } });
       if (who >= 0) f.events.push({ f: j, kind: 'fair catch', who });
     }
+    // ⚠️ THE KICK'S OWN ENDINGS ARE CALLED (owner, 2026-12-02: *"surface more callouts so viewers can tell whats going on.
+    // things like touchbacks on punts and kicks, plays that go out of bounds, when a punter shanks a punt"*). A kick that
+    // nobody returns has no whistle on its tape, so they are read off the text and where the ball ends, and called over the
+    // ball (`at`). TOUCHBACK: a punt the text calls one (`film_live.rollIntoEndZone` carries it into the end zone), or a
+    // kickoff whose ball ends in the end zone with no whistle (taken knee or through the back). OUT OF BOUNDS: a punt or
+    // kickoff that leaves the field untouched. SHANKED!: a punt the text says was shanked, at the top of its flight.
+    if ((f.kind === 'punt' || f.kind === 'kickoff') && !f.kickCalled) {
+      f.kickCalled = true;                                                  // once a tape: a play loads again for a replay
+      const j = f.frames.length - 1;
+      let lb = null; for (let i = j; i >= 0 && !lb; i--) lb = f.frames[i][1];
+      const whistled = f.events.some(e => e.kind === 'whistle'), caught = /fair catch|returns|muff|downed/i.test(p.text || '');
+      if (lb && (/touchback/i.test(p.text || '') || (f.kind === 'kickoff' && !whistled && lb[0] >= 1000)))
+        f.events.push({ f: j, kind: 'touchback', who: -1, at: [lb[0], lb[1]] });
+      else if (lb && !whistled && !caught && Math.abs(lb[1]) >= 266)
+        f.events.push({ f: j, kind: 'out of bounds', who: -1, at: [lb[0], lb[1]] });
+      if (f.kind === 'punt' && /shanks the punt/i.test(p.text || '')) {
+        let top = -1, hz = -Infinity;
+        f.frames.forEach((r, i) => { if (r[1] && r[1][2] > hz) { hz = r[1][2]; top = i; } });
+        if (top >= 0) f.events.push({ f: top, kind: 'shank', who: -1, at: [f.frames[top][1][0], f.frames[top][1][1]] });
+      }
+    }
     const mc = matchCarry(CARRY, f);
     FROM = mc ? mc.from : null;
     PRE_LEN = cut ? CUT_SET : mc ? preLenFor(mc.far) : 1.6;
@@ -4206,6 +4796,14 @@ body.kitroom .wrap { max-width: 1320px; }
     findEffects(f, p);
     const rel = f.kind === 'pass' ? f.frames.find(fr => fr[1] && fr[1][2] > 18) : null;
     release = rel ? rel[2] : null;
+    THROW_VIEW = '';
+    if (rel) {
+      const nb = f.frames.slice(f.frames.indexOf(rel)).find(r => r[1] && r[2] >= rel[2] + 0.25);
+      if (nb) {
+        const dX = Math.abs(nb[1][0] - rel[1][0]) / 10, dZ = toZ(nb[1][1] / 10, f.dir) - toZ(rel[1][1] / 10, f.dir);
+        if (Math.abs(dZ) > dX * VIEW_ACROSS) THROW_VIEW = dZ > 0 ? 'Toward' : 'Away';
+      }
+    }
     FIRE = null;
     if (rel) {
       const i0 = f.frames.indexOf(rel), b = f.frames.slice(i0).find(r => r[1] && r[2] >= rel[2] + 0.25);
@@ -4249,27 +4847,6 @@ body.kitroom .wrap { max-width: 1320px; }
       if (j < 0) j = f.frames.length - 1;
       const b = f.frames[j][1] || (f.frames[j - 1] || [])[1];
       if (b) {
-    // ⚠️ THE KICK'S OWN ENDINGS ARE CALLED (owner, 2026-12-02: *"surface more callouts so viewers can tell whats going on.
-    // things like touchbacks on punts and kicks, plays that go out of bounds, when a punter shanks a punt"*). A kick that
-    // nobody returns has no whistle on its tape, so they are read off the text and where the ball ends, and called over the
-    // ball (`at`). TOUCHBACK: a punt the text calls one (`film_live.rollIntoEndZone` carries it into the end zone), or a
-    // kickoff whose ball ends in the end zone with no whistle (taken knee or through the back). OUT OF BOUNDS: a punt or
-    // kickoff that leaves the field untouched. SHANKED!: a punt the text says was shanked, at the top of its flight.
-    if ((f.kind === 'punt' || f.kind === 'kickoff') && !f.kickCalled) {
-      f.kickCalled = true;                                                  // once a tape: a play loads again for a replay
-      const j = f.frames.length - 1;
-      let lb = null; for (let i = j; i >= 0 && !lb; i--) lb = f.frames[i][1];
-      const whistled = f.events.some(e => e.kind === 'whistle'), caught = /fair catch|returns|muff|downed/i.test(p.text || '');
-      if (lb && (/touchback/i.test(p.text || '') || (f.kind === 'kickoff' && !whistled && lb[0] >= 1000)))
-        f.events.push({ f: j, kind: 'touchback', who: -1, at: [lb[0], lb[1]] });
-      else if (lb && !whistled && !caught && Math.abs(lb[1]) >= 266)
-        f.events.push({ f: j, kind: 'out of bounds', who: -1, at: [lb[0], lb[1]] });
-      if (f.kind === 'punt' && /shanks the punt/i.test(p.text || '')) {
-        let top = -1, hz = -Infinity;
-        f.frames.forEach((r, i) => { if (r[1] && r[1][2] > hz) { hz = r[1][2]; top = i; } });
-        if (top >= 0) f.events.push({ f: top, kind: 'shank', who: -1, at: [f.frames[top][1][0], f.frames[top][1][1]] });
-      }
-    }
         let best = -1, bd = 80;                                            // tenths: within 8 yd of it
         f.team.forEach((tm, k) => { if (tm === aimSide && f.names[String(k)]) { const d = Math.hypot(f.frames[j][0][5 * k] - b[0], f.frames[j][0][5 * k + 1] - b[1]); if (d < bd) { bd = d; best = k; } } });
         if (best >= 0) AIMED = { who: best, from: aimFrom, to: f.frames[j][2] };
@@ -4296,6 +4873,7 @@ body.kitroom .wrap { max-width: 1320px; }
     $('clock').innerHTML = `<span class="q">${p.quarter <= 4 ? 'Q' + p.quarter : 'OT'}</span> ${esc(p.timeRemaining || '')}`;
     scoreBug.txt = null;                                                  // the live clock takes over on the next frame (`clockNow`)
     $('dd').textContent = sit(p);
+    retireQuote(); tellPlay();                                            // the last play's line stays until it has been up `QUOTE_HOLD`; the tray's play is this one
     $('third').classList.remove('on');
     [...list.children].forEach((c, k) => c.setAttribute('aria-current', k === state.idx ? 'true' : 'false'));
     const row = list.children[state.idx];
@@ -4318,6 +4896,72 @@ body.kitroom .wrap { max-width: 1320px; }
   }
 
   // ── the replay (`RP_HALF`, `film_live.replayFor`) ─────────────────────────────────────────────────────────────────
+  // ⚠️ ON THE BROADCAST A REPLAY IS THE VIEWER'S TO TAKE (owner, 2026-12-06: *"for replays, make it be optional. on a big play,
+  // show a replay button that allows the viewer to replay that play. the game continues on, and they can rejoin the live
+  // broadcast when they finish the replay. this allows quotes that happen after scores to be more visible"*). A big play's
+  // whistle puts up REPLAY (`offerReplay`) for `REPLAY_OFFER_SECS`; taking it steps out of the broadcast: where it was is
+  // kept (`LIVE_AT`), the big play is loaded and its replay played, and at its end -- or on BACK TO LIVE -- the broadcast
+  // comes back to what is on now (`rejoinLive`), as a live broadcast does. The game does not wait for it
+  // (`film_live.REPLAY_IN_WAIT`).
+  // ⚠️ ...FOR A FEW PLAYS, NOT A CLOCK (owner, 2026-12-07: *"the replay button should disappear about a few plays if not
+  // clicked"*): up until `REPLAY_OFFER_PLAYS` more plays have been loaded on the broadcast, or `REPLAY_OFFER_SECS` at most
+  const REPLAY_OFFER_SECS = 90, REPLAY_OFFER_PLAYS = 3;
+  let RP_OFFER = null, LIVE_AT = null;
+  function offerReplay() {
+    if (!BROADCAST || LIVE_AT || !R.plays[state.idx] || !R.plays[state.idx].replay) return;
+    RP_OFFER = { idx: state.idx, at: performance.now() / 1000 };
+  }
+  function startReplay() {
+    const o = RP_OFFER, r = o && R.plays[o.idx] && R.plays[o.idx].replay;
+    if (!r || LIVE_AT) return;
+    const q = $('quote');
+    LIVE_AT = { idx: state.idx, phase: state.phase, t: state.t, wait: state.wait, gapT: state.gapT, rpDone: state.rpDone,
+                playing: state.playing, quote: q.innerHTML, quoteOn: q.classList.contains('on'),
+                quoteStyle: q.getAttribute('style') || '', said: saidKey };
+    RP_OFFER = null;
+    load(o.idx);
+    state.phase = 'post'; state.t = duration(); state.wait = 0; state.gapT = 0; state.rpDone = true;
+    state.rp = { r, el: 0, user: true };
+    state.playing = true; syncPlay();
+    frame.cut = true;
+  }
+  // ⚠️ BACK TO WHAT IS ON NOW (owner, 2026-12-07: *"the replay should jump to live, so play could be happening as the replay
+  // is being watched. think of it like a live broadcast"*). Coming back to where the viewer left off put him behind the
+  // game, and the catch-up (`B_CATCHUP`) then cut every gap to five seconds until he was level. On a live game he comes back
+  // to the play a viewer opening the game now would see (`start`); what he missed is in the play feed. A reel that is not
+  // live has no "now", and goes back to where it was.
+  function rejoinLive() {
+    const s = LIVE_AT; LIVE_AT = null; state.rp = null;
+    if (!s) return;
+    if (LIVE && R.plays.length) {
+      clearQuote(); load(R.plays.length - 1);
+      state.playing = true; syncPlay(); frame.cut = true;
+      return;
+    }
+    load(s.idx);
+    Object.assign(state, { phase: s.phase, t: s.t, wait: s.wait, gapT: s.gapT, rpDone: true, playing: s.playing });
+    joltHold = 0; joltShake = null;
+    joltFired = new Set(JOLTS.filter(j => j.t <= state.t));
+    joltLog = JOLTS.filter(j => j.t <= state.t).map(j => ({ t: j.t, held: j.stop }));
+    const q = $('quote');
+    clearTimeout(quoteTimer); quoteTimer = null;
+    q.innerHTML = s.quote; q.setAttribute('style', s.quoteStyle); q.classList.toggle('on', s.quoteOn); saidKey = s.said;
+    syncPlay(); frame.cut = true;
+  }
+  function drawReplayButton() {
+    const b = $('rpBtn'); if (!b) return;
+    const now = performance.now() / 1000;
+    if (RP_OFFER && (now - RP_OFFER.at > REPLAY_OFFER_SECS || (!LIVE_AT && state.idx - RP_OFFER.idx >= REPLAY_OFFER_PLAYS))) RP_OFFER = null;
+    const mode = LIVE_AT ? 'live' : RP_OFFER ? 'replay' : '';
+    if (b.dataset.mode === mode) return;
+    b.dataset.mode = mode; b.hidden = !mode;
+    if (mode === 'live') { b.innerHTML = 'BACK TO LIVE'; b.style.setProperty('--rt', '#ef4444'); }
+    else if (mode === 'replay') {
+      const p = R.plays[RP_OFFER.idx], side = p.replay && p.replay.side != null ? p.replay.side : sideOf(p.offense), t = teams[side] || R.home;
+      b.innerHTML = (CRESTS[t.abbr] ? `<img src="${CRESTS[t.abbr]}" alt="">` : '') + '&#9654; REPLAY';
+      b.style.setProperty('--rt', t.color);
+    }
+  }
   // when in the gap it starts: once the whistle's call-outs are done -- a score's card (`SCORE_FROM` + `SCORE_LIFE`) first
   function rpStartOf(p) { return (p.isTouchdown || p.playResult === 'Safety') ? 4.1 : 3.1; }
   // where the replay is: {on: showing the replay's frames, t: the tape time, cover: the wipe, 0 off to 1 across, dir}
@@ -4329,8 +4973,9 @@ body.kitroom .wrap { max-width: 1320px; }
     let on, t, w = null;
     if (el < RP_HALF) { on = el >= cut; t = r.t0; w = wipe(el); }
     else if (el > L - RP_HALF) { const u = el - (L - RP_HALF); on = u < cut; t = r.t1; w = wipe(u); }
-    else { on = true; t = r.t0 + (el - RP_HALF) * r.rate; }
-    return { on, t, w, r };
+    let slow = false;
+    if (el >= RP_HALF && el <= L - RP_HALF) { on = true; ({ t, slow } = rpTape(r, el - RP_HALF)); }
+    return { on, t, w, r, slow };
   }
   function drawWipe(RV) {
     const el = $('wipe'), tag = $('rptag');
@@ -4348,9 +4993,10 @@ body.kitroom .wrap { max-width: 1320px; }
     }
     if (RV && RV.on) {
       const team = teams[RV.r.side] || R.home, ab = team.abbr;
-      if (tag.dataset.ab !== ab) {
-        tag.dataset.ab = ab; tag.style.setProperty('--rt', team.color);
-        tag.innerHTML = (CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '') + 'REPLAY <i>SLO-MO</i>';
+      const key = ab + (RV.slow ? '|slow' : '');                           // SLO-MO only while it is slowed
+      if (tag.dataset.ab !== key) {
+        tag.dataset.ab = key; tag.style.setProperty('--rt', team.color);
+        tag.innerHTML = (CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : '') + 'REPLAY' + (RV.slow ? ' <i>SLO-MO</i>' : '');
       }
     }
   }
@@ -4377,11 +5023,11 @@ body.kitroom .wrap { max-width: 1320px; }
         const j = JOLTS.find(x => !joltFired.has(x) && x.t > state.t && x.t <= nt);
         if (j) { joltFired.add(j); nt = j.t; joltHold = j.stop; joltShake = { at: now, power: j.power }; joltLog.push({ t: j.t, held: 0 }); }
         state.t = nt;
-        if (state.t >= duration()) { state.phase = 'post'; state.wait = 0; state.gapT = 0; $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
+        if (state.t >= duration()) { state.phase = 'post'; state.wait = 0; state.gapT = 0; $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); offerReplay(); }
       } else if (state.phase === 'post' && state.rp) {
         state.rp.el += dt * state.speed;                                 // the replay: the gap's walk stands still...
         state.gapT += dt * state.speed;                                  // ...and the game clock does not (`clockNow`)
-        if (state.rp.el >= rpLen(state.rp.r)) state.rp = null;
+        if (state.rp.el >= rpLen(state.rp.r)) { if (state.rp.user) rejoinLive(); else state.rp = null; }
       } else if (state.phase === 'post') {
         state.wait += dt * state.speed; state.gapT += dt * state.speed;
         const more = state.idx < R.plays.length - 1, cut = cutting(state.idx) || cutsToTry(state.idx), preKey = (state.idx + 1) + (cut ? 'c' : '');
@@ -4395,7 +5041,8 @@ body.kitroom .wrap { max-width: 1320px; }
         const behind = LIVE && R.plays.length - 1 - state.idx >= 2;
         const g0 = gapOf(state.idx), base = g0 ? g0.secs : state.pace;
         const left = (behind ? Math.min(base, B_CATCHUP) : base) + breakGap(state.idx) - nextPre - state.wait;
-        const rpWant = g0 && g0.hurry ? null : R.plays[state.idx].replay;   // (no replay while they stay at the line)
+        // (no replay while they stay at the line; and on the broadcast none by itself: the viewer's to take, `offerReplay`)
+        const rpWant = BROADCAST || (g0 && g0.hurry) ? null : R.plays[state.idx].replay;
         if (rpWant && !state.rpDone && !behind && state.wait >= Math.min(rpStartOf(R.plays[state.idx]), state.wait + left - 0.1)) {
           state.rpDone = true; state.rp = { r: rpWant, el: 0 };
         }
@@ -4405,6 +5052,7 @@ body.kitroom .wrap { max-width: 1320px; }
           $('next').hidden = true;
           if (more) { handOff(cut); load(state.idx + 1, cut); }
           else if (LIVE && !LIVE.over) { $('next').hidden = false; $('next').textContent = 'Live · next snap coming'; }   // live: hold here for the next snap
+          else if (state.wait < pgEnd()) { $('next').hidden = true; }    // the postgame lines are still being said
           else { state.playing = false; syncPlay(); }
         }
       }
@@ -4415,8 +5063,18 @@ body.kitroom .wrap { max-width: 1320px; }
     const snapCam = !!saved !== !!frame.rpOn || !!frame.cut; frame.rpOn = !!saved; frame.cut = false;   // a cut: the camera jumps, it does not pan
     const m = currentModel();
     let target;
-    if (state.phase === 'post') target = END.camX != null ? END.camX : (cutting(state.idx) && cutCamX() != null ? cutCamX() : END.gather.X);   // the other end, at a quarter's end
-    else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? 14 : 4), film().dir);
+    // (the gap's camera heads for the next snap whenever it is known, huddle or no huddle: `SETTLE_RATE`)
+    // ⚠️ ...BUT NOT TO THE OTHER END ON ITS OWN (owner, 2026-12-04: *"at the end of the quarter, the camera abruptly moves to
+    // the new spot, and its a bit jarring. can we make it so it shows the end of quarter callout happens and then a few
+    // seconds later the camera shifts?"*). At the end of the first or third quarter the next snap is at the other end, and
+    // the camera set off for it at the whistle, before the card. A next snap more than `CUT_YDS` from where the play ended
+    // waits on the spot; the quarter's walk to the other end takes the camera with it once the card has been up
+    // `ENDS_HOLD` (`postModel`, `END.camX`), and no pan between plays runs faster than `SETTLE_MAX_YPS`.
+    if (state.phase === 'post') {
+      const cc = cutCamX(), near = cc != null && Math.abs(cc - END.gather.X) <= CUT_YDS;
+      target = END.camX != null ? END.camX : near ? cc : END.gather.X;
+    }
+    else if (state.phase === 'pre') target = toX(film().los / 10 + (m.kick ? SNAP_AHEAD_KICK : SNAP_AHEAD), film().dir);
     else target = aimX(m);
     const fitOn = prepareView(m, snapCam ? null : dt, target);
     const kc = kickCamOn();                                              // a cut, both ways
@@ -4458,7 +5116,7 @@ body.kitroom .wrap { max-width: 1320px; }
     if (state.phase === 'live') return p.clockSnap - (p.clockSnap - pEnd) * Math.min(1, state.t / Math.max(0.01, duration()));
     const g = state.phase === 'post' ? gapOf(state.idx) : gapOf(state.idx - 1);
     if (g && state.phase === 'post') {
-      if (g.snap <= 0 && g.ran > 0 && state.wait >= BREAK_FROM) return 0;
+      if (g.snap <= 0 && g.ran > 0 && state.wait >= breakFromOf(state.idx)) return 0;
       const nextPre = END && END.nextPre != null ? END.nextPre : 1.6;
       return g.end - Math.min(state.gapT || 0, Math.max(0, g.ran - (g.snap > 0 ? nextPre : 0)));
     }
@@ -4488,6 +5146,17 @@ body.kitroom .wrap { max-width: 1320px; }
     const h = done ? (p.home ?? 0) : b[0], a = done ? (p.away ?? 0) : b[1];
     if ($('hPts').textContent !== String(h)) $('hPts').textContent = h;
     if ($('aPts').textContent !== String(a)) $('aPts').textContent = a;
+    // the timeouts: each club's at this play's snap (`timeouts`, home first), less one called in the gap after it once its
+    // TIMEOUT card has gone up (`drawBreak`); the next play's snap already counts it
+    if (Array.isArray(p.timeouts)) [['hTos', 0], ['aTos', 1]].forEach(([id, sd]) => {
+      let n = p.timeouts[sd];
+      if (state.phase === 'post' && TO_CALLED && TO_CALLED.idx === state.idx && TO_CALLED.left[sd] != null) n = TO_CALLED.left[sd];
+      const el = $(id), key = String(n);
+      if (el.dataset.n === key) return;
+      el.dataset.n = key; el.hidden = false;
+      el.title = n + ' timeout' + (n === 1 ? '' : 's') + ' left';
+      el.innerHTML = [...Array(Math.max(3, n))].map((_, i) => `<i${i < n ? '' : ' class="used"'}></i>`).join('');
+    });
   }
   function syncPlay() { $('play').innerHTML = state.playing ? '&#10073;&#10073; Pause' : '&#9654; Play'; }
   $('play').addEventListener('click', () => {
