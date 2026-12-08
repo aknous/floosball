@@ -587,7 +587,16 @@ class PlayState:
             coverage = self._coverageJobs()
         else:
             coverage = manMap
+        # ⚠️ THE SPY (`field_state.Spy`, called by the defensive coach against a mobile passer, `physical_resolver._spyCall`):
+        # the middle linebacker, when he is not rushing, gives up his coverage for it
+        spy = None
+        if defense.get('spy') and self.field.get('lb') is not None and 'lb' not in self.blitzers and 'lb' not in (rushSlots or ()):
+            spy = 'lb'
+            coverage = {k: v for k, v in coverage.items() if k != 'lb'}
+            deepLanes = {k: v for k, v in (deepLanes or {}).items() if k != 'lb'}
+        self.spy = spy
         self.field.assignObjectives(
+            spy=spy,
             rush=rushSlots,
             rebalance=(_fs.OLB_SIDES + ('dl5', 'lb')) if self.varied is not None else (),
             swap=(('de', DE_SWAP_WITH) + ((self.deDropper,) if getattr(self, 'deDropper', None) else ()))

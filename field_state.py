@@ -4217,6 +4217,43 @@ def chaseBall(a, field):
     return at
 
 
+# ⚠️ THE BALL OR THE MAN, AND THE MAN IF HE IS THERE FIRST (owner, 2026-12-07, game 211 Q1 10:12: *"the defender needs to
+# make a decision on whether to play the ball or the receiver. on the flat catch, the defender should have seen that they
+# wouldnt get to the ball first and instead took an angle that would have met the receiver after the catch to make the
+# tackle"*). The choice raced only the BALL: a safety three yards off a flat throw could reach the spot before it landed,
+# so he played it -- though the tight end was there first -- came in timed to the ball, and the tight end caught it and
+# ran past him for 28. Now he plays the ball only if he also gets there before the receiver, or level with him (a
+# contest, `PLAY_BALL_TIE_SECONDS`); otherwise he takes his angle on the man after the catch (`cutOffAfterCatch`).
+PLAY_BALL_RACES_RECEIVER = _os.environ.get('FLOOS_PLAY_BALL_RACE', '1') not in ('0', 'False')
+PLAY_BALL_TIE_SECONDS = 0.15
+
+
+def ballIsHis(a, field, b, at) -> bool:
+    """Can this defender make a play on the ball at `at`: there before it lands and, unless it is a contest, before the
+    receiver it is thrown to (`PLAY_BALL_RACES_RECEIVER`)?"""
+    mine = timeToCover(judgedSelf(a), _field.distance(a.pos, at))
+    if mine > b.seconds:
+        return False
+    if not PLAY_BALL_RACES_RECEIVER:
+        return True
+    r = field.get(b.to) if hasattr(field, 'get') and getattr(b, 'to', None) else None
+    if r is None:
+        return True
+    theirs = timeToCover(_raceMover(field, r), _m.hypot(at[0] - r.x, at[1] - r.y))
+    return mine <= theirs + PLAY_BALL_TIE_SECONDS
+
+
+def _raceMover(field, r):
+    """The receiver as a defender can judge his race to a spot: where he is and how fast he is going off the picture,
+    how fast he can go off the scouting report (`Picture.rating`) -- a `Seen` carries no ratings."""
+    import types as _types
+    rate = (lambda n, d: float(field.rating(r.slot, n, d))) if hasattr(field, 'rating') else (
+        lambda n, d: float(getattr(r, n, d)))
+    return _types.SimpleNamespace(currentSpeed=_m.hypot(getattr(r, 'vxs', 0.0), getattr(r, 'vys', 0.0)),
+                                  topSpeed=rate('topSpeed', 8.0), agility=rate('agility', 80.0),
+                                  power=rate('power', 80.0))
+
+
 def cutOffAfterCatch(a, field, b, at):
     """Where a defender converging on a throw should run: his angle on the receiver's path AFTER the
     catch -- the receiver reaches the landing spot and keeps going the way he is going.
@@ -4235,7 +4272,7 @@ def cutOffAfterCatch(a, field, b, at):
     # ⚠️ THE DECISION IS MADE IN FLIGHT (owner, 2026-09-27: *"can I make this tackle at the point of
     # catch, or am I too far and need to point myself at a cut off point more upfield"*). If he can
     # be at the landing spot when the ball is, he goes there and meets the catch.
-    if timeToCover(judgedSelf(a), _field.distance(a.pos, at)) <= b.seconds:
+    if ballIsHis(a, field, b, at):
         return at
     import types as _types
     # a stand-in who is at the landing spot when the ball is, running on at the receiver's velocity
@@ -4522,6 +4559,7 @@ def _feetIn(field, spot, a=None):
 # ⚠️ A DEFENDER TIMES HIS ARRIVAL AT THE BALL (`playTheBall`, `FieldState.step`): on the spot he contests, arrive by the
 # ball's remaining flight rather than running through it.
 BALL_ARRIVE_TIMED = _os.environ.get('FLOOS_BALL_ARRIVE', '1') not in ('0', 'False')
+BALL_ARRIVE_BEATS_ONLY = _os.environ.get('FLOOS_BALL_ARRIVE_BEATS', '1') not in ('0', 'False')   # ...only racing the receiver there
 
 
 def playTheBall(a, field, mine=False):
@@ -4563,7 +4601,7 @@ def playTheBall(a, field, mine=False):
     # front of the catch came back downhill at 7 yd/s onto the spot -- and the receiver caught it
     # and ran past the place he was aiming. A man who can beat the ball there contests it; one who
     # cannot plays the man, and takes his angle to cut him off after the catch.
-    if PLAY_MAN_WHEN_LATE and timeToCover(judgedSelf(a), _field.distance(a.pos, at)) > b.seconds:
+    if PLAY_MAN_WHEN_LATE and not ballIsHis(a, field, b, at):
         cut = cutOffAfterCatch(a, field, b, at)
         if cut is not None:
             return cut
@@ -4680,6 +4718,56 @@ class CoverZone(Objective):
         self.entered = deepest.slot
         dx, dy = at(deepest.slot)
         return (dx + deepest.vx, dy + deepest.vy)
+
+
+# ⚠️ A SPY SHADOWS A MOBILE QUARTERBACK (owner, 2026-12-07: *"it feels like they should be trying to apply pressure to the
+# QB or something to force a play. right now on some plays they leave huge swaths of areas open for the QB to escape to"*;
+# then: a spy *"would be a scheme that coaches would employ for mobile QBs"*). One defender, the middle linebacker, gives
+# up his coverage to sit `SPY_DEPTH` past the line and mirror the passer across the field, facing him, at a shuffle
+# (`SPY_SHUFFLE_SPEED`). The moment the passer runs he is a pursuer like everyone else (`FieldState` on the scramble: he is
+# no coverage job, so nothing holds him for the line); a ball in the air he plays like anyone. Called by the defensive
+# coach against a quarterback who can run (`physical_resolver._spyCall`).
+SPY_DEPTH = 4.5                  # yards past the line of scrimmage he sits
+SPY_SHUFFLE_SPEED = 4.0          # yd/s: mirroring, under control
+
+
+@dataclass
+class Spy(Objective):
+    """Mirror the passer from in front of him, and take him the moment he runs."""
+
+    def intent(self, a, field) -> str:
+        return 'spy'
+
+    def _toQb(self, a, field):
+        q = field.get('qb')
+        if q is None:
+            return None
+        dx, dy = q.x - a.x, q.y - a.y
+        n = _m.hypot(dx, dy)
+        return (dx / n, dy / n) if n > 1e-6 else None
+
+    def look(self, a, field, at):
+        eyes = eyesOnTheThrow(a, field, playTheBall(a, field))
+        return eyes if eyes is not None else self._toQb(a, field)
+
+    def facing(self, a, field, at):
+        return self._toQb(a, field)
+
+    def target(self, a, field, at):
+        a.chosenSpeed = None
+        onBall = playTheBall(a, field)
+        if onBall is not None:
+            return onBall
+        chase = chaseBall(a, field)
+        if chase is not None:
+            return chase
+        q = field.get('qb')
+        if q is None:
+            return None
+        if q.x >= field.los - 0.5:
+            return (q.x + q.vxs * 0.3, q.y + q.vys * 0.3)      # he is past the line: no throw left to guard against
+        a.chosenSpeed = SPY_SHUFFLE_SPEED
+        return (field.los + SPY_DEPTH, q.y)
 
 
 @dataclass
@@ -5405,6 +5493,15 @@ def blockSpot(a, d, at, shade: float = 0.0):
 
 
 ZONE_RALLY = _os.environ.get('FLOOS_ZONE_RALLY', '1') not in ('0', 'False')   # (`Plaster._live`)
+
+
+def _freshJob(a):
+    """⚠️ A NEW JOB STARTS AT HIS OWN SPEED (2026-12-07). A job that paces him sets `chosenSpeed` (a zone defender working
+    an empty area, a spy's shuffle), and a job that sets no speed of its own inherited it: a settling zone defender who read
+    run chased the back at 3.5 yd/s (league ypc 4.15 -> 4.53). Whoever hands him a new job clears it; the new job sets its
+    own on its first step. The same fault was found once before (`CoverZoneSkill.target`, 2026-10-27)."""
+    if a is not None and hasattr(a, 'chosenSpeed'):
+        a.chosenSpeed = None
 ZONE_RALLY_COMMIT_SPEED = 2.0    # yd/s upfield: the passer is running, not resetting in the pocket
 
 
@@ -5446,7 +5543,10 @@ class Plaster(Objective):
                     self._rallySeen = seen = float(getattr(field, 'clock', 0.0))
                 if float(getattr(field, 'clock', 0.0)) >= seen + float(getattr(a, 'reaction', REACTION_SECONDS)):
                     self.released = True
-        self.current = self.after if self.released else self.cover
+        nxt = self.after if self.released else self.cover
+        if nxt is not self.current:
+            _freshJob(a)
+        self.current = nxt
         return self.current
 
     def _emptyZone(self) -> bool:
@@ -20258,8 +20358,11 @@ class ReadPlay(Objective):
             self.pending = None
         if self.pending is not None and field.clock + 1e-9 >= self.pending[1]:
             self.readAs, self.pending = self.pending[0], None
+        was = self.current
         self.current = (self.runJob if self.readAs == 'run' else
                         self.passJob if self.readAs == 'pass' else self.posture)
+        if self.current is not was:
+            _freshJob(a)
         return self.current
 
     def intent(self, a, field) -> str:
@@ -20383,6 +20486,7 @@ class DefenseCall:
     deepLanes: Dict[str, Tuple[float, float]] = _dcField(default_factory=dict)
     edge: Tuple[str, ...] = ()       # the front's stand-up edge men (`Front.edge`)
     gapCharge: Tuple[str, ...] = ()  # the front's gap chargers (`Front.gapCharge`)
+    spy: Optional[str] = None        # the man spying the quarterback this snap (`Spy`)
     # the backers whose coverage jobs go to whoever of them is not rushing, by where they stand (`rebalanceCoverage`)
     rebalance: Tuple[str, ...] = ()
     # two men who trade places once the front is set -- the named end onto the edge and the lineman there into his spot
@@ -20750,6 +20854,8 @@ def defenseJob(a, call, field):
         if a.onTheLine:
             return FillGap(laneY=frontGapY(a.frontGap) if a.frontGap else a.y)
         return PursueBall()
+    if getattr(call, 'spy', None) == a.slot:
+        return Spy()
     job = call.coverage.get(a.slot)
     if isinstance(job, Zone):
         return zoneCover(job)
@@ -21271,6 +21377,7 @@ class FieldState:
                     continue
                 a.assignment = None
                 a.objective = after
+                _freshJob(a)
         self.giveBall(carrier)
         return self
 
@@ -22265,7 +22372,7 @@ class FieldState:
 
     def assignObjectives(self, routes=None, coverage=None, dropDepth=5.0, rush=None,
                          formation=None, checkRelease=(), expects=None, front=None, deepLanes=None,
-                         screen=None, rebalance=(), swap=(), playAction=False, rollout=0.0):
+                         screen=None, rebalance=(), swap=(), playAction=False, rollout=0.0, spy=None):
         """Call a pass. ⚠️ A THIN CALLER NOW, like its running counterpart -- `callPlay` hands
         out the script and each man reads his own job from it.
 
@@ -22288,7 +22395,7 @@ class FieldState:
                                              rush=(tuple(rush) if rush is not None else None),
                                              expects=expects or 'pass', reads=expects is not None,
                                              deepLanes=dict(deepLanes or {}), rebalance=tuple(rebalance or ()),
-                                             swap=tuple(swap or ())))
+                                             swap=tuple(swap or ()), spy=spy))
         return self
 
     # ── queries ──
@@ -22766,8 +22873,23 @@ class FieldState:
                 # a man, and the landing spot inherited it: a corner who could reach it a second early sprinted through it at
                 # 10 yd/s and was 7 yd past when the ball came down (replayed). On the spot he is contesting he arrives, by the
                 # ball's own deadline -- the timing a receiver's catch already runs on.
-                wantArrive, wantPace = True, max(1e-3, self.ball.seconds)
-                a.brakeOnPace = True
+                # ⚠️ ONLY WHEN HE IS BEATING THE RECEIVER THERE (owner, 2026-12-07, game 211 Q1 9:17 and 10:12: a corner
+                # trailing his man by under a yard *"just kind of stopped when the receiver caught the ball"*, and a safety
+                # breaking on a flat throw came in at 4 yd/s and the receiver ran past him for 28). Braked onto the spot a
+                # man who arrives WITH or AFTER the receiver stops beside the catch: there is no spot to overrun, there is a
+                # man to hit. Racing the receiver to it he still arrives with the ball; otherwise he drives on through it.
+                rcv = self.get(getattr(self.ball, 'to', None)) if BALL_ARRIVE_BEATS_ONLY else None
+                drives = False
+                if rcv is not None and rcv.side == OFFENSE:
+                    # (the same race `ballIsHis` runs: level with the receiver it is a contest, and he drives through it)
+                    rT = timeToCover(_raceMover(self, rcv), _m.hypot(t[0] - rcv.x, t[1] - rcv.y))
+                    dT = timeToCover(judgedSelf(a), _m.hypot(t[0] - a.x, t[1] - a.y))
+                    drives = rT <= dT
+                if drives:
+                    a.brakeOnPace = False
+                else:
+                    wantArrive, wantPace = True, max(1e-3, self.ball.seconds)
+                    a.brakeOnPace = True
             else:
                 a.brakeOnPace = False
             a.startCap = self._startCap(a, sliceSeconds) if DROPBACK_V2 else None

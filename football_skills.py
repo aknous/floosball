@@ -2218,10 +2218,48 @@ ZONE_OVER = 2.0                  # yards over the top, in a deep one
 ZONE_DEEP_YARDS = 12.0           # a landmark this deep is a deep zone
 
 
+ZONE_KEEPS_MOVING = os.environ.get('FLOOS_ZONE_MOVES', '1') not in ('0', 'False')   # (`CoverZoneSkill._settle`)
+ZONE_SINK_UNDER = 3.0            # yards under the deepest route near his area he sinks to
+ZONE_SINK_MAX = 6.0              # ...and no more than this past his landmark
+ZONE_SINK_WIDTH = 4.0            # yards outside his area across the field a route still pulls him
+ZONE_EYES_SHARE = 0.6            # how far across his area he works toward the passer's eyes
+ZONE_SINK_IDLE = 3.0             # yards past his landmark he gains with nothing pulling him
+ZONE_MIRROR_QB = 1.0             # ...and how much of the passer's move across the field he mirrors
+ZONE_SETTLE_SPEED = 3.5          # yd/s: how fast he works an empty area
+
+
 @dataclasses.dataclass
 class CoverZoneSkill(FS.CoverZone):
     """Zone coverage: hold the landmark, pick up the man coming into the area by a roll, play him from the zone's side."""
     looksLike = 'CoverZone'
+
+    def _settle(self, a, field, z):
+        """⚠️ NOBODY IN HIS AREA, HE KEEPS WORKING (owner, 2026-12-07: *"when the defense is in zone, I often see defenders
+        just standing in the open field with nobody near them, not doing anything"*). He held his landmark and stood: with no
+        route runner within 10 yards, 44% of the sim's zone defenders were under 1 yd/s between a second after the snap and
+        the throw. NFL 2023 (BDB 2026, zone, traditional dropbacks): 8%, median 3.1 yd/s -- and 80% of those moving are
+        SINKING, 11% drifting to the nearest receiver, 5% toward the passer. He sinks under the deepest route near his
+        area (`ZONE_SINK_UNDER` beneath it, no more than `ZONE_SINK_MAX` past his landmark) and works across toward the man
+        the passer's eyes show him, within his area (`ZONE_EYES_SHARE` of its radius)."""
+        lx, ly = z.landmark
+        deep = lx
+        for t in field.side(FS.OFFENSE):
+            if FS.isJob(t, 'RunRoute', 'CheckRelease') and abs(t.y - z.y) <= z.radius + ZONE_SINK_WIDTH:
+                deep = max(deep, t.x - ZONE_SINK_UNDER)
+        # with no route pulling him he still gains depth (`ZONE_SINK_IDLE`): NFL zone defenders with nobody near are sinking
+        tx = min(max(deep, lx + ZONE_SINK_IDLE), lx + ZONE_SINK_MAX)
+        span = z.radius * ZONE_EYES_SHARE
+        e = FS.readsTheEyes(a, field)
+        m = field.get(e) if e else None
+        if m is not None:
+            ty = z.y + max(-span, min(span, m.y - z.y))
+        else:
+            # ...and with no stare to read he mirrors the passer across the field: where the passer goes, the throw goes
+            q = field.get('qb')
+            ty = z.y + max(-span, min(span, q.y * ZONE_MIRROR_QB)) if q is not None else ly
+        # at a working pace, not a sprint: nobody is threatening him yet (NFL median 2.8-3.1 yd/s); the next job resets it
+        a.chosenSpeed = ZONE_SETTLE_SPEED
+        return (tx, ty)
 
     def target(self, a, field, at):
         # ⚠️ HIS OWN PACE, NOT THE LAST JOB'S (owner, 2026-10-27, the SFP/PHI film Q1 10:06: *"the corner lets the receiver go"*).
@@ -2271,7 +2309,7 @@ class CoverZoneSkill(FS.CoverZone):
                         self.entered = sl
                         break
         if self.entered is None:
-            return z.landmark
+            return self._settle(a, field, z) if ZONE_KEEPS_MOVING else z.landmark
         t, px, py, _d = near[self.entered]
         qb = field.get('qb')
         if z.x - getattr(field, 'los', 0.0) >= ZONE_DEEP_YARDS or qb is None:

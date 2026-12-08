@@ -954,6 +954,7 @@ body.kitroom .wrap { max-width: 1320px; }
 
   // where the ball met a catcher, off his body in tape units (x, y, height), from the catch event at or just before frame `fi`
   const PULL_IN = 0.3;                                                    // seconds to bring a reached ball into his body
+  const HOLD_DOWN_Y = 0.3;                                                // ...and how high, a man on the ground (`model`)
   const SECURE_HANDS_YDS = 0.35, SECURE_HANDS_Z = 1.2;                    // a catch not yet secured: out in his hands, chest high
   const SECURE_BOBBLE_YDS = 0.18, SECURE_BOBBLE_SECONDS = 0.16;           // ...and juggled: how high, how often
   const REACH_ROOM = 0.7;               // yards: two bodies (`field_state.BODY_RADIUS` 0.35); a reach draws him no nearer anybody
@@ -1059,8 +1060,15 @@ body.kitroom .wrap { max-width: 1320px; }
         if (u >= 1) continue;
         const s = sample(carrier, t), k = 1 - u * u * (3 - 2 * u);
         const lo = lunged[carrier] || [0, 0];              // ...into his body where it is DRAWN (a dive lays him out to it)
+        // ⚠️ A MAN ON THE GROUND PULLS IT IN ON THE GROUND (owner, 2026-12-07, game 211 Q1 13:05: *"when a player makes a
+        // diving catch, the ball looks like it kind of rattles around on their body as they dive before it gives them
+        // possession visually"*). It was brought in to chest height standing (1 yd) whatever he was doing, so a diver laid
+        // out on the turf had the ball rise off his hands and float over his back for the pull-in, then drop onto him.
+        // And it is drawn there: the floor that keeps a carried ball at a standing man's hands (`draw`, 0.6) is lifted for
+        // him (`low`), so the pull-in ends where his down frame draws the ball in his arms, not above him.
+        const down = !!(s.flags & 4), hold = down ? HOLD_DOWN_Y : 1.0;
         ball = { X: toX(s.x + lo[0] + (e.off[0] / 10 - lo[0]) * k, dir), Z: toZ(s.y + lo[1] + (e.off[1] / 10 - lo[1]) * k, dir),
-                 Y: (Math.max(4, e.off[2]) / 10) * k + 1.0 * (1 - k), tX: null, tZ: null };
+                 Y: (Math.max(down ? 1 : 4, e.off[2]) / 10) * k + hold * (1 - k), tX: null, tZ: null, low: down };
       }
     }
     const trail = [];
@@ -2478,7 +2486,7 @@ body.kitroom .wrap { max-width: 1320px; }
     drawTrail(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)], (X, Z, Y) => oy(Z) < STANDS_Y1 ? null : [px(ballSunX(X, Y)), py(Z)]);
     drawFire(g, m, (X, Z, Y) => [px(X), sn(oy(Z) - Y * HB)]);
     if (m.ball && !(KICK && KICK.heldNow) && (m.ball.Y > 0.05 || !m.ball.rest)) {
-      const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(0.6, m.ball.Y) * HB);
+      const x = px(m.ball.X), y = sn(oy(m.ball.Z) - Math.max(m.ball.low ? 0.1 : 0.6, m.ball.Y) * HB);
       const sp = ballAnim('spiral'), tb = ballAnim('tumble');
       if (ballImg && sp && tb) {
         let ang = 0; const p = m.flight[0];                                   // 0.07 s earlier: the direction it is travelling on screen

@@ -161,6 +161,7 @@ class PhysicalResolver(_seam.PlayResolver):
         if call:
             defense['coverageType'] = call
         defense['front'] = RC.schemeFront(defense.get('front'), defensiveScheme(play.defense))
+        defense['spy'] = _spyCall(play, self.rng)
         powers, glitches = LP.arm(play, 'pass') if POWERS_LIVE else (None, None)
         r = PW.onField('initiative', 'resolve', self.rng, offense, defense, concept, depth,
                       yardsToEndzone=sit['toEndzone'], hashY=sit['hashY'], powers=powers, glitches=glitches,
@@ -638,6 +639,33 @@ def _kickTeams(rng, kickingTeam=None, receivingTeam=None):
 # pass it became, so the game's own run and pass handling scores it: the first down, the turnover on downs, the
 # touchdown, the interception, the fumble.
 FAKES_IN_GAMES = True
+
+
+# ⚠️ A DEFENSIVE COACH SPIES A QUARTERBACK WHO CAN RUN (owner, 2026-12-07: a spy *"would be a scheme that coaches would
+# employ for mobile QBs"*). Per pass snap, with odds that grow with the passer's speed past the league's middle (`SPY_SPEED`
+# to `SPY_SPEED_FULL`) and with the coach's read of it -- his defensive mind, his adaptability and his scouting -- up to
+# `SPY_RATE_MAX`. A pocket passer is never spied. The man is chosen on the field (`initiative`: the middle linebacker).
+SPY_ENABLED = __import__('os').environ.get('FLOOS_SPY', '1') not in ('0', 'False')
+SPY_SPEED, SPY_SPEED_FULL = 78.0, 94.0
+SPY_RATE_MAX = 0.4
+
+
+def _spyCall(play, rng) -> bool:
+    if not SPY_ENABLED:
+        return False
+    qb = play.offense.rosterDict.get('qb') if getattr(play, 'offense', None) is not None else None
+    if qb is None:
+        return False
+    speed = float(getattr(getattr(qb, 'attributes', None), 'speed', None) or getattr(qb, 'speed', 0.0) or 0.0)
+    mobile = max(0.0, min(1.0, (speed - SPY_SPEED) / (SPY_SPEED_FULL - SPY_SPEED)))
+    if mobile <= 0.0:
+        return False
+    coach = getattr(play.defense, 'coach', None)
+    read = 0.5
+    if coach is not None:
+        read = max(0.0, min(1.0, (sum(float(getattr(coach, k, 80)) for k in ('defensiveMind', 'adaptability', 'scouting')) / 3.0
+                                  - 60.0) / 40.0))
+    return rng.random() < SPY_RATE_MAX * mobile * (0.3 + 0.7 * read)
 
 
 def defensiveScheme(team) -> str:
