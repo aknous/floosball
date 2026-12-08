@@ -405,7 +405,7 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
 # less as it comes off his fingertips (`punt.blockChances` squareness, full odds from `FG_BLOCK_SQUARE` up). Fitted
 # against the NFL's block rate by distance (`FG_ANGLE_SHORT`).
 FG_BLOCK_DICE = True
-FG_BLOCK_CLEAN = 0.15            # the chance a squarely met kick is blocked (2026-12-07 refit, below: was 1.0)
+FG_BLOCK_CLEAN = 0.04            # the chance a squarely met kick is blocked (2026-12-08 refit after the seam rework, below)
 FG_BLOCK_SQUARE = 1.0            # squareness from which the full chance applies; under it, in proportion
 # ⚠️ A LONG KICK IS BLOCKED MORE THAN ITS FLIGHT EXPLAINS. The NFL blocks 0.4 / 0.7 / 2.0 / 2.6% at 18-29 / 30-39 / 40-49
 # / 50+, a rise of six and a half times, but its ground tracks say a long kick is not much flatter than a short one (see
@@ -421,13 +421,17 @@ FG_BLOCK_SQUARE = 1.0            # squareness from which the full chance applies
 # recorded, the odds searched offline): blocked 0.42 / 0.70 / 2.09 / 2.70% (NFL 0.4 / 0.7 / 2.0 / 2.6). A man at the foot
 # blocks 12% of a short kick and ~70% at the end of the kicker's range; on game 243's 39-yarder, ~27%. Higher odds there
 # need fewer men reaching the foot (a rusher is there on ~2.4% of kicks), not a bigger roll.
-FG_BLOCK_STRAIN = (0.55, 0.75, 6.0)
+# ⚠️ REFIT AGAIN 2026-12-08, AFTER THE SEAM REWORK (`FS.KICK_SEAM_REWORK`): interior men now reach the NFL's depth, so a
+# chance at the line comes on 25-37% of kicks (it was ~7%), most of them fingertips. 10,000 harness kicks, offline search,
+# then a step up after the rushers were set beside their protectors: on 6,000 fresh kicks blocked 0.3/0.6/1.5/2.3%, made
+# 97.9/90.7/77.8/60.9 (NFL 0.4/0.7/2.0/2.6 blocked; 97.8/92.9/76.0/61.9 made).
+FG_BLOCK_STRAIN = (0.55, 0.75, 4.5)
 # ⚠️ AND A MAN AT THE FOOT IS HIS OWN ROLL. A rusher who has split his seam and stands at the ball as it is struck --
 # within `FG_BLOCK_FOOT_SECONDS` of the kick -- had a chance on 1.2% of kicks at every distance and blocked them all,
 # where the NFL's blockers are a median 4.2 yards from the ball at the kick and only 5 of 61 within 2.5 (`bdb_fg.py`,
 # 2018-20): he is on top of the holder, and the kick is got off around him or goes off his body (designed, fitted).
 FG_BLOCK_FOOT_SECONDS = 0.05
-FG_BLOCK_AT_FOOT = 0.12          # (2026-12-07 refit, below; was 0.10)
+FG_BLOCK_AT_FOOT = 0.12          # (2026-12-08 refit, below; was 0.10)
 
 
 def blockStrain(share) -> float:

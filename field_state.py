@@ -3198,7 +3198,10 @@ KICK_DICE = _os.environ.get('FLOOS_KICK_DICE', '1') not in ('0', 'False')
 # few held men thirteen yards out (each module sets `field.kickDiceBeat` at the snap)
 KICK_DICE_BEAT_FG = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_FG', '0.0006'))
 KICK_DICE_BEAT_PUNT = float(_os.environ.get('FLOOS_KICK_DICE_BEAT_PUNT', '0.002'))
-KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '0.5'))    # yd/s the protection gives, drive = hold
+KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '1.25'))   # yd/s a held rusher drives into his seam, drive = hold (was 0.5; seam rework 2026-12-08)
+KICK_SEAM_REWORK = _os.environ.get('FLOOS_KICK_SEAM', '1') not in ('0', 'False')       # (`_diceLineMove`)
+KICK_LINE_GIVE = float(_os.environ.get('FLOOS_KICK_LINE_GIVE', '0.25'))     # of the rusher's advance, the protector gives
+KICK_SEAM_PAST_MAX = float(_os.environ.get('FLOOS_KICK_SEAM_PAST', '0.6'))  # yd a held rusher gets past his protector (NFL p90)
 KICK_DICE_MIN_DEPTH = 2.0         # no nearer the block point than this while still held
 # a field goal's edge man ridden round the wing (`fieldgoal.FG_EDGE_ARC`): his apex this far outside the kick, and the pace
 KICK_DICE_ARC_WIDTH = float(_os.environ.get('FLOOS_KICK_DICE_ARC_WIDTH', '4.0'))
@@ -21571,7 +21574,8 @@ class FieldState:
                             'depth': pd, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
                             'from': self.clock, 'rx': px, 'ry': py, 'kick': True,
                             'edge': DICE_EDGE_ARC and bool(getattr(liveObjective(r), 'edge', False)),
-                            'boff': (best.x - px, best.y - py), 'arcW': self._kickArcWidth(r, best)}
+                            'boff': (best.x - px, best.y - py), 'arcW': self._kickArcWidth(r, best),
+                            'depth0': pd, 'b0': (best.x, best.y)}
             r.diceBody = True
             if best.slot not in owner:
                 owner[best.slot] = r.slot
@@ -21742,7 +21746,26 @@ class FieldState:
             st['depth'] = max((KICK_DICE_MIN_DEPTH if st.get('kick') else DICE_MIN_DEPTH) + DICE_GAP,
                               st['depth'] - st['push'] * dt)
             ux, uy = st['ux'], st['uy']
-            self._dicePlace(r, qb.x + ux * st['depth'], qb.y + uy * st['depth'], -ux, -uy, dt,
+            seamLine = None
+            if KICK_SEAM_REWORK and st.get('kick') and st.get('b0') is not None:
+                # ⚠️ THE RUSHER WORKS INTO THE SEAM; THE PROTECTOR GIVES A LITTLE GROUND (owner, 2026-12-08: the seam rework).
+                # The protector was placed at a fixed offset from his rusher, so the line went back exactly as far as the
+                # rush got in: a push to the NFL's depth drove the line 2 yd back into the kicks (40-49 made 79 -> 47%).
+                # NFL 2020 FGs (`bdb_fg.py`): interior rushers end 0.9 yd past the line, level with the man beside them
+                # (-0.23 yd past him, 0.47 to his side), and the line only 0.9 back. The protector gives `KICK_LINE_GIVE` of
+                # the rusher's advance from his own spot, and a man still held gets no more than `KICK_SEAM_PAST_MAX` past
+                # him: further, and he has won the rep (`KICK_DICE_BEAT_FG`).
+                b0x, b0y = st['b0']
+                bdx, bdy = b0x - qb.x, b0y - qb.y
+                bd0 = _m.hypot(bdx, bdy) or 1.0
+                adv = max(0.0, st.get('depth0', st['depth']) - st['depth'])
+                bdist = max(KICK_DICE_MIN_DEPTH, bd0 - KICK_LINE_GIVE * adv)
+                seamLine = (qb.x + bdx / bd0 * bdist, qb.y + bdy / bd0 * bdist)
+                st['depth'] = max(st['depth'], bdist - KICK_SEAM_PAST_MAX)
+            ry = qb.y + uy * st['depth']
+            if seamLine is not None and st.get('boff') is not None:
+                ry = seamLine[1] - st['boff'][1]           # beside his man as he met him, into the seam (NFL 0.47 yd)
+            self._dicePlace(r, qb.x + ux * st['depth'], ry, -ux, -uy, dt,
                             (DICE_SETTLE_YPS + st['push']) if (st.get('kick') and DICE_SETTLE) else None)
             bd = st['depth'] - DICE_GAP
             settle = (DICE_SETTLE_YPS + r.currentSpeed) if DICE_SETTLE else None
@@ -21751,7 +21774,9 @@ class FieldState:
                 if st.get('kick'):
                     # ⚠️ WHERE THEY MET, NOT HEAD UP: a kick's rusher is in a seam, beside his man (NFL 0.49 yd), and
                     # placed square in front of him the line closed every seam
-                    if own.get(b.slot) == rs and st.get('boff') is not None:
+                    if own.get(b.slot) == rs and seamLine is not None:
+                        self._dicePlace(b, seamLine[0], seamLine[1], ux, uy, dt, settle)   # his own spot, given ground
+                    elif own.get(b.slot) == rs and st.get('boff') is not None:
                         sx, sy = qb.x + ux * st['depth'], qb.y + uy * st['depth']    # the rusher's held spot
                         self._dicePlace(b, sx + st['boff'][0], sy + st['boff'][1], ux, uy, dt, settle)
                     continue                               # (he holds another man too: that block places him)

@@ -636,7 +636,9 @@ class RushKick(FS.Objective):
         u = _kickUpfield(field)
         bx, by = bp
         self._atTheLine = False
-        if KICK_INTERIOR_HOLDS_LINE and self.seam is not None and self.through:
+        # (a man nobody blocked never wins a rep: past his seam he is held at the line the same -- he was the deepest
+        # interior rusher on most kicks, a median 3.6 yd past the line against the NFL's 1.6)
+        if KICK_INTERIOR_HOLDS_LINE and self.seam is not None and (self.through or self.seamContact(a, field, at) is None):
             # ⚠️ AN INTERIOR MAN WHO WINS COLLAPSES THE LINE, HE DOES NOT RUN FREE AT THE HOLDER (owner, 2026-12-07: *"usually
             # defenders in the middle dont get in that easily. the ball gets tipped at the line over the middle and usually the
             # ones who block it come in from the sides"*). NFL 2020 FGs (`bdb_fg.py`): the deepest interior rusher is a median
