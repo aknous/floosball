@@ -280,7 +280,7 @@ class TheBlock(unittest.TestCase):
         # and a half yards out, the ball over him) blocks it about one time in ten; the same man coming at it, far more
         _t, _s, square = PU.blockChances(*self._field((72.5, 0.0)))[0]
         self.assertLess(square, 0.2)
-        self.assertAlmostEqual(self._odds((72.5, 0.0)), square, delta=0.03)
+        self.assertAlmostEqual(self._odds((72.5, 0.0)), FGM.FG_BLOCK_CLEAN * square, delta=0.03)   # (refit 2026-12-07)
         self.assertGreater(self._odds((72.5, 0.0), vel=(-7.0, 0.0)), 2.0 * self._odds((72.5, 0.0)))
 
     def testALongTryIsBlockedMoreOften(self):

@@ -405,7 +405,7 @@ def kickFieldGoal(field, kicker, holdX, holdY, rng, wind=None):
 # less as it comes off his fingertips (`punt.blockChances` squareness, full odds from `FG_BLOCK_SQUARE` up). Fitted
 # against the NFL's block rate by distance (`FG_ANGLE_SHORT`).
 FG_BLOCK_DICE = True
-FG_BLOCK_CLEAN = 1.0             # the chance a squarely met kick is blocked
+FG_BLOCK_CLEAN = 0.15            # the chance a squarely met kick is blocked (2026-12-07 refit, below: was 1.0)
 FG_BLOCK_SQUARE = 1.0            # squareness from which the full chance applies; under it, in proportion
 # ⚠️ A LONG KICK IS BLOCKED MORE THAN ITS FLIGHT EXPLAINS. The NFL blocks 0.4 / 0.7 / 2.0 / 2.6% at 18-29 / 30-39 / 40-49
 # / 50+, a rise of six and a half times, but its ground tracks say a long kick is not much flatter than a short one (see
@@ -414,13 +414,20 @@ FG_BLOCK_SQUARE = 1.0            # squareness from which the full chance applies
 # `FG_BLOCK_STRAIN`, 1 up to the first share of his range, rising to the last value at the second and held there. Fitted
 # (3,000 kicks a band through the whole play): blocked 0.5 / 0.7 / 1.7 / 2.3%, made 98.8 / 91.8 / 78.0 / 61.6 (NFL 97.8
 # / 92.9 / 76.0 / 61.9).
-FG_BLOCK_STRAIN = (0.45, 0.75, 5.0)
+# ⚠️ REFIT 2026-12-07 (owner, game 243: a free rusher stood at the hold and did not block it). The rush changed under the
+# old fit (a free man runs through the block point, `punt.RushKick.arrive`; interior men hold at the line, `KICK_INTERIOR_
+# MAX_PAST`; the edge ride is the matchup, `FS._kickArcWidth`), and the old fit had gone stale anyway: the harness
+# (`harnessFieldGoal`, real rosters) blocked 1.3 / 3.5 / 3.7 / 4.5% by band. Fitted on 10,000 harness kicks (every chance
+# recorded, the odds searched offline): blocked 0.42 / 0.70 / 2.09 / 2.70% (NFL 0.4 / 0.7 / 2.0 / 2.6). A man at the foot
+# blocks 12% of a short kick and ~70% at the end of the kicker's range; on game 243's 39-yarder, ~27%. Higher odds there
+# need fewer men reaching the foot (a rusher is there on ~2.4% of kicks), not a bigger roll.
+FG_BLOCK_STRAIN = (0.55, 0.75, 6.0)
 # ⚠️ AND A MAN AT THE FOOT IS HIS OWN ROLL. A rusher who has split his seam and stands at the ball as it is struck --
 # within `FG_BLOCK_FOOT_SECONDS` of the kick -- had a chance on 1.2% of kicks at every distance and blocked them all,
 # where the NFL's blockers are a median 4.2 yards from the ball at the kick and only 5 of 61 within 2.5 (`bdb_fg.py`,
 # 2018-20): he is on top of the holder, and the kick is got off around him or goes off his body (designed, fitted).
 FG_BLOCK_FOOT_SECONDS = 0.05
-FG_BLOCK_AT_FOOT = 0.10
+FG_BLOCK_AT_FOOT = 0.12          # (2026-12-07 refit, below; was 0.10)
 
 
 def blockStrain(share) -> float:

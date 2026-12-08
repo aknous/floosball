@@ -3202,6 +3202,9 @@ KICK_DICE_PUSH = float(_os.environ.get('FLOOS_KICK_DICE_PUSH', '0.5'))    # yd/s
 KICK_DICE_MIN_DEPTH = 2.0         # no nearer the block point than this while still held
 # a field goal's edge man ridden round the wing (`fieldgoal.FG_EDGE_ARC`): his apex this far outside the kick, and the pace
 KICK_DICE_ARC_WIDTH = float(_os.environ.get('FLOOS_KICK_DICE_ARC_WIDTH', '4.0'))
+KICK_ARC_SD = float(_os.environ.get('FLOOS_KICK_ARC_SD', '0.45'))         # each rep's luck on the ride's width (`_kickArcWidth`)
+KICK_ARC_DRIVE_EXP = float(_os.environ.get('FLOOS_KICK_ARC_DRIVE_EXP', '1.0'))
+KICK_ARC_MIN, KICK_ARC_MAX = 1.5, 8.0
 KICK_DICE_ARC_YPS = float(_os.environ.get('FLOOS_KICK_DICE_ARC_YPS', '3.0'))
 KICK_DICE_CONTACT = float(_os.environ.get('FLOOS_KICK_DICE_CONTACT', '0.8'))           # yards past chest to chest at which a rusher has reached his protector
 
@@ -21512,11 +21515,22 @@ class FieldState:
                             'depth': pd, 'next': self.clock, 'push': 0.0, 'last': None, 'stopped': 0,
                             'from': self.clock, 'rx': px, 'ry': py, 'kick': True,
                             'edge': DICE_EDGE_ARC and bool(getattr(liveObjective(r), 'edge', False)),
-                            'boff': (best.x - px, best.y - py)}
+                            'boff': (best.x - px, best.y - py), 'arcW': self._kickArcWidth(r, best)}
             r.diceBody = True
             if best.slot not in owner:
                 owner[best.slot] = r.slot
                 best.diceBody = True
+
+    def _kickArcWidth(self, r, b) -> float:
+        """⚠️ HOW WIDE A KICK'S EDGE MAN IS RIDDEN IS THE MATCHUP (owner, 2026-12-07: *"usually the ones who block it come in
+        from the sides"*). Every edge man was ridden to the same apex `KICK_DICE_ARC_WIDTH` outside the kick, so at the kick
+        they stood 4.7-6.0 yards from the ball (p10-p75) where the NFL's spread 3.5-7.3 (`bdb_fg.py`, 4+ wide at the snap):
+        nobody ever turned the corner tight. A quicker man on a weaker wing is ridden narrower (his drive against the wing's
+        hold, to `KICK_ARC_DRIVE_EXP`) and each rep has its own luck (`KICK_ARC_SD`, log-normal)."""
+        drive = escapeDrive(r) / max(1e-6, blockHold(b))
+        luck = (self.rng.gauss(0.0, KICK_ARC_SD) if self.rng is not None else 0.0)
+        w = KICK_DICE_ARC_WIDTH * drive ** (-KICK_ARC_DRIVE_EXP) * _m.exp(luck)
+        return max(KICK_ARC_MIN, min(KICK_ARC_MAX, w))
 
     def _viseMove(self, dt: float):
         """Ride each gunner down the field on his vise and roll his release (`VISE_DICE`)."""
@@ -21643,7 +21657,7 @@ class FieldState:
                 rx, ry = st['rx'], st['ry']
                 side = 1.0 if ry >= qb.y else -1.0
                 kick = bool(st.get('kick'))
-                ax, ay = qb.x, qb.y + side * (KICK_DICE_ARC_WIDTH if kick else DICE_ARC_WIDTH)
+                ax, ay = qb.x, qb.y + side * (st.get('arcW', KICK_DICE_ARC_WIDTH) if kick else DICE_ARC_WIDTH)
                 if rx > ax + DICE_ARC_TURN:
                     tx, ty, sp = ax, ay, (KICK_DICE_ARC_YPS if kick else DICE_ARC_YPS) * min(1.5, 0.5 + 0.5 * drive)
                 else:

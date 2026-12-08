@@ -582,6 +582,10 @@ class Hold(FS.Objective):
         return self.name
 
 
+KICK_INTERIOR_HOLDS_LINE = FS._os.environ.get('FLOOS_KICK_INTERIOR_LINE', '1') not in ('0', 'False')   # (`RushKick.target`)
+KICK_INTERIOR_MAX_PAST = 2.4     # yards past the line an interior field goal rusher gets (NFL p90)
+
+
 class RushKick(FS.Objective):
     """Go and get the punt: to the block point a yard in front of the punter, round whoever is in the way."""
     releases = True                                   # off a protector he works moves, as a pass rusher does
@@ -592,6 +596,13 @@ class RushKick(FS.Objective):
 
     def intent(self, a, field):
         return 'rush the punt'
+
+    def arrive(self, a, field):
+        """⚠️ HE GOES THROUGH THE BLOCK POINT, HE DOES NOT STAND ON IT (owner, 2026-12-07, game 243 Q4 11:14: *"a defender
+        came free into the backfield before the kick and had a great chance to block it and just didnt"*). Braked onto the
+        point a yard in front of the hold as onto a spot, a man free early got there 0.3 s before the kick and stood. Free,
+        he arrives at speed with his hands up; an interior man held at the line (`KICK_INTERIOR_MAX_PAST`) holds there."""
+        return bool(getattr(self, '_atTheLine', False))
 
     def _seamPoint(self, at):
         pts = [at(s) for s in self.seam]
@@ -624,6 +635,17 @@ class RushKick(FS.Objective):
         # converges on the point only as he closes, as a pass rusher keeps his gap (`RushPasser.laneY`).
         u = _kickUpfield(field)
         bx, by = bp
+        self._atTheLine = False
+        if KICK_INTERIOR_HOLDS_LINE and self.seam is not None and self.through:
+            # ⚠️ AN INTERIOR MAN WHO WINS COLLAPSES THE LINE, HE DOES NOT RUN FREE AT THE HOLDER (owner, 2026-12-07: *"usually
+            # defenders in the middle dont get in that easily. the ball gets tipped at the line over the middle and usually the
+            # ones who block it come in from the sides"*). NFL 2020 FGs (`bdb_fg.py`): the deepest interior rusher is a median
+            # 1.6 yards past the line at the kick, p90 2.4; the holder is seven back. Through his seam he drives on no deeper
+            # than `KICK_INTERIOR_MAX_PAST` past the line and gets his hands up there, at his own width.
+            past = (field.los - bx) * u
+            if past > KICK_INTERIOR_MAX_PAST:
+                self._atTheLine = True
+                return (field.los - u * KICK_INTERIOR_MAX_PAST, a.y)
         if self.seamContact(a, field, at) is not None:
             # ⚠️ AN INTERIOR FIELD GOAL RUSHER ATTACKS HIS SEAM, NOT THE KICK (2026-10-02). Aimed at the block point six
             # yards away, his sideways drive was a sliver of his push and the protector's grip ate it: every inside man
