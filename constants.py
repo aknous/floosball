@@ -834,6 +834,7 @@ FOURTH_GO_AGGR_K = 0.8            # log-odds swing from a timid (-1) to a bold (
 # possessions whose first snap is in that window: the share that threw no pass (`Game._halfKneelOut`). Nearer than 65 yards
 # they always push. (Inside his own 15 with 0:30, real teams still threw half the time and used a timeout 44%.)
 HALF_KNEEL_TIME_EDGES = [25, 35, 45]
+DEF_TIMEOUT_HALF_MIN_SECS = 10   # before the half a defense stops the clock only with this much left (`_checkDefensiveTimeout`)
 HALF_KNEEL_RATE = [[0.68, 0.33, 0.05],      # 65-74 yards to go
                    [0.68, 0.28, 0.06],      # 75-84
                    [0.93, 0.50, 0.45]]      # 85+

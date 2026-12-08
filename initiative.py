@@ -3581,6 +3581,11 @@ def _pumpFake(st, best) -> bool:
 LOOK_OFF_OWNED = _os.environ.get('FLOOS_LOOK_OFF_OWNED', '0') not in ('0', 'False')   # (`_lookOff`)
 
 
+LOOKOFF_DOWNFIELD = _os.environ.get('FLOOS_LOOKOFF_DOWNFIELD', '1') not in ('0', 'False')   # (`_lookOff`)
+LOOKOFF_MIN_AHEAD = 2.0          # yards in front of the passer a decoy must be
+LOOKOFF_COMES_BACK = _os.environ.get('FLOOS_LOOKOFF_BACK', '1') not in ('0', 'False')   # (`_throwingMotion`)
+
+
 def _lookOff(state, qb, read, readCheckpoint):
     """A decoy for his eyes while he works `read`, or None: a skilled passer looks off.
 
@@ -3610,6 +3615,12 @@ def _lookOff(state, qb, read, readCheckpoint):
     for r in _screenTargets(state, getattr(state, 'concept', None)):
         a = state.field.get(r['slot'])
         if a is None or r['slot'] == read:
+            continue
+        # ⚠️ A DECOY IS DOWNFIELD (owner, 2026-12-07, game 211 Q2 9:47: *"the QB is facing the wrong direction when they
+        # throw the ball"*). The furthest man by angle from a read out wide was his own back, a yard and a half behind him,
+        # so he turned his hips to his backfield to "look off" the safety. A look-off sells a throw; only a man in front
+        # of him can be one (`LOOKOFF_MIN_AHEAD`).
+        if LOOKOFF_DOWNFIELD and a.x < qb.x + LOOKOFF_MIN_AHEAD:
             continue
         off = abs((_math.atan2(a.y - qb.y, a.x - qb.x) - base + _math.pi) % (2 * _math.pi) - _math.pi)
         if off > far:
@@ -3890,6 +3901,15 @@ def _throwingMotion(state, rng, receiver=None):
     t0 = fld.clock
     obs = getattr(state, '_observer', None)
     q = fld.get('qb')
+    # ⚠️ HE COMES BACK TO HIS MAN TO THROW TO HIM (same report): his hips square to where his eyes show (`Passer.facing`),
+    # and nothing brought them back from a look-off, so the ball left with him facing the decoy and he turned to the
+    # target only after it was gone. The windup starts with his eyes on the man he is throwing to; a defender reading his
+    # eyes sees it then, a reaction later (`readsTheEyes`).
+    job = _fs.liveObjective(q) if q is not None else None
+    if (LOOKOFF_COMES_BACK and receiver is not None and job is not None and hasattr(job, 'shownEyes')
+            and receiver.get('slot') and job.shownEyes != receiver['slot']):
+        job.eyes = job.shownEyes = receiver['slot']
+        job.shownSince = fld.clock
     # ⚠️ HE STEPS INTO THE THROW, AND HIS BODY DECIDES HOW MUCH OF IT HE GETS (owner, 2026-10-13: *"being on the move
     # would have an effect on pass quality ... balance I'm sure will play a part"*, option 2, through balance). A throw's
     # power is partly his legs: through the motion his feet drive toward his man, and the body does what it can --

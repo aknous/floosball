@@ -5404,6 +5404,10 @@ def blockSpot(a, d, at, shade: float = 0.0):
     return (spot[0], spot[1] + shade)
 
 
+ZONE_RALLY = _os.environ.get('FLOOS_ZONE_RALLY', '1') not in ('0', 'False')   # (`Plaster._live`)
+ZONE_RALLY_COMMIT_SPEED = 2.0    # yd/s upfield: the passer is running, not resetting in the pocket
+
+
 @dataclass
 class Plaster(Objective):
     """Stay on your man while the quarterback is still behind the line; pursue once he crosses it.
@@ -5429,8 +5433,30 @@ class Plaster(Objective):
             c = field.get(who) if who else None
             if c is None or c.x >= field.los:
                 self.released = True
+            elif ZONE_RALLY and self._emptyZone() and getattr(c, 'vxs', 0.0) >= ZONE_RALLY_COMMIT_SPEED:
+                # ⚠️ A ZONE WITH NOBODY IN IT COMES UP WHEN HE SEES THE QUARTERBACK GO (owner, 2026-12-07, game 211 Q2
+                # 14:53: *"the defenders who i assume are sitting in zone coverage just stand there while the QB is
+                # running for a 1st down, and react really late"*). Holding until he crosses keeps a receiver covered;
+                # a zone defender with no receiver in his area is covering grass, and he is facing the passer. Traced:
+                # a hook linebacker stood still 1.8 s while the quarterback ran at him, then came 0.6 s after he
+                # crossed. Once the passer is running upfield he comes, after his own reaction. A man defender, or a
+                # zone with a receiver in it, still waits for the line (the throw is still there).
+                seen = getattr(self, '_rallySeen', None)
+                if seen is None:
+                    self._rallySeen = seen = float(getattr(field, 'clock', 0.0))
+                if float(getattr(field, 'clock', 0.0)) >= seen + float(getattr(a, 'reaction', REACTION_SECONDS)):
+                    self.released = True
         self.current = self.after if self.released else self.cover
         return self.current
+
+    def _emptyZone(self) -> bool:
+        """Is his coverage job a zone with nobody in it (`CoverZone.entered`)?"""
+        j, seen = self.cover, set()
+        while j is not None and id(j) not in seen and not isinstance(j, CoverZone):
+            seen.add(id(j))
+            nxt = getattr(j, 'current', None)
+            j = nxt if nxt is not j else None
+        return isinstance(j, CoverZone) and not j.entered
 
     def intent(self, a, field) -> str:
         live = self.current or self.cover     # a report, not a read (see `CheckRelease.intent`)

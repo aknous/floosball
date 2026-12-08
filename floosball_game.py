@@ -3111,7 +3111,12 @@ class Game:
         if self._isGarbageTime(scoreDiff):
             return
         _kind = self._periodEnd()[0]
-        endOfHalf = _kind == 'half'
+        # ⚠️ NOT TO SAVE A SNAP THAT CANNOT SCORE (owner, 2026-12-07, game 211: the Broads, down 7 on their own 29 after a
+        # sack, called a timeout at 0:08 and threw a pick six). The other two timeout decisions ask whether anything is in
+        # reach (`_halfPlayedOut`, `_halfKneelOut`); this one saved the last snap wherever it was. NFL 2019-23, Q2 with 10
+        # seconds or less on the offense's own 39 or deeper: 26 offensive timeouts in five seasons, and 230 of 361 snaps
+        # from there a kneel.
+        endOfHalf = _kind == 'half' and not (self._halfPlayedOut() or self._halfKneelOut())
         endOfGameNeed = _kind in ('game', 'overtime') and scoreDiff <= 0
         # Chess clock: a budget that's GETTING low is a preserve-time situation in
         # ANY quarter — spend a timeout to save the huddle drain.
@@ -3251,6 +3256,13 @@ class Game:
                           or (self.down == downs - 1 and self.yardsToFirstDown >= 7
                               and self.yardsToEndzone > kickReach))
             if not stopLikely:
+                return
+            # ⚠️ AND THE BALL HAS TO COME BACK WITH TIME ON IT (owner, 2026-12-07, game 195: *"the sand dollars called a
+            # timeout while on defense with 2 seconds left"*, before the Broads' punt). The stop buys his offense the
+            # time after the change of possession; with a punt or a play still to run first, under this there is none.
+            # NFL 2019-23, Q2 defensive timeouts before a punt: none with 0-5 s left, 6 at 6-10 s, 14 at 11-15 s.
+            from constants import DEF_TIMEOUT_HALF_MIN_SECS
+            if secs < DEF_TIMEOUT_HALF_MIN_SECS:
                 return
         if secs > threshold:
             return
@@ -7838,7 +7850,10 @@ class Game:
         sd = (self.homeScore - self.awayScore) if isHome else (self.awayScore - self.homeScore)
         if q == 4 and sd <= 0 and secs <= 150 and not self._isGarbageTime(sd) and not self._scoresLast():
             return True                       # 2-minute drill: need to score, no clock to waste (unless it has time to score last)
-        if q == 2 and secs <= 120 and sd < 14 and not self._halfKneelOut() and not self._scoresLast():
+        # ⚠️ NOT WHEN NOTHING IS IN REACH (`_halfPlayedOut`, owner 2026-12-07, game 195: the Broads, up 11 on their own 13
+        # with 0:20 left, went no-huddle and threw). The timeouts and the run's clock cut already asked it; the hurry did not.
+        if (q == 2 and secs <= 120 and sd < 14 and not self._halfKneelOut() and not self._scoresLast()
+                and not self._halfPlayedOut()):
             return True                       # end-of-half push: score before the break (unless he lets it run out, or has time to score last)
         return False
 

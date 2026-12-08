@@ -4339,8 +4339,12 @@ body.kitroom .wrap { max-width: 1320px; }
       const side = team === offTeam ? -1 : 1, dirOff = f.dir;
       return { X: gather.X + side * dirOff * (2 + hash(k, 7) * 5), Z: e.Z * 0.6 + gather.Z * 0.4 + (hash(k, 8) - 0.5) * 6 };
     });
-    // a score: the flag, or a carrier who is across the goal line he attacks when the whistle goes
-    const crossed = carrier >= 0 && isScrimmage(f) && out[carrier].fx >= 99.5;
+    // a score: the engine's word for it -- the touchdown flag, or a two-point try that was good (`conversionPoints`).
+    // ⚠️ NOT WHERE HIS BODY IS (owner, 2026-12-07, game 200 Q4 1:48: *"the viewer showed the RB runnign into the endzone,
+    // but they were marked down at the 1"*). A carrier whose body was at the 99.5 when the whistle went counted as across,
+    // and the touchdown run-on took him into the end zone, though the ball was down inches short. It is the ball that
+    // scores, and the engine knows where it was.
+    const crossed = carrier >= 0 && isScrimmage(f) && (p.conversionPoints || 0) > 0;
     const scorer = (p.isTouchdown || crossed) && carrier >= 0 ? carrier : -1;
     let runIn = null;
     if (scorer >= 0) {
