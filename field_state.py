@@ -11007,7 +11007,14 @@ AVOID_EASE_YARDS = 3.0    # he aims round a body no closer than this, so he ease
 # to squeeze through"*). Blocks and tackles are not incidental and keep the full body
 # (`resolveContact`, the tackle contest). `False` is the old law exactly.
 BODIES_SLIP = True
-BODY_DEPTH = 0.25         # half a man's depth chest to back, in pads (`BODY_RADIUS` is half his shoulders)
+BODIES_RELATIVE = _os.environ.get('FLOOS_BODIES_RELATIVE', '1') not in ('0', 'False')   # (`resolveBodies`)
+# ⚠️ A MAN CLOSING ON THE BACK OF SOMEONE HE IS NOT TRYING TO HIT COMES UP BESIDE HIM (owner, 2026-12-08: *"if they're
+# going to collide, they shift slightly so they dont actually collide and just be side by side"*). The reflex never
+# steered round the man a defender is covering (his goal), so a corner gaining on his receiver ran up his back. Going
+# the same way and closing on him, he now aims at his shoulder instead (`_steerAround`); not the ball carrier, whom a
+# tackler means to hit, and not a blocker's man.
+COME_ALONGSIDE = _os.environ.get('FLOOS_COME_ALONGSIDE', '1') not in ('0', 'False')
+BODY_DEPTH = 0.25        # half a man's depth chest to back, in pads (`BODY_RADIUS` is half his shoulders)
 SQUEEZE_MIN_SPEED = 1.0   # yards a second: moving at least this fast, a man free to turn can squeeze
 
 
@@ -11087,12 +11094,19 @@ def resolveBodies(a, b, yields=None) -> None:
         # with the right of way (`yields`) is not stopped at all -- the other gives way to him.
         van = a.vxs * nx + a.vys * ny
         vbn = b.vxs * nx + b.vys * ny
-        if van > 0.0 and yields is not b:
-            a.vxs -= van * nx
-            a.vys -= van * ny
-        if vbn < 0.0 and yields is not a:
-            b.vxs -= vbn * nx
-            b.vys -= vbn * ny
+        # ⚠️ "INTO THE OTHER" IS FASTER THAN THE OTHER IS GOING AWAY (owner, 2026-12-08, game 450 Q3 7:18: *"as they get
+        # too close they seem to abruptly slow down"*). Each man's whole speed along the line between them was taken,
+        # which is right against a man standing still and wrong against one running away: a corner at 7.2 yd/s who
+        # touched the back of a receiver at 6.6 stopped dead (7.2 -> under 1 in a slice, against grip of ~8 yd/s^2) and
+        # the receiver caught it 3.8 yards clear for an 85-yard score. Now he is held to the other man's pace along
+        # that line -- the 0.6 he was closing by -- and a head-on meeting or a man run into standing still is as before.
+        aKeep, bKeep = (max(vbn, 0.0), min(van, 0.0)) if BODIES_RELATIVE else (0.0, 0.0)
+        if van > aKeep and yields is not b:
+            a.vxs -= (van - aKeep) * nx
+            a.vys -= (van - aKeep) * ny
+        if vbn < bKeep and yields is not a:
+            b.vxs -= (vbn - bKeep) * nx
+            b.vys -= (vbn - bKeep) * ny
     elif pbn < pan:                              # closing on each other
         common = (ma * pan + mb * pbn) / (ma + mb)
         van = a.vxs * nx + a.vys * ny
@@ -23288,7 +23302,12 @@ class FieldState:
             if b.slot == a.engagedWith or self._meshPair(a, b):
                 continue
             if b.side != a.side and (b.x - gx) ** 2 + (b.y - gy) ** 2 < AVOID_GOAL_YARDS ** 2:
-                continue
+                # ...unless he is overtaking a man he is not out to hit: then he comes up beside him (`COME_ALONGSIDE`)
+                bAway = b.vxs * ux + b.vys * uy
+                if not (COME_ALONGSIDE and b.slot != self.ballCarrier and bAway > 0.0
+                        and a.vxs * ux + a.vys * uy > bAway
+                        and not isJob(a, 'RunBlock', 'LeadBlock', 'PassBlock', 'ProtectPocket')):
+                    continue
             lateral = -bx * uy + by * ux
             if abs(lateral) >= 2.0 * BODY_RADIUS:
                 continue

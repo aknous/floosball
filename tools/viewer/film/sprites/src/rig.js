@@ -334,6 +334,14 @@
     // a one-armed punch; it now reaches the same distance two rows higher, and the near arm is level and a whole arm long (8)
     // where the second frame's was 9 (the audit, 2026-11-18)
     block: [P_(2, 3, [-2, -6, 0], [2, 3, 0], [11, -3], [5, -1]), P_(3, 3, [-2, -7, 0], [2, 2, 0], [12, -3], [6, -1])],
+    // ⚠️ AN ENGAGED MAN ON THE MOVE KEEPS HIS FEET GOING (owner, 2026-12-08: *"on the pass rush, i often see blockers and
+    // rusher colliding and then just sliding backwards, their legs dont move at all"*). The block is two still frames, and a
+    // pair locked up moves at a median 2 yd/s in a pass rush (a tenth over 4), so the blocker slid back and the rusher slid
+    // after him on planted feet. The block's body and hands on short chop steps, the stagger kept: each foot plants ahead,
+    // is driven back under him, lifts and steps up again, the two half a cycle apart. Played forward for a man driving into
+    // his man; the page plays it backward for one giving ground, so the lifted foot steps back (`film_views.html` `blockStep`).
+    blockStep: [P_(2, 3, [-2, -7, 0], [2, 5, 0], [11, -3], [5, -1]), P_(2, 3, [-2, -5, 3], [2, 3, 0], [11, -3], [6, -1]),
+                P_(2, 3, [-2, -4, 0], [2, 2, 0], [12, -3], [5, -1]), P_(2, 3, [-2, -5, 0], [2, 3, 3], [11, -3], [6, -1])],
     throw: [P_(-1, 0, [-2, -4, 0], [2, 4, 0], [3, 3], [-5, -5], { ball: true }), P_(2, 0, [-2, -5, 1], [2, 4, 0], [-3, 4], [6, -4])],
     // ⚠️ REACH IS FOUR FRAMES: WHERE THE BALL IS, AND WHETHER HE IS MOVING (owner, 2026-11-18: *"what is reach used for?
     // reaching for a catch out in front?"*, then *"yes lets do all three"* heights). It was one frame, arms straight
@@ -721,7 +729,7 @@
   ];
   // the sheet's rows, in the page's order; the new rows go last so no existing row moves
   const ROWS = ['stand', 'run', 'walk', 'block', 'throw', 'reach', 'celebrate', 'kneel', 'dive', 'down',
-    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold', 'set', 'ready', 'backpedal'];
+    'stiffarm', 'juke', 'spin', 'hurdle', 'leap', 'stretch', 'pumpfake', 'swipe', 'jog', 'runCarry', 'jogCarry', 'stance', 'kick', 'punt', 'hold', 'set', 'ready', 'backpedal', 'blockStep'];
   // ⚠️ NO BLACK PIXEL IS LEFT INSIDE THE JERSEY (owner, 2026-11-18: *"the road whites have random black pixels on the chest
   // and arms"*). Every part throws its outline into the empty cells round it, so where two parts meet at a corner (the
   // top of a forearm leaving the chest, the step under the pads, the ball against the body, the lineman's arm against

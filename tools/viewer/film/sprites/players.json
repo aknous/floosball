@@ -572,6 +572,11 @@
       "name": "downAway",
       "row": 104,
       "frames": 1
+    },
+    {
+      "name": "blockStep",
+      "row": 105,
+      "frames": 4
     }
   ],
   "keys": {
