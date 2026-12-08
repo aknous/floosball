@@ -1115,8 +1115,23 @@ body.kitroom .wrap { max-width: 1320px; }
   // ⚠️ ONE SCALE FOR HEIGHT: a man is 27 px tall for ~2.05 yd, so a ball in the air rises 13 px a yard -- a ball at his chest
   // is drawn at his chest. 960x540 with 17.4 px a yard along keeps the framing sideline to sideline and puts a 11-px-wide
   // man at 0.63 yd, a real man's width (at 640x360 he was 0.95 yd and the line hid 70% of itself).
-  let PW = 960; const PH = 540, S = 17.4, K = 0.46, TOP = 100;                // px a yard along; across is squashed by K
-  const HB = 13.0;                                                       // px a yard of height, the players' own scale
+  // ⚠️ PROTOTYPE, OPT-IN (owner, 2026-12-08: keep the players the size they are and un-squash the field so separation reads
+  // right). `#...&fk=0.69` replaces the across-the-field squash K (0.46: 8 px a yard across against 17.4 along, so a 27-px
+  // man covers ~3.4 yd of the field's width and a near miss reads as a hit). The world gets taller (`PHW`), the stadium's
+  // field band is stretched to it (`drawOverhead`), and the camera follows the play up and down. Without it, nothing changes.
+  // ⚠️ PROTOTYPE, OPT-IN (owner, 2026-12-08: *"I'm ok with not having as much of the field on the screen long ways, but we
+  // should zoom the camera out so that both sidelines are visible. I only want the camera to pan, not tilt"*). `#...&zoom=1.5`
+  // draws the WORLD that much bigger both ways -- yards along (`S`), the stands (`TOP`), a yard of height (`HB`), the
+  // stadium art (nearest-neighbour) -- with the camera angle (`K`) unchanged and the players, the ball and the plates at
+  // their own size, so the men take up less of the field. The broadcast's screen grows as much taller (`fitBroadcast`) to
+  // hold both sidelines, and the camera only pans along. `zoom` wins over `fk`. Without it, nothing changes.
+  const ZM = (() => { const v = parseFloat(new URLSearchParams(location.hash.slice(1)).get('zoom')); return v > 1 && v <= 2.5 ? v : null; })();
+  const FK = ZM ? null : (() => { const v = parseFloat(new URLSearchParams(location.hash.slice(1)).get('fk')); return v > 0.46 && v <= 1.2 ? v : null; })();
+  const Z0 = ZM || 1;                                                    // the world's scale (1: as drawn)
+  let PW = 960; const PH = 540, S = 17.4 * Z0, K = FK || 0.46, TOP = 100 * Z0;   // px a yard along; across is squashed by K
+  const FK_R = FK ? FK / 0.46 : 1;                                       // how far the field band is stretched
+  const PHW = ZM ? Math.round(PH * ZM) : FK ? Math.round(TOP + (PH - TOP) * FK_R) : PH;   // the world's height (the screen's stays PH)
+  const HB = 13.0 * Z0;                                                  // px a yard of height, the players' own scale
   // ⚠️ THE GOALPOSTS ARE EDGE-ON TO THIS CAMERA: across the field and up are both up the screen, so a post drawn as it
   // stands is one pole, and a ball between the uprights and over the bar looks the same as one wide or short. The sun
   // separates them: a shadow lays height along the field, so the posts throw an H on the grass and the ball's shadow,
@@ -1161,6 +1176,7 @@ body.kitroom .wrap { max-width: 1320px; }
     const cs = getComputedStyle(screen), border = parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth);
     const availW = stage.clientWidth - border;
     const availH = window.innerHeight - parseFloat(ws.paddingTop) - parseFloat(ws.paddingBottom) - (bugEl ? bugEl.offsetHeight : 0) - border;
+    // (zoomed or not, the box is the broadcast's own 16:9 down to B_WIDEST: the zoom crops the stands, `prepareView`)
     let w = Math.min(availW, B_MAX_W), h = Math.min(availH, w * 9 / 16);
     if (h < w / B_WIDEST) w = h * B_WIDEST;
     w = Math.max(320, Math.floor(w)); h = Math.max(140, Math.floor(h));
@@ -1169,7 +1185,7 @@ body.kitroom .wrap { max-width: 1320px; }
     screen.style.aspectRatio = 'auto'; screen.style.width = w + 'px'; screen.style.height = h + 'px';
     if (bugEl) bugEl.style.width = (w + border) + 'px';
     pix.width = cw; pix.height = ch; pix.style.width = w + 'px'; pix.style.height = h + 'px';
-    DS0 = ch / PH; fitS = DS0; DS = Math.ceil(DS0 - 1e-6); PW = cw / DS0; VH = PH;
+    DS0 = ch / (ZM ? PH : PHW); fitS = DS0; DS = Math.ceil(DS0 - 1e-6); PW = cw / DS0; VH = ZM ? PH : PHW;
     return true;
   }
   function fitPix() {
@@ -1215,18 +1231,18 @@ body.kitroom .wrap { max-width: 1320px; }
   }
   function setScale(full) {
     DS = full ? DS0 : zoomDS();
-    PW = Math.floor(pix.width / DS); VH = Math.min(PH, Math.floor(pix.height / DS));
+    PW = Math.floor(pix.width / DS); VH = Math.min(PHW, Math.floor(pix.height / DS));
     if (full) { camY = 0; camYv = 0; }
     pg.setTransform(DS, 0, 0, DS, 0, -Math.round(camY * DS)); pg.imageSmoothingEnabled = false;
   }
   const aimZ = m => m.ball ? m.ball.Z : m.carrier >= 0 ? m.P[m.carrier].Z : 0;
   function cameraY(m, dt, tz) {                                         // dt null: straight there (a still frame)
-    if (VH >= PH) { camY = 0; camYv = 0; }
+    if (VH >= PHW) { camY = 0; camYv = 0; }
     else {
       const zt = tz != null ? tz : state.phase === 'post' && END ? END.gather.Z : aimZ(m);
       const aim = oy(zt) - 13;                                            // his middle, not his feet
       const mid = dt == null ? aim : holdAim(camYv + VH / 2, aim, VH * DZ_Y);
-      const want = Math.max(0, Math.min(PH - VH, mid - VH / 2));
+      const want = Math.max(0, Math.min(PHW - VH, mid - VH / 2));
       camYv = dt == null ? want : camYv + (want - camYv) * Math.min(1, dt * 3);
       camY = sn(camYv);
     }
@@ -1254,7 +1270,7 @@ body.kitroom .wrap { max-width: 1320px; }
     // ⚠️ NO CLOSER THAN 1.7x (owner, 2026-10-23: *"I think it zooms in too far, can we make the max zoom around 1.7?"*)
     const want = Math.max(DS0, Math.min(DS0 * FIT_MAX, pix.width / wArt, pix.height / hArt));
     fitS = !fitS || dt == null ? want : fitS + (want - fitS) * Math.min(1, dt * 1.2);
-    DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
+    DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PHW, pix.height / fitS);
     FITC = { X: (x0 + x1) / 2, Z: (z0 + z1) / 2 };
   }
   // one camera step for a frame or a still: the scale, then along the field, then across it
@@ -1279,15 +1295,31 @@ body.kitroom .wrap { max-width: 1320px; }
   function prepareView(m, dt, targetX) {
     const kc = kickCamOn();
     if (BROADCAST) {
-      fitS = kc ? pix.height / PH : pix.height / PH * B_ZOOM;
-      DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS);
+      // ⚠️ ZOOMED, THE SAME 16:9 BOX, THE STANDS CROPPED (owner, 2026-12-08: zoom 1.2, *"I dont like that the viewer gets
+      // more square"*). The box and the men's size are the default's; the view's bottom sits just under the near sideline
+      // and its top shows what of the stands fits above the far one. Where the field and both sideline bands do not fit
+      // the default's rows (1.2: ~526 rows against 510), the view takes the rows it needs and draws that much smaller.
+      let zoomBot = null;
+      if (ZM && !kc) {
+        const top = oy(-HALF) - 4 * Z0 - 2, bot = Math.min(PHW, oy(HALF) + 4 * Z0 + 4);   // both sideline bands, a margin
+        const rows = Math.max(PH / B_ZOOM, bot - top);
+        fitS = pix.height / rows; zoomBot = bot;
+      } else fitS = kc ? pix.height / PH : pix.height / PH * B_ZOOM;
+      DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PHW, pix.height / fitS);
       const halfB = PW / 2 / S;
       const follow = state.phase === 'live';                              // during a play it holds; between plays it settles
       const wantB = dt == null ? targetX : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
       camX.v = dt == null ? wantB : camX.v + (follow ? (wantB - camX.v) * Math.min(1, dt * 3)
         : Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (wantB - camX.v) * Math.min(1, dt * SETTLE_RATE))));
       camX.v = Math.max(halfB - 6, Math.min(120 - halfB + 6, camX.v));
-      camY = camYv = kc ? 0 : Math.max(0, PH - VH);                     // the whole field's height, held (`B_ZOOM`)
+      if (FK && !kc) {                                                   // the taller field: follow the play up and down (`cameraY`)
+        const zt = state.phase === 'post' && END ? END.gather.Z : aimZ(m);
+        const aim = oy(zt) - 13;
+        const mid = dt == null ? aim : holdAim(camYv + VH / 2, aim, VH * DZ_Y);
+        const wantY = Math.max(0, Math.min(PHW - VH, mid - VH / 2));
+        camYv = dt == null ? wantY : camYv + (wantY - camYv) * Math.min(1, dt * 3);
+        camY = sn(camYv);
+      } else camY = camYv = kc ? 0 : zoomBot != null ? Math.max(0, zoomBot - VH) : Math.max(0, PH - VH);   // held: no tilt
       return true;
     }
     // ⚠️ A FIXED 1.2x (owner, 2026-10-23: *"can we try just a static 1.2 zoom?"*): drawn the Players way (off the screen at the
@@ -1295,7 +1327,7 @@ body.kitroom .wrap { max-width: 1320px; }
     const zv = ($('zoom') || {}).value, fixed = zv === 'z12' ? 1.2 : 0;
     const fitOn = !kc && (zv === 'fit' || fixed > 0) && !(DS0 % 1);
     let tz = null;
-    if (fitOn && fixed) { fitS = DS0 * fixed; DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PH, pix.height / fitS); }
+    if (fitOn && fixed) { fitS = DS0 * fixed; DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PHW, pix.height / fitS); }
     else if (fitOn) { fitFrame(m, dt); targetX = FITC.X; tz = FITC.Z; }
     else { fitS = 0; setScale(kc); }
     const half = PW / 2 / S;
@@ -1389,13 +1421,13 @@ body.kitroom .wrap { max-width: 1320px; }
   }
   const fxStep = (name, age) => Math.floor(age * 1000 / FXM[name].ms);
   function paintBg() {
-    const W = Math.ceil(140 * S), c = document.createElement('canvas'); c.width = W; c.height = PH;
+    const W = Math.ceil(140 * S), c = document.createElement('canvas'); c.width = W; c.height = PHW;
     const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
     const X = x => Math.round((x + 10) * S);
     g.fillStyle = '#0f1a2e'; g.fillRect(0, 0, W, TOP);
     const hues = ['#334155', '#475569', '#64748b', '#1e293b', R.home.color, R.away.color, '#94a3b8'];
     for (let i = 0; i < W * 10; i++) { g.fillStyle = hues[(i * 7919) % hues.length]; g.fillRect((i * 104729) % W, 5 + (i * 1299709) % (TOP - 16), 2, 3); }
-    g.fillStyle = '#1b4d1e'; g.fillRect(0, TOP - 6, W, PH - TOP + 6);
+    g.fillStyle = '#1b4d1e'; g.fillRect(0, TOP - 6, W, PHW - TOP + 6);
     const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF));
     for (let yd = 10; yd < 110; yd += 5) { g.fillStyle = ((yd / 5) % 2) ? '#3a8f3a' : '#348534'; g.fillRect(X(yd), fy0, X(yd + 5) - X(yd), fy1 - fy0); }
     [[0, R.home, -1], [110, R.away, 1]].forEach(([x0, t, rot]) => {
@@ -1415,7 +1447,7 @@ body.kitroom .wrap { max-width: 1320px; }
     [[20, '10'], [30, '20'], [40, '30'], [50, '40'], [60, '50'], [70, '40'], [80, '30'], [90, '20'], [100, '10']].forEach(([x, s]) => {
       g.fillText(s, X(x), Math.round(oy(HALF - 10))); g.fillText(s, X(x), Math.round(oy(-HALF + 10)));
     });
-    g.fillStyle = '#163f19'; g.fillRect(0, fy1 + 3, W, PH - fy1 - 3);
+    g.fillStyle = '#163f19'; g.fillRect(0, fy1 + 3, W, PHW - fy1 - 3);
     bg = c;
   }
 
@@ -2197,7 +2229,7 @@ body.kitroom .wrap { max-width: 1320px; }
     return pose + '0';
   }
 
-  const STANDS_Y1 = TOP - 30;                                          // the stadium image's stands end at its front wall
+  const STANDS_Y1 = TOP - 30 * Z0;                                          // the stadium image's stands end at its front wall
   // ── the far sideline: two team areas, the coaches, the chain crew ─────────────────────────────────────────────
   // ⚠️ IT LIVES ON THE PAGE, NOT IN THE STADIUM IMAGE (owner, 2026-10-23: *"the sideline needs coaches and some movement,
   // along with the chain gang and moving the chains every play"*). The stadium had a bench of players and two down markers
@@ -2377,7 +2409,8 @@ body.kitroom .wrap { max-width: 1320px; }
         const sec = sx / SEC;
         if (sh(sec, 3) > Math.min(1, 0.3 + lv.amt * 0.3)) continue;
         const fr = cheer[Math.floor(now * 4.5 + sh(sec, 5) * 2) % 2], w = Math.min(SEC, fr.width - sx);
-        g.drawImage(fr, sx, 0, w, fr.height, sx - camPx, 0, w, fr.height);
+        const fh = FK ? Math.min(TOP, fr.height) : fr.height;            // (a stretched field: the stands only)
+        g.drawImage(fr, sx, 0, w, fh, sx - camPx, 0, w, fh);
       }
     }
     const c0 = Math.floor(camPx / CW) - 1, c1 = Math.ceil((camPx + PW) / CW) + 1;
@@ -2421,10 +2454,21 @@ body.kitroom .wrap { max-width: 1320px; }
     if (KICK) KICK.heldNow = false;
     camPx = sn((camX.v + 10) * S - PW / 2);
     const f = film(), g = pg, p = R.plays[state.idx];
-    g.drawImage(stad || bg, -camPx, 0);
+    if (FK && stad) {                                                   // the stands as drawn, the field band stretched (`FK`)
+      g.drawImage(stad, 0, 0, stad.width, TOP, -camPx, 0, stad.width, TOP);
+      g.drawImage(stad, 0, TOP, stad.width, stad.height - TOP, -camPx, TOP, stad.width, Math.round((stad.height - TOP) * FK_R));
+    } else if (ZM && stad) {                                            // the stadium drawn the zoom's size, nearest-neighbour (`ZM`)
+      g.imageSmoothingEnabled = false;
+      g.drawImage(stad, -camPx, 0, stad.width * ZM, stad.height * ZM);
+    } else g.drawImage(stad || bg, -camPx, 0);
     const T0 = effectTime(), lvPlay = crowdLevel(T0), lvRally = rallyLevel(), lv = lvRally.amt > lvPlay.amt ? lvRally : lvPlay;
-    drawCrowd(g, lv);
-    drawSideline(g, T0, lv);
+    if (ZM) {                                                            // the crowd in the stands' own pixels, scaled with them
+      const cp = camPx, pw = PW;
+      camPx = cp / ZM; PW = pw / ZM;
+      g.save(); g.scale(ZM, ZM); drawCrowd(g, lv); g.restore();
+      camPx = cp; PW = pw;
+    } else drawCrowd(g, lv);
+    if (!ZM) drawSideline(g, T0, lv);       // (zoomed, the far sideline's people stand above the crop: only their legs would show)
     const fy0 = Math.round(oy(-HALF)), fy1 = Math.round(oy(HALF)), px = X => sn(ox(X)), py = Z => sn(oy(Z));
     if (f.kind !== 'kickoff') { g.fillStyle = 'rgba(56,189,248,.9)'; g.fillRect(px(toX(f.los / 10, f.dir)) - 1, fy0, 3, fy1 - fy0); }
     if ((f.kind === 'run' || f.kind === 'pass') && p.down > 0 && !isGoal(p)) {

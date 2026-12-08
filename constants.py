@@ -5475,6 +5475,14 @@ FINAL_SNAP_SECS = 2
 # (`_classifyTempoIntent` 'setupFG'; the coach's clock IQ moves it up to 2s either way).
 # The kick takes 4-6s and a kickoff takes no time, so the kick ends the game.
 FG_DRAIN_SNAP_TARGET_SECS = 3
+# ⚠️ A FIELD GOAL UNIT HAS TO GET ON THE FIELD (owner, 2026-12-08, game 323 Q2: *"they ran a play with about 10 seconds left,
+# the clock didnt stop, they didnt take a timeout ... then there was a camera cut and the FG unit was out and they kicked the
+# FG as the time ran down. ... a FG attempt cant be part of a hurry up offense. what they should have done is taken their
+# last timeout"*). On a running clock the kicking unit runs on, sets and snaps -- the NFL's fire drill, 12-15 s at its
+# fastest. The kick's pre-snap is at least this (`Game.calculatePreSnapTime`), it is no longer squeezed in under the clock,
+# and short of it a team with a timeout calls it (`Game._maybeCallTimeoutToSaveSnap`).
+FG_FIRE_DRILL = _os.environ.get('FLOOS_FG_FIRE_DRILL', '1') not in ('0', 'False')
+FG_FIRE_DRILL_SECS = int(_os.environ.get('FLOOS_FG_FIRE_DRILL_SECS', '13'))
 
 # "There is no snap after this one" — the window `_lastSnapBeforeBreak` uses to take a
 # makeable end-of-half field goal on ANY down (`downsPerSeries` is mutable, 3 to 5, so

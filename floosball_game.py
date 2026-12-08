@@ -3074,8 +3074,21 @@ class Game:
         # time on the clock, so a timeout here only hands the opponent the seconds it saves:
         # a tied team kicking at 0:14 stopped the clock and gave back ~9. It is still
         # spent when the dead-ball administration alone would run the clock out.
+        from constants import FG_FIRE_DRILL, FG_FIRE_DRILL_SECS
+        _kick = getattr(self.play, 'playType', None) is PlayType.FieldGoal
+        _drill = (FG_FIRE_DRILL_SECS if (FG_FIRE_DRILL and _kick) else 0)
         if (self._kickDrainsClock()
-                and self.gameClockSeconds > DEAD_BALL_ADMIN_SECONDS + 1):
+                and self.gameClockSeconds > DEAD_BALL_ADMIN_SECONDS + _drill + 1):
+            return                            # (with the fire drill: the unit gets on and set before it runs out)
+        from constants import FG_DRAIN_SNAP_TARGET_SECS as _target
+        if _drill and self._kickDrainsClock() and self.gameClockSeconds > DEAD_BALL_ADMIN_SECONDS + _target:
+            # ⚠️ NOT NOW: AT THE KICK'S TARGET (`FG_DRAIN_SNAP_TARGET_SECS`). Called at once (0:14) the kick came from a
+            # stopped 0:14 and the opponent got the time it left; the NFL runs it down, calls the timeout with a few
+            # seconds left and brings the unit on during it. The pre-snap drains to the target and the timeout follows
+            # (`_preSnapClock`); with none left the fire drill has to fit or there is no kick.
+            _home = self.offensiveTeam == self.homeTeam
+            if (self.homeTimeoutsRemaining if _home else self.awayTimeoutsRemaining) > 0:
+                self._timeoutAtKickTarget = True
             return
         # ⚠️ CHECK NO-HUDDLE BEFORE SPENDING A TIMEOUT. Standing at the line is the cheaper
         # way to save a snap, and it is free. Without this the offense burns its timeouts
@@ -3084,7 +3097,8 @@ class Game:
         # Only spend one when even the no-huddle snap does not fit.
         # ⚠️ Chess clock is exempt: there the timeout is not saving the SNAP, it is
         # preserving the possession BUDGET, which no amount of tempo can do.
-        if (self._isNoHuddle() and getattr(self.format, 'key', '') != 'chess_clock'):
+        if (self._isNoHuddle() and getattr(self.format, 'key', '') != 'chess_clock'
+                and not (FG_FIRE_DRILL and _kick)):   # a kicking unit does not snap from a no-huddle
             from constants import LAST_SNAP_LIVE_SECS
             # ⚠️ Plus dead-ball administration: this runs just ABOVE the pre-snap block that
             # charges it, so "does the snap still fit without a timeout" has to include it.
@@ -5328,6 +5342,10 @@ class Game:
             self.consumeGameTime(preSnapTime)
             self._inPreSnap = False
             self.checkTwoMinuteWarning()
+            if getattr(self, '_timeoutAtKickTarget', False):
+                self._timeoutAtKickTarget = False
+                if self.gameClockSeconds > 0:
+                    self._callTimeout(self.offensiveTeam == self.homeTeam)   # run down to the kick, then the unit comes on
 
             # Check if clock expired during pre-snap
             if self.gameClockSeconds <= 0:
@@ -16014,7 +16032,14 @@ class Game:
         # a decided last-second kick would never get off. Cap the pre-snap at one tick under
         # the clock so the snap always happens with time still on it. (Teams that still hold
         # a timeout are handled earlier by _maybeCallTimeoutToSaveSnap; this covers the rest.)
-        if (self.play is not None and 0 < self.gameClockSeconds <= finalTime
+        from constants import FG_FIRE_DRILL, FG_FIRE_DRILL_SECS
+        _drillKick = (FG_FIRE_DRILL and self.play is not None and self.play.playType is PlayType.FieldGoal)
+        if _drillKick and getattr(self, '_timeoutAtKickTarget', False):
+            from constants import FG_DRAIN_SNAP_TARGET_SECS
+            finalTime = max(0, self.gameClockSeconds - FG_DRAIN_SNAP_TARGET_SECS)   # run down; the timeout brings the unit on
+        elif _drillKick:
+            finalTime = max(finalTime, FG_FIRE_DRILL_SECS)    # the kicking unit on, set and snapping (`FG_FIRE_DRILL`)
+        if (self.play is not None and 0 < self.gameClockSeconds <= finalTime and not _drillKick
                 and self.play.playType in (PlayType.FieldGoal, PlayType.Pass, PlayType.Run)):
             finalTime = max(0, self.gameClockSeconds - 1)
         finalTime = self._clampToFrameBuzzer(finalTime)
