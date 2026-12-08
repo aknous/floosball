@@ -482,11 +482,19 @@ def artUrls(home, away, base='/api'):
     if not artReady(home, away):
         return None
     url = '%s/film/art/%s_%s/' % (base, home, away)
-    fx = json.load(open(os.path.join(ASSET_DIR, '%s_%s' % (home, away), 'fx.json')))
-    fx['image'] = url + 'fx.png'
+    d = os.path.join(ASSET_DIR, '%s_%s' % (home, away))
+    fx = json.load(open(os.path.join(d, 'fx.json')))
+    # ⚠️ EACH FILE'S URL CARRIES WHEN IT WAS DRAWN (2026-12-07, the sidelines redrawn): the art is served for a day
+    # (`/api/film/art`), so a stadium drawn again under the same name stayed the old one in any browser that had it
+    def v(f):
+        try:
+            return '%s%s?v=%d' % (url, f, int(os.path.getmtime(os.path.join(d, f))))
+        except OSError:
+            return url + f
+    fx['image'] = v('fx.png')
     return {'fx': fx,
-            'bgs': [url + 'bg%d.webp' % t for t in range(6)] + [url + f for f in CHEER_FILES],
-            'kicks': [url + f for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]]}
+            'bgs': [v('bg%d.webp' % t) for t in range(6)] + [v(f) for f in CHEER_FILES],
+            'kicks': [v(f) for f in ['kick%d.webp' % t for t in range(6)] + ['kick0d.webp'] + ['kicktop%d.webp' % t for t in (3, 4, 5)]]}
 
 
 def watchPage(game, base='/api', poll=2.0) -> str:

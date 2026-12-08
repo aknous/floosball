@@ -3914,6 +3914,109 @@ def routeAround(a, field, at, goal, blockingJobs=('PassBlock', 'ProtectPocket', 
     return (gx - uy * bend * 0.9, gy + ux * bend * 0.9)
 
 
+# ⚠️ A PURSUER TAKES THE CLEAREST WAY TO THE BALL, NOT THE ONE ROUND THE FIRST BLOCKER (owner, 2026-12-07, game 147 Q3
+# 9:24: *"the defenders took a weird path to the runner, choosing to run through a crowd instead of getting in the lane the
+# runner was looking to go through"*; *"not steering into a clump is probably the big one. when pursuing the runner take
+# the most unobstructed path"*). `routeAround` sees only offensive blockers and bends round the first of them, so a free
+# safety ran at a clump of a tight end, a tackle and two of his own linemen, dropped from 7.4 to 1.5 yd/s among them and
+# stood there a second while the back went by three yards outside. Unengaged, a man chasing the carrier now prices a
+# handful of ways there -- straight, or through a point swung `PURSUIT_PATH_SWINGS` yards to either side at the first body
+# on his line -- by the yards they cost plus `PURSUIT_PATH_CROWD` for every yard a body (anyone's, his own men and men on
+# the ground too) intrudes on it, and takes the cheapest; he keeps the side he chose while it is nearly as good
+# (`PURSUIT_PATH_KEEP`), so he does not weave. Engaged, the bend round his blocker (`routeAround`) is how he sheds and is
+# unchanged. ⚠️ OFF: MEASURED, IT HELPS THE OFFENSE (4 seeds x 40 physical games each): pricing every body, yards after the
+# catch 4.98 -> 5.13, yards a carry 4.14 -> 4.18, points 45.2 -> 46.0; pricing only clumps (blocking, held, down or under
+# `PURSUIT_PATH_SLOW`, two or more across his line) 5.19, 4.26, 47.2. Going round costs more ground than it saves.
+PURSUIT_CLEAR_PATH = _os.environ.get('FLOOS_PURSUIT_CLEAR_PATH', '1') not in ('0', 'False')
+PURSUIT_PATH_SWINGS = (1.0, 2.0, 3.0, 4.5, 6.0)
+PURSUIT_PATH_CLEAR = 0.85        # yards from his path a body is out of the way (two bodies' radii and a step)
+PURSUIT_PATH_CROWD = 6.0         # yards of detour a yard of a body in the path is worth
+PURSUIT_PATH_KEEP = 0.85         # he keeps his side while it costs no more than this share over the best
+PURSUIT_PATH_AT_GOAL = 1.5       # yards: a body this near where he is going is at the ball, not on his way
+PURSUIT_PATH_SLOW = 3.0          # yd/s: slower than this (or blocking, held, down) a body is part of a clump
+PURSUIT_PATH_CLUMP = 2           # bodies across his line that make a clump worth going round
+
+
+def _segmentGap(px, py, ax, ay, bx, by) -> float:
+    dx, dy = bx - ax, by - ay
+    ll = dx * dx + dy * dy
+    t = 0.0 if ll < 1e-9 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / ll))
+    return _m.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def pursuitPath(a, field, at, goal, **routeKw):
+    """Where a pursuer aims to get to `goal` the clearest way (`PURSUIT_CLEAR_PATH`); engaged, `routeAround`."""
+    if not PURSUIT_CLEAR_PATH or a.engagedWith is not None:
+        return routeAround(a, field, at, goal, **routeKw)
+    ax, ay = a.pos
+    gx, gy = goal
+    dx, dy = gx - ax, gy - ay
+    dist = _m.hypot(dx, dy)
+    if dist < 1.0:
+        return routeAround(a, field, at, goal, **routeKw)
+    ux, uy = dx / dist, dy / dist
+    carrier = getattr(field, 'ballCarrier', None)
+    bodies = []
+    for b in field.actors.values():
+        if b.slot == a.slot or b.slot == carrier or getattr(b, 'dummy', False):
+            continue
+        # ⚠️ A CLUMP IS MEN WHO ARE NOT GOING ANYWHERE: blocking, held, down or near standing. A man running the same way
+        # is no obstacle (he will be gone), and swinging round every body cost more than it saved: over 160 games, every
+        # body counted, yards after the catch 4.98 -> 5.13 and a yard a carry of the defense's
+        if not (b.engagedWith is not None or getattr(b, 'wrapping', None) or getattr(b, 'downFor', 0.0) > 0.0
+                or _m.hypot(getattr(b, 'vxs', 0.0), getattr(b, 'vys', 0.0)) < PURSUIT_PATH_SLOW):
+            continue
+        bx, by = at(b.slot)
+        along = (bx - ax) * ux + (by - ay) * uy
+        # (on the way there, not at it: the men converging on the ball where he meets it are not in his path)
+        if -0.5 < along < dist - PURSUIT_PATH_AT_GOAL and _m.hypot(bx - gx, by - gy) > PURSUIT_PATH_AT_GOAL:
+            bodies.append((along, bx, by))
+    def crowd(path):
+        cost = 0.0
+        for _al, bx, by in bodies:
+            gap = min(_segmentGap(bx, by, *path[i], *path[i + 1]) for i in range(len(path) - 1))
+            if gap < PURSUIT_PATH_CLEAR:
+                cost += PURSUIT_PATH_CROWD * (PURSUIT_PATH_CLEAR - gap)
+        return cost
+    straight = crowd([(ax, ay), (gx, gy)])
+    inLine = sum(1 for _al, bx, by in bodies if _segmentGap(bx, by, ax, ay, gx, gy) < PURSUIT_PATH_CLEAR)
+    # ⚠️ WITH NO CLUMP HE STILL BENDS ROUND THE BLOCKER ON HIS LINE (`routeAround`). The first version returned the goal
+    # itself here, so a free man lost the bend round a single blocker everywhere a clump was not: he ran into blocks, and
+    # the routing measured as helping the offense (YAC 4.98 -> 5.19, points 45.2 -> 47.2) for that reason
+    if straight <= 0.0 or inLine < PURSUIT_PATH_CLUMP:
+        a.__dict__['_pathSide'] = 0.0
+        return routeAround(a, field, at, goal, **routeKw)
+    # the swing point: abreast of the first body on his line, a few yards to either side of it
+    first = min((al for al, bx, by in bodies if abs(-(bx - ax) * uy + (by - ay) * ux) < PURSUIT_PATH_CLEAR), default=dist * 0.5)
+    first = max(1.0, min(dist, first))
+    lo, hi = sidelines(field)
+    best = (straight, 0.0, goal)
+    options = {0.0: best}
+    for sw in PURSUIT_PATH_SWINGS:
+        for sign in (-1.0, 1.0):
+            wx, wy = ax + ux * first - uy * sign * sw, ay + uy * first + ux * sign * sw
+            if not (lo + 0.5 < wy < hi - 0.5):
+                continue
+            cost = (_m.hypot(wx - ax, wy - ay) + _m.hypot(gx - wx, gy - wy) - dist) + crowd([(ax, ay), (wx, wy), (gx, gy)])
+            options[sign * sw] = (cost, sign * sw, (wx, wy))
+            if cost < best[0]:
+                best = (cost, sign * sw, (wx, wy))
+    prev = a.__dict__.get('_pathSide', 0.0)
+    if prev and best[1] and (prev > 0) != (best[1] > 0):
+        same = [o for k, o in options.items() if k and (k > 0) == (prev > 0)]
+        if same:
+            mine = min(same, key=lambda o: o[0])
+            if mine[0] * PURSUIT_PATH_KEEP <= best[0]:
+                best = mine
+    a.__dict__['_pathSide'] = best[1]
+    if not best[1]:
+        return routeAround(a, field, at, goal, **routeKw)
+    # aim through the swing point, as far out as the goal is, so every step is still a step toward it
+    wx, wy = best[2]
+    wd = max(1e-6, _m.hypot(wx - ax, wy - ay))
+    return routeAround(a, field, at, (ax + (wx - ax) / wd * dist, ay + (wy - ay) / wd * dist), **routeKw)
+
+
 # ⚠️ A RUSHER PLAYS THE PASSER UNTIL THE BALL IS CAUGHT (owner, 2026-10-31: yes to *"should rushing linemen stop
 # chasing a ball in the air and react at the catch?"*). Every rusher ran at the catch point the instant the ball was out,
 # so on a receiver screen the line was on the receiver as he caught it. NFL BDB 2019, all 22 tracked
@@ -5457,6 +5560,21 @@ class ReadsTheTurnover(Objective):
         f = getattr(self.after, 'facing', None)
         return f(a, field, at) if (self._read(field) and f is not None) else None
 
+    # ⚠️ AND HOW HE GETS THERE IS HIS JOB'S TOO (owner, 2026-12-07, game 161's late pick six: *"the players that pursued the
+    # ball carrier seemed to slow down as they reached in front of them and then attempted a last ditch dive"*). Without
+    # these the tick took the default -- arrive, braking onto the point -- so every man chasing an interception or a
+    # fumble return braked onto his intercept point as if it were a spot to stand on (`PursueBall.arrive` says why that is
+    # wrong), and was slowing down in front of the returner when he went by. Before his read he carries on, not stops.
+    def arrive(self, a, field):
+        if not self._read(field):
+            return False
+        f = getattr(self.after, 'arrive', None)
+        return f(a, field) if f is not None else True
+
+    def pace(self, a, field):
+        f = getattr(self.after, 'pace', None)
+        return f(a, field) if (self._read(field) and f is not None) else None
+
 
 def readTheTurnover(field):
     """Every man who just lost the ball: a read before he pursues (`TURNOVER_READ_SECONDS`)."""
@@ -5695,8 +5813,8 @@ class PursueBall(Objective):
         # deferred -- which is why building sight made `vision` come out backwards: seeing more
         # team-mates could only ever make him hang back. Wanting the ball is a want now.
         if not PURSUIT_LEVERAGE_ENABLED or self.desire(a, field) == 'ball':
-            return routeAround(a, field, at, p)
-        return routeAround(a, field, at, pursuitLeverage(field, a, mark, p))
+            return pursuitPath(a, field, at, p)
+        return pursuitPath(a, field, at, pursuitLeverage(field, a, mark, p))
 
     def desire(self, a, pic) -> str:
         """Trust the structure, or go and get him.
@@ -6021,7 +6139,7 @@ class LastLine(Objective):
             if LAST_LINE_INSIDE_OUT and mx < a.x:
                 inside = -1.0 if my > 1.0 else (1.0 if my < -1.0 else (-1.0 if mark.vys > 0.0 else 1.0))
                 p = (p[0], p[1] + inside * PURSUIT_LEVERAGE_YARDS)
-            return routeAround(a, field, at, p)
+            return pursuitPath(a, field, at, p)
         # Until then he mirrors the ball laterally and gives up no ground -- from the inside, like his
         # attack, so he is not already outside the ball when it cuts back (see above).
         if LAST_LINE_INSIDE_OUT and mx < a.x:
@@ -12218,6 +12336,40 @@ ENCOUNTER_RETRY = _os.environ.get('FLOOS_ENCOUNTER_RETRY', '1') not in ('0', 'Fa
 ENCOUNTER_RETRY_SECONDS = float(_os.environ.get('FLOOS_ENCOUNTER_RETRY_S', '1.0'))
 
 
+# ⚠️ A DEFENDER WHO CANNOT WRAP HIM CAN RUN HIM OUT (owner, 2026-12-07: *"do defenders ever try to push a ball carrier out
+# of bounds? if they cant get the carrier wrapped up"*). They could not: every contact was a wrap, a dive or a trip, and the
+# boundary only came into it through the pile's own shove and the carrier's choice to step out -- 2.1% of runs ended out
+# of bounds on the physical engine against the NFL's 7.9% (catches 17 vs 20%). Now a free defender meeting the carrier
+# from his inside within `SHOVE_ZONE` of a sideline can shove him toward it instead of tackling: his sideways closing speed
+# shared by their masses, plus his arms (`SHOVE_ARMS`, by the two men's power), sets the carrier moving at the boundary,
+# and the carrier has to stop that with his feet (`SHOVE_RECOVER`, by agility) before he gets there. The odds he goes out
+# are that drift against the room he has (soft by `SHOVE_SOFT`); the defender shoves when they beat his odds of bringing
+# him down (`tripOdds`), and his one try is spent either way. Whether the carrier crosses is then the field's motion.
+SHOVE_OUT = _os.environ.get('FLOOS_SHOVE_OUT', '1') not in ('0', 'False')
+SHOVE_ZONE = float(_os.environ.get('FLOOS_SHOVE_ZONE', '3.0'))   # yards from the sideline the carrier must be within
+SHOVE_ARMS = 2.0          # yd/s the arms add across, between men of equal power
+SHOVE_RECOVER = 7.0       # yd/s^2 a carrier of agility 80 takes off his sideways drift
+SHOVE_SOFT = 0.6          # yards: how soft the line between out and in is
+SHOVE_KEEPS = 0.5         # of his speed the shover keeps
+
+
+def shoveOdds(field, a, rb):
+    """If `a` shoves `rb` toward the near sideline: (odds he goes out, his sideways speed toward it, which side), or None
+    when the shove is not on (not near a sideline, or `a` not on his inside)."""
+    lo, hi = sidelines(field)
+    side = 1.0 if (hi - rb.y) <= (rb.y - lo) else -1.0
+    edge = (hi - rb.y) if side > 0 else (rb.y - lo)
+    if edge > SHOVE_ZONE or (a.y - rb.y) * side >= 0.0:
+        return None
+    ma, mc = max(1.0, a.mass), max(1.0, rb.mass)
+    closing = max(0.0, (getattr(a, 'vys', 0.0) - getattr(rb, 'vys', 0.0)) * side)
+    arms = SHOVE_ARMS * (max(1.0, float(a.power)) / max(1.0, float(rb.power))) ** 0.5
+    lat = max(0.0, getattr(rb, 'vys', 0.0) * side) + ma / (ma + mc) * closing + arms
+    stop = lat * lat / (2.0 * SHOVE_RECOVER * max(0.3, float(rb.agility) / 80.0))
+    pOut = 1.0 / (1.0 + _m.exp(-(stop - edge) / SHOVE_SOFT))
+    return pOut, lat, side
+
+
 def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
     """Every defender who can reach the ball this tick gets his shot at it.
 
@@ -12393,6 +12545,20 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
         a.x = aWas[0] + (a.x - aWas[0]) * when
         a.y = aWas[1] + (a.y - aWas[1]) * when
         lev = tackleLeverage(a, rb)
+        if SHOVE_OUT and not held and a.engagedWith is None:
+            # ⚠️ AT THE SIDELINE, FROM THE INSIDE, HE MAY RUN HIM OUT (`shoveOdds`) rather than try a tackle he is unlikely
+            # to make: whichever is likelier to end the play
+            sh = shoveOdds(field, a, rb)
+            if sh is not None and sh[0] > tripOdds(a, rb, lev, 1.0):
+                pOut, latV, side = sh
+                along = (rb.vxs, 0.0)
+                rb.vxs, rb.vys = along[0], side * latV
+                rb.currentSpeed = _m.hypot(rb.vxs, rb.vys)
+                a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)   # his momentum went into the man: he gathers himself
+                a.setSpeed(a.currentSpeed * SHOVE_KEEPS)
+                rb.touchedBy = slot
+                field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, 'shove')]
+                return (None, 'shove', when)
         # ⚠️ A MAN ALREADY HELD IS WRAPPED FROM ANY SIDE (owner, 2026-09-27, play 1178: *"the other safety
         # attempts a tackle while the first safety and the runner are tangled up. seems like the runner
         # should be easier to take down in that situation"*). From behind his line a tackler dives for
@@ -12671,6 +12837,8 @@ def slideNow(field, a) -> bool:
         return False                          # (a sneak is a run: he fights for the yard)
     if sticksFirst(field, a) is not None:
         return False                          # the marker is closer than the hit: get there first
+    if mustReachMarker(field, a):
+        return False                          # the last down, short of it: he goes for it whatever is coming
     if QB_FIGHTS_FOR_THE_SCORE and scoresThroughTheHit(field, a):
         return False                          # the goal line is his even taking the hit: he goes and gets it
     # ⚠️ WHEN EVERY WAY FORWARD IS SHUT, NOT WHEN ONE IS (measured: triggered on the line he was
@@ -12763,6 +12931,25 @@ def sticksFirst(field, a, toward=None):
     return (x, y)
 
 
+# ⚠️ ON THE LAST DOWN, SHORT OF THE MARKER, THE YARDS ARE ALL THAT COUNT (owner, 2026-12-07, game 147's last snap: *"the
+# ball carrier ran out of bounds on 4th down short of the 1st down marker ... players need to know what they can and cant
+# do in every situation, and in that specific situation the player needed to get the 1st down at all costs"*). Philadelphia,
+# down 3 with 0:45 left on 4th and 19: the screen gained 9 and the receiver stepped out, ten yards short, and the ball went
+# over. A stoppage is worth nothing when the down is lost either way, and neither is sparing himself a hit: short of the
+# marker on the series' last snap (`Game._isFinalDown`, stamped as `finalDown`) a carrier does not step out, angle out for
+# the clock or slide (`stepOutOfBounds`, `clockOutAim`, `slideNow`); past it, all of that is as before.
+MUST_REACH_MARKER = _os.environ.get('FLOOS_MUST_REACH_MARKER', '1') not in ('0', 'False')
+
+
+def mustReachMarker(field, a) -> bool:
+    """The series' last snap and he is short of the line to gain: nothing but the yards is worth anything."""
+    if not MUST_REACH_MARKER:
+        return False
+    real = getattr(field, 'field', field)
+    mark = getattr(real, 'firstDownX', None)
+    return bool(getattr(real, 'finalDown', False)) and mark is not None and a.x < mark
+
+
 def clockOutAim(field, a, committed=False):
     """Where a carrier goes when the clock matters: to the boundary while still gaining, or None.
 
@@ -12777,7 +12964,7 @@ def clockOutAim(field, a, committed=False):
     The path is as much ground forward as across: he wants the yard AND the stoppage, and it is
     the steepest cut that does not give up forward progress to get there.
     """
-    if not _clockMatters(field, a) or a.x < field.los + RUN_THROUGH_YARDS:
+    if not _clockMatters(field, a) or a.x < field.los + RUN_THROUGH_YARDS or mustReachMarker(field, a):
         return None
     lo, hi = sidelines(field)
     side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
@@ -12809,6 +12996,8 @@ def clockOutAim(field, a, committed=False):
 
 def stepOutOfBounds(field, a):
     """Where he goes if he takes the sideline rather than the hit, or None to keep running."""
+    if mustReachMarker(field, a):
+        return None                           # the last down, short of the marker: he fights for it
     lo, hi = sidelines(field)
     side = 1.0 if (hi - a.y) <= (a.y - lo) else -1.0
     edge = (hi - a.y) if side > 0 else (a.y - lo)
@@ -15298,7 +15487,8 @@ class FitGap(FillGap):
                     if not LB_SHED_ENABLED:
                         return FillGap.target(self, a, field, at) if a.engagedWith is not None else goal
                     return routeAround(a, field, at, goal, ('RunBlock', 'LeadBlock'), lane=key.y)
-        if self.desire(a, field) == 'gap':
+        wantGap = self.desire(a, field) == 'gap'
+        if wantGap:
             goal = (max(field.los - 0.5, carrier.x), self.laneY)
         else:
             goal = pursuitSpot(a, carrier, field)
@@ -15309,6 +15499,8 @@ class FitGap(FillGap):
         # over the top of a climbing lineman instead of running into him.
         if not LB_SHED_ENABLED:
             return FillGap.target(self, a, field, at) if a.engagedWith is not None else goal
+        if not wantGap:
+            return pursuitPath(a, field, at, goal, blockingJobs=('RunBlock', 'LeadBlock'), lane=carrier.y)
         return routeAround(a, field, at, goal, ('RunBlock', 'LeadBlock'), lane=carrier.y)
 
 

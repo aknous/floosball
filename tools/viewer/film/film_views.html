@@ -269,9 +269,12 @@ body.broadcast .bug .gap { display: none; }
 body.broadcast .bug .side { height: calc(42 * var(--u)); gap: calc(7 * var(--u)); padding: 0 calc(8 * var(--u)) 0 calc(6 * var(--u));
   background: var(--team, #334155); color: var(--ink, #f8fafc); }
 body.broadcast .bug #aSide { border-top: calc(2 * var(--u)) solid #0b1220; }
+/* ⚠️ A RING, NOT FOUR SHADOWS (owner, 2026-12-07: *"the black border around the team crests is uneven, it doesnt look like
+   its trying to be round, the edges are varying widths"*). The outline was four hard drop-shadows, left, right, up and down,
+   which on a round crest are full width at the sides and thin at the diagonals. The crests are round and fill their square
+   (`build.crests`), so the box itself is rounded and the ring is a spread shadow: the same width all the way round. */
 body.broadcast .bug .crest { order: 0; width: calc(30 * var(--u)); height: calc(30 * var(--u));
-  filter: drop-shadow(calc(1.5 * var(--u)) 0 0 #0b1220) drop-shadow(calc(-1.5 * var(--u)) 0 0 #0b1220)
-          drop-shadow(0 calc(1.5 * var(--u)) 0 #0b1220) drop-shadow(0 calc(-1.5 * var(--u)) 0 #0b1220); }
+  border-radius: 50%; filter: none; box-shadow: 0 0 0 calc(1.5 * var(--u)) #0b1220; }
 body.broadcast .bug .abbr { order: 1; padding: 0; background: none !important; color: inherit !important; font-weight: 900; letter-spacing: .06em;
   font-size: calc(19 * var(--u)); }                                   /* (owner, 2026-12-06: bigger) */
 body.broadcast .bug .poss { order: 2; }
@@ -1831,7 +1834,9 @@ body.kitroom .wrap { max-width: 1320px; }
   }
   window.__filmTools = { keySheet, selfCheck, recoloured, ticker: () => tick, streaks: () => (STREAKS || (STREAKS = findStreaks())),
     celeb: () => END && END.celeb, postPoses: tau => postModel(tau).P.map((q, k) => [k, q.pose, q.frame]),
-    livePoses: t => { const m = model(t); return m.P.map((q, k) => [k, q.team, q.flags, q.other, +q.X.toFixed(1), +q.Z.toFixed(1), frameName(m, k, t)]); } };          // recoloured(team, skin): the sheet in a kit
+    livePoses: t => { const m = model(t); return m.P.map((q, k) => [k, q.team, q.flags, q.other, +q.X.toFixed(1), +q.Z.toFixed(1), frameName(m, k, t)]); },
+    // where a field point is on the screen, in CSS pixels of the page (checking art against positions)
+    screenOf: (X, Z) => { const r = pix.getBoundingClientRect(), k = r.height / PH; return [r.left + sn(ox(X)) * k, r.top + sn(oy(Z)) * k]; } };          // recoloured(team, skin): the sheet in a kit
   // a hand-drawn sheet, when the page was built with one
   const SHEET = (() => { try { return JSON.parse(document.getElementById('sprites').textContent); } catch (e) { return null; } })();
   let sheetImg = null;
@@ -3975,12 +3980,42 @@ body.kitroom .wrap { max-width: 1320px; }
     downCalls(lab, m, f, tc);
     tryCall(lab, f, tc);
     spikeCall(lab, m, f, tc);
+    onsideCall(lab, m, f, tc);
     ticker(lab, m, f);
   }
   // ⚠️ A SPIKE IS CALLED (owner, 2026-12-07: *"we need a callout for a spike, because its not obvious what is happenng when it
   // happens"*): the tape is a few frames of a man throwing the ball into the ground with no event on it, so over the
   // quarterback, in his club's colour, SPIKE and why -- the clock is stopped
   const SPIKE_AT = 0.25, SPIKE_LIFE = 2.2;
+  // ⚠️ AN ONSIDE KICK IS CALLED, AND SO IS WHO CAME UP WITH IT (owner, 2026-12-07: *"just saw one where the kicking team
+  // actually recovered and I couldnt actually tell what happened until i saw who had the ball on the next play"*). The row
+  // says so (`kickKind`, `recoveredBy`, `Game._filmFlush`): ONSIDE KICK! in the kicking club's colour over the ball as it
+  // goes, then, the moment somebody has it, RECOVERED! and whose ball in that club's colour over him
+  const ONSIDE_LIFE = 1.6, ONSIDE_REC_LIFE = 2.6;
+  function onsideCall(lab, m, f, tc) {
+    const p = R.plays[state.idx];
+    if (!p || p.playType !== 'Kickoff' || p.kickKind !== 'onside') return;
+    const fr = f.frames;
+    let i0 = fr.findIndex(r => r[1]);                                      // the ball in the air: the kick
+    if (i0 < 0) i0 = 0;
+    const kickAt = fr[i0][2], ageK = tc - kickAt;
+    if (ageK >= 0 && ageK <= ONSIDE_LIFE && m.ball) {
+      callOut(lab, 'ONSIDE KICK!', 'team', project(m.ball.X, m.ball.Z, 30), ageK, ONSIDE_LIFE, false, teams[sideOf(p.offense)].color);
+    }
+    const rec = p.recoveredBy;
+    if (!rec) return;
+    // the moment somebody has it: the first frame after the kick a man holds the ball
+    let j = -1;
+    for (let i = i0 + 1; i < fr.length && j < 0; i++) for (let k = 0; k < f.team.length; k++) if (fr[i][0][5 * k + 3] & 16) { j = i; break; }
+    const at = j >= 0 ? fr[j][2] : fr[fr.length - 1][2], ageR = tc - at;
+    if (ageR < 0 || ageR > ONSIDE_REC_LIFE) return;
+    let who = -1;
+    if (j >= 0) for (let k = 0; k < f.team.length; k++) if (fr[j][0][5 * k + 3] & 16) who = k;
+    const kept = rec === p.offense, c = teams[sideOf(rec)];
+    const over = who >= 0 && m.P[who] ? project(m.P[who].X, m.P[who].Z, 46) : (m.ball ? project(m.ball.X, m.ball.Z, 30) : { x: lab.clientWidth / 2, y: lab.clientHeight * 0.5 });
+    callOut(lab, kept ? 'RECOVERED!' : rec + ' BALL', 'team', over, ageR, ONSIDE_REC_LIFE, kept, c.color,
+            kept ? `RECOVERED!<small style="display:block;font-size:.5em;letter-spacing:.08em;opacity:.95">${esc(rec)} BALL</small>` : null);
+  }
   function spikeCall(lab, m, f, tc) {
     const p = R.plays[state.idx];
     if (!p || p.playType !== 'Spike') return;
@@ -4309,12 +4344,19 @@ body.kitroom .wrap { max-width: 1320px; }
     const scorer = (p.isTouchdown || crossed) && carrier >= 0 ? carrier : -1;
     let runIn = null;
     if (scorer >= 0) {
-      // he does not stop on the line: he runs on into the end zone, slowing to a stop five to eight yards deep
-      const c = out[scorer], dirX = c.X > 60 ? 1 : -1, sp = Math.max(4, Math.hypot(c.vx, c.vz));
-      const deep = Math.min(4 + sp * 0.45, 8);
-      const x1 = dirX > 0 ? Math.min(118.5, Math.max(c.X, 110) + deep - 2) : Math.max(1.5, Math.min(c.X, 10) - deep + 2);
-      const z1 = Math.max(-HALF + 2.5, Math.min(HALF - 2.5, c.Z + c.vz * 0.5));
-      const T = Math.max(0.8, Math.min(2.0, Math.hypot(x1 - c.X, z1 - c.Z) / (sp * 0.6)));
+      // ⚠️ HE RUNS ON THE WAY HE WAS GOING (owner, 2026-12-07, game 147 Q2 1:37: *"the receiver caught it and immediately
+      // changed directions to run to the back of the endzone instead of continuing their momentum off the sideline"*). He
+      // used to run to a spot 4-8 yards deep held 2.5 yards inside the sidelines, so a man caught going out turned square
+      // at the whistle. Now he carries on along his own velocity and pulls up at `RUN_IN_DECEL` -- the eased run-in is
+      // exactly that deceleration -- out of bounds if that is where it takes him, held only short of the stands and the
+      // end line; a man who crossed the goal line slowly still goes on a few yards into the end zone (`RUN_IN_MIN`).
+      const c = out[scorer], dirX = c.X > 60 ? 1 : -1;
+      let vx = c.vx, vz = c.vz, sp = Math.hypot(vx, vz);
+      if (sp < RUN_IN_MIN_SPEED || vx * dirX < 0) { vx = dirX * Math.max(sp, RUN_IN_MIN_SPEED); vz = c.vz * 0.5; sp = Math.hypot(vx, vz); }
+      const stop = Math.max(RUN_IN_MIN, sp * sp / (2 * RUN_IN_DECEL));
+      const x1 = Math.max(1.0, Math.min(119.0, c.X + vx / sp * stop));
+      const z1 = Math.max(-HALF - RUN_IN_OUT, Math.min(HALF + RUN_IN_OUT, c.Z + vz / sp * stop));
+      const T = Math.max(0.6, Math.min(2.4, 2 * Math.hypot(x1 - c.X, z1 - c.Z) / sp));
       runIn = { x0: c.X, z0: c.Z, x1, z1, T };
       spot = gather = { X: x1, Z: z1 };
     }
@@ -4516,6 +4558,7 @@ body.kitroom .wrap { max-width: 1320px; }
     return bs.some(b => b.kind === 'timeout') ? 'sideline' : null;
   }
   const LEG_FROM = 1.2;                                                  // a break's walk starts no sooner than this into the gap
+  const RUN_IN_DECEL = 4.0, RUN_IN_MIN = 3.0, RUN_IN_MIN_SPEED = 4.0, RUN_IN_OUT = 3.0;   // yd/s^2, yd, yd/s, yd past the sideline
   function postModel(tau) {
     const E = END, mode = breakMode();
     if (mode !== E.mode) {

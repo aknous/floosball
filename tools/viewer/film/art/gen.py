@@ -15,6 +15,15 @@ SPRITES = HERE.parent / 'sprites'
 W, H = 960, 540
 STANDS_H = 84          # rows 0..83
 FY, FH = 100, 427      # field rows 100..526
+# ⚠️ THE SIDELINE IS OUT OF BOUNDS, AND ITS INNER EDGE IS THE ENGINE'S (owner, 2026-12-07: *"sideline catches look like the
+# player is just barely out of bounds"*). The white band was painted four rows INSIDE the field (26.17-26.67 yd from the
+# middle) while the engine's out of bounds starts at `field.FIELD_HALF_WIDTH`, 26.5: a receiver legitimately in at 26.1-26.4
+# stood on the paint. Each band now ends where the engine's sideline begins and runs four rows outward from it
+# (`sideline_bands`, painted after `sideline` so the ground outside the field does not cover it).
+ENGINE_HALF_WIDTH = 26.5                              # `field.FIELD_HALF_WIDTH`, yards from the middle to a sideline
+SIDE_INSET = int(round((53.333 / 2 - ENGINE_HALF_WIDTH) * FH / 53.333))   # rows: the field edge to the engine's sideline
+SIDE_TOP = FY + SIDE_INSET - 4                        # the far band: rows SIDE_TOP..SIDE_TOP+3
+SIDE_BOT = FY + FH - SIDE_INSET                       # the near band: rows SIDE_BOT..SIDE_BOT+3
 X0 = 18                # a 5-yard line
 YD = 17.4
 CAMX = 0               # world offset of the camera; the full-field view shifts everything right
@@ -651,14 +660,7 @@ def lines(pic, tier, rng):
             paint(pic, x + 1, y, tier, rng, 'mid')
             if tier >= 2:
                 pic.px(x + 2, y, dk(pic.get(x + 2, y), 0.22))
-    x0, x1 = max(0, xa), min(W, xb + 2)
-    for (y0, ys) in ((FY, range(FY, FY + 4)), (FY + FH - 4, range(FY + FH - 4, FY + FH))):
-        for x in range(x0, x1):
-            for i, y in enumerate(ys):
-                paint(pic, x, y, tier, rng, 'hi' if i == 0 else ('lo' if i == 3 else 'mid'))
-        if tier >= 2 and y0 == FY:
-            for x in range(x0, x1):
-                pic.px(x, FY + 4, dk(pic.get(x, FY + 4), 0.2))
+    # (the sidelines themselves: `sideline_bands`, after the ground outside the field)
     # yard ticks
     rows = [(FY + 5, 3), (FY + 186, 4), (FY + 237, 4), (FY + FH - 8, 3)]
     if tier == 0:
@@ -923,6 +925,19 @@ def midfield_logo(pic, tier):
 
 
 # ---------------------------------------------------------------- sideline strips
+def sideline_bands(pic, tier, rng):
+    """The two sidelines: four rows of paint from the engine's sideline outward (`SIDE_TOP`, `SIDE_BOT`)."""
+    xa, xb = int(round(yx(-10))), int(round(yx(110)))
+    x0, x1 = max(0, xa), min(W, xb + 2)
+    for top, ys in ((True, range(SIDE_TOP, SIDE_TOP + 4)), (False, range(SIDE_BOT, SIDE_BOT + 4))):
+        for x in range(x0, x1):
+            for i, y in enumerate(ys):
+                paint(pic, x, y, tier, rng, 'hi' if i == 0 else ('lo' if i == 3 else 'mid'))
+        if tier >= 2 and top:
+            for x in range(x0, x1):
+                pic.px(x, SIDE_TOP + 4, dk(pic.get(x, SIDE_TOP + 4), 0.2))
+
+
 def sideline(pic, tier, rng):
     for (y0, h) in ((STANDS_H, FY - STANDS_H), (FY + FH, H - FY - FH)):
         if tier <= 2:
@@ -1656,6 +1671,7 @@ def scene(tier):
     goal_posts(pic, tier)
     stadium_light(pic, tier)
     sideline(pic, tier, rng)
+    sideline_bands(pic, tier, rng)
     stands(pic, tier, rng)
     clean = Pic(W, H)
     clean.a = pic.a.copy()

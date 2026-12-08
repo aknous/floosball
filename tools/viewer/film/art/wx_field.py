@@ -140,7 +140,7 @@ def render(name, tier, s, tag=None):
         for yd in [-10] + list(range(0, 101, 5)) + [110]:
             x = int(round(gen.yx(yd)))
             swept[FY - 1:FY + FH + 1, max(0, x - 2):x + 4] = True
-        for y in (FY, FY + FH - 4):
+        for y in (gen.SIDE_TOP, gen.SIDE_BOT):        # the sidelines as painted (`gen.sideline_bands`)
             swept[y - 2:y + 6, max(0, xa - 2):xb + 4] = True
         thr = np.quantile(drift[ground], 1 - cover) if cover < 1 else -1
         lay_m = ground & ~swept & (drift > thr) & ~posts_mask(tier)

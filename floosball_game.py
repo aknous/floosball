@@ -5380,6 +5380,8 @@ class Game:
         return float(t) if t is not None else self.trueYardsToEndzone() - float(play.yardage or 0)
 
     def _earnsFirstDown(self, play) -> bool:
+        if getattr(play, 'turnoverWonBack', False):
+            return True                     # the offense got its pick back: a new series wherever the ball is
         if not self._partialYards():
             return play.yardage >= self.yardsToFirstDown
         return self._trueAfter(play) <= self._trueMarkerAt() + 1e-6
@@ -10389,6 +10391,16 @@ class Game:
                           'lost {} yard{} on the return'.format(-returnYds, '' if returnYds == -1 else 's'))
                 text += (' Defense ' + ydText + '.') if endsBang else (', ' + ydText)
 
+        # a pick fumbled back on the return (`turnoverWonBack`): say who has it now
+        if text and getattr(self.play, 'turnoverWonBack', False):
+            ret = getattr(self.play, 'interceptedBy', None)
+            team = getattr(self.offensiveTeam, 'name', None) or 'offense'
+            text = text.rstrip('.!')
+            text += (', but {} fumbles it back to the {}'.format(ret.name, team) if ret is not None
+                     else ', fumbled back to the {}'.format(team))
+            text += (', who take it in for the touchdown!' if getattr(self.play, 'turnoverWonBackScored', False)
+                     else '! {} ball'.format(getattr(self.offensiveTeam, 'abbr', team)))
+
         # Surface a diving catch (a confident receiver laid out for a contested ball).
         # Never on a screen or dump-off — those are caught in stride at the line.
         if (legacyFlavor and getattr(self.play, '_diveCatch', False) and self.play.isPassCompletion
@@ -11111,11 +11123,20 @@ class Game:
                 h, a = after['score']
                 td = (h - h0) + (a - a0) >= self.gameRules.touchdownPoints   # returned all the way
                 receiving = self.awayTeam.abbr if t['offense'] == self.homeTeam.abbr else self.homeTeam.abbr
+                kick = t.get('kick') or {}
+                onside = kick.get('kind') == 'onside'
+                rec = kick.get('recovered')
+                text = ('%s kicks off, returned for a touchdown by %s' % (t['offense'], receiving)) if td else '%s kicks off' % t['offense']
+                if onside and not td:
+                    text = ('%s onside kick, recovered by %s!' % (t['offense'], rec) if rec == t['offense']
+                            else '%s onside kick, %s recovers' % (t['offense'], rec or receiving))
                 row = {'quarter': t['quarter'], 'timeRemaining': t['clock'], 'down': 0, 'distance': 0, 'yardLine': '',
                        'yardsToEndzone': None, 'playType': 'Kickoff', 'yardsGained': None,
-                       'text': ('%s kicks off, returned for a touchdown by %s' % (t['offense'], receiving)) if td else '%s kicks off' % t['offense'],
-                       'playResult': 'Touchdown' if td else None, 'isTouchdown': td, 'isTurnover': False, 'home': h, 'away': a,
-                       'offense': t['offense'], 'names': [], 'before': [h0, a0]}
+                       'text': text,
+                       'playResult': 'Touchdown' if td else None, 'isTouchdown': td,
+                       'isTurnover': bool(onside and rec == t['offense']), 'home': h, 'away': a,
+                       'offense': t['offense'], 'names': [], 'before': [h0, a0],
+                       **({'kickKind': kick['kind']} if kick.get('kind') else {}), **({'recoveredBy': rec} if rec else {})}
                 if after.get('stats'):
                     row['stats'] = after['stats']
                 before = (h, a)                       # the play after it starts from the kickoff's score
@@ -12628,8 +12649,12 @@ class Game:
                 # the down, and the drive continues via the normal down-advance below (a
                 # miss is just an incompletion, not a turnover). Nothing special to do here.
 
-                # Handle turnovers
-                if self.play.isFumbleLost or self.play.isInterception:
+                # Handle turnovers (a pick fumbled back to the offense is its ball: `turnoverWonBack`, the outcomes below)
+                _wonBack = bool(getattr(self.play, 'turnoverWonBack', False))
+                if _wonBack:                    # one turnover each: the pick, and the fumble on its return
+                    self.homeTurnoversTotal += 1
+                    self.awayTurnoversTotal += 1
+                if (self.play.isFumbleLost or self.play.isInterception) and not _wonBack:
                     # Defender runs it back — adjusts play.yardage so the outcome
                     # branches below resolve a normal return, a field-position flip,
                     # or a pick-six / scoop-and-score.
@@ -12701,7 +12726,7 @@ class Game:
                         # (win → normal PAT + turnover) or stuffs it (no points, back to the
                         # play's LOS, down advances / turnover on downs). Score is final the
                         # instant the contest resolves → WP / pick-em / standings read truth.
-                        if (self._contestedScoringActive()
+                        if (self._contestedScoringActive() and not _wonBack
                                 and self.play.playType in (PlayType.Run, PlayType.Pass)):
                             scoringPlay = self.play
                             scorer = (scoringPlay.runner if scoringPlay.playType is PlayType.Run
@@ -12753,7 +12778,7 @@ class Game:
                             self.play.runner.updateInGameConfidence(.03)
                             self.play.defense.gameDefenseStats['runTdsAlwd'] += 1
                             self.play.defense.gameDefenseStats['tdsAlwd'] += 1
-                        elif self.play.playType is PlayType.Pass:
+                        elif self.play.playType is PlayType.Pass and not _wonBack:
                             self.play.passer.addPassTd(self.play.yardage, self.isRegularSeasonGame)
                             self.play.receiver.addReceiveTd(self.play.yardage, self.isRegularSeasonGame)
                             self.play.defense.gameDefenseStats['passTdsAlwd'] += 1
@@ -12803,7 +12828,9 @@ class Game:
                         # match them or the rate is computed from two different downs.
                         _lastDown = self.gameRules.downsPerSeries
                         _setupDown = _lastDown - 1
-                        if self.offensiveTeam is self.homeTeam:
+                        if _wonBack:
+                            pass                    # a new series off a turnover, not a first down earned
+                        elif self.offensiveTeam is self.homeTeam:
                             self.home1stDownsTotal += 1
                             if downBefore == _setupDown: self.home3rdDownConv += 1
                             elif downBefore == _lastDown: self.home4thDownConv += 1
@@ -16302,9 +16329,10 @@ class Game:
         # the turnover — the only evidence was the play being labelled Fumble, which is
         # how it was reported. The shank now replaces the opening clause and the receiving
         # team's outcome still gets said.
-        base = ('{} shanks the punt, {} yards'.format(punterName, gross)
+        yds = '{} yard{}'.format(gross, '' if gross == 1 else 's')
+        base = ('{} shanks the punt, {}'.format(punterName, yds)
                 if result == 'shank'
-                else '{} punts {} yards'.format(punterName, gross))
+                else '{} punts {}'.format(punterName, yds))
 
         if getattr(play, 'puntTouchback', False):
             return '{}, touchback'.format(base)

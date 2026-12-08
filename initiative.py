@@ -810,6 +810,7 @@ def _stampSituation(field, sit):
     carrier who has it gets out of bounds rather than fighting for yards in the middle
     (`field_state.clockOutAim`). The field cannot know the score or the clock; the game can."""
     field.clockOut = bool((sit or {}).get('clockOut'))
+    field.finalDown = bool((sit or {}).get('finalDown'))           # the series' last snap (`field_state.mustReachMarker`)
     field.pressure = float((sit or {}).get('pressure') or 0.0)     # the game's pressure on this snap, 0-1 (`FS.clutchError`)
     if PRESSURE_OVERRIDE is not None:
         field.pressure = PRESSURE_OVERRIDE                          # a measurement's: every snap at this pressure

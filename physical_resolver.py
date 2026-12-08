@@ -133,6 +133,7 @@ class PhysicalResolver(_seam.PlayResolver):
         return {'down': g.down, 'ytg': min(g.yardsToFirstDown, g.yardsToEndzone),
                 'toEndzone': g.trueYardsToEndzone(), 'hashY': round(hashY, 2),
                 'clockOut': bool(sideline or hurry), 'sideline': bool(sideline),
+                'finalDown': bool(g._isFinalDown()),        # short of the marker is a turnover (`field_state.mustReachMarker`)
                 'pressure': _pressure(g)}
 
     def passPlay(self, play, playKey):
@@ -395,6 +396,22 @@ def _handTurnover(play, r, sit):
     else:
         play.yardage = int(round(ret['spotX'] - los))
     play._physicalReturn = True
+    # ⚠️ A RETURN FUMBLED BACK IS THE OFFENSE'S BALL (owner, 2026-12-07, game 161 Q3 10:00: *"strangers throw an
+    # interception, then the intercepting team fumbles it on the return and the strangers recover, but then the waffles
+    # still have possession"*). `runItBack` reported it (`fumbledBack`, `theyScored`) and nothing read it, so the pick
+    # stood. The passer keeps his interception; the offense has a new series where the ball ended (`Game`'s turnover
+    # branch steps aside for `turnoverWonBack`), or the touchdown if they took it in.
+    if ret.get('fumbledBack'):
+        play.turnoverWonBack = True
+        play.turnoverWonBackScored = bool(ret.get('theyScored'))
+        play.returnYardage = 0
+        if play.turnoverWonBackScored:
+            play.yardage = int(g.yardsToEndzone)
+            _settle(play, float(play.yardage), None)
+        else:
+            exact = float(ret['spotX'] - los)
+            play.yardage = max(1 - int(g.yardsToSafety), min(int(g.yardsToEndzone) - 1, int(round(exact))))
+            _settle(play, exact, None)
 
 
 def _fumbleRow(c):
@@ -810,7 +827,11 @@ def _installKicks():
         ret = float(o.get('returnYards') or 0.0) if (o.get('outcome') or '').startswith('return') else 0.0
         landing = final - ret
         self._physicalPuntLanding = landing
-        return int(round(yte - landing)), o.get('puntType') or 'standard', 'landed'
+        # ⚠️ A SHANK IS SAID (owner, 2026-12-07, game 147 Q1 13:19: *"was that a shanked punt?"* -- it was: off the foot at
+        # ~13 yd/s, 17 degrees off line, 7 yards). The kick rolls its shank (`punt.kickPunt`) and this returned 'landed'
+        # for every punt, so the play read "punts 7 yards" and the broadcast's SHANKED! call (which reads the text) never
+        # came. 'shank' changes only the words (`_puntText`); only 'touchback' is read anywhere else.
+        return int(round(yte - landing)), o.get('puntType') or 'standard', ('shank' if o.get('shank') else 'landed')
     FG.Game.resolvePunt = resolvePunt
 
     def resolvePuntReturn(self, landing, puntType, team):
@@ -842,6 +863,13 @@ def _installKicks():
                                                           boldness=None if safety else _fakeBoldness(kickingTeam))
         o = PW.onField('kickoff', 'resolveKickoff', rng, kicking, receiving, kind=kind, safety=safety)
         self._physicalKickoff = o
+        # ⚠️ THE FILM SAYS WHAT KIND OF KICK AND WHO CAME UP WITH IT (owner, 2026-12-07: *"we need to have callouts for on side
+        # kicks. just saw one where the kicking team actually recovered and I couldnt actually tell what happened until i saw
+        # who had the ball on the next play"*): on the kickoff's tape, for its row (`Game._filmFlush`) and the broadcast's call
+        for t in reversed(getattr(self, '_filmPending', None) or []):
+            if t.get('kind') == 'resolveKickoff' and 'kick' not in t:
+                t['kick'] = {'kind': kind, 'recovered': (kickingTeam if o.get('possession') == 'kicking' else receivingTeam).abbr}
+                break
         _logKick(self, 'safety' if safety else 'ko' if kind == 'deep' else kind, o)
         secs = int(round(o.get('seconds') or 0.0))
         if secs:

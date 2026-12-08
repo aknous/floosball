@@ -121,5 +121,37 @@ class BehindHisLineHeDoesNotStepOutForTheClock(unittest.TestCase):
         self.assertIsNotNone(FS.stepOutOfBounds(f, qb))
 
 
+
+class OnTheLastDownShortOfTheMarkerHeFightsForIt(unittest.TestCase):
+    """Game 147's last snap (owner, 2026-12-07): 4th and 19, the receiver stepped out ten yards short. On the series' last
+    snap, short of the marker, a carrier does not step out, angle out for the clock or slide (`mustReachMarker`)."""
+
+    def _field(self, at, finalDown, marker):
+        f = FS.FieldState(30.0).align()
+        f.clockOut, f.finalDown, f.firstDownX = True, finalDown, marker
+        rb = f.get('rb')
+        rb.x, rb.y = at
+        rb.vxs, rb.vys, rb.currentSpeed = 7.0, 2.0, 7.0
+        f.ballCarrier = 'rb'
+        lo, hi = FS.sidelines(f)
+        rb.y = hi - 1.5
+        for d in f.side(FS.DEFENSE):
+            d.x, d.y = d.x + 25.0, d.y
+        return f, rb
+
+    def testShortOfItOnTheLastDownHeStaysIn(self):
+        f, rb = self._field((39.0, 0.0), True, 49.0)
+        self.assertIsNone(FS.stepOutOfBounds(f, rb))
+        self.assertIsNone(FS.clockOutAim(f, rb))
+
+    def testOnAnEarlierDownHeTakesTheBoundary(self):
+        f, rb = self._field((39.0, 0.0), False, 49.0)
+        self.assertIsNotNone(FS.stepOutOfBounds(f, rb))
+
+    def testPastTheMarkerOnTheLastDownHeMayGoOut(self):
+        f, rb = self._field((51.0, 0.0), True, 49.0)
+        self.assertIsNotNone(FS.stepOutOfBounds(f, rb))
+
+
 if __name__ == '__main__':
     unittest.main()

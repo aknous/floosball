@@ -2054,7 +2054,11 @@ class CarryDice(Carry):
         return (a.x + AIM_YARDS * math.cos(h), a.y + AIM_YARDS * math.sin(h))
 
 
-PURSUIT_CONTAIN = os.environ.get('FLOOS_PURSUIT_CONTAIN', '1') not in ('0', 'False')   # chasers keep him in front (`TackleDice._target`)
+PURSUIT_CONTAIN = os.environ.get('FLOOS_PURSUIT_CONTAIN', '1') not in ('0', 'False')
+PURSUIT_COMMITS = os.environ.get('FLOOS_PURSUIT_COMMITS', '1') not in ('0', 'False')   # at the man he keeps his line (`TackleDice._target`)
+COMMIT_MIN_SPEED = 4.0           # yd/s: running, not shuffling
+COMMIT_EXTRA_YARDS = 0.5         # ...within his dive range and this
+COMMIT_TURN_COS = math.cos(math.radians(45.0))   # ...and the lead would turn him more than this   # chasers keep him in front (`TackleDice._target`)
 
 
 def _meetOnLine(a, cx, cy, ux, uy, v0, a0, ctop, top, reach, goalX):
@@ -2113,7 +2117,20 @@ class TackleDice(Tackle):
         self.reading, self.side = False, None
         if d <= TACKLE_CLOSE_YARDS:
             self.heading, self.chasing = None, False
-            return (cx + car.vxs * 0.3, cy + car.vys * 0.3)
+            # ⚠️ AT THE MAN, HE KEEPS HIS LINE AND LUNGES (owner, 2026-12-07, game 161's late pick six: *"the players that
+            # pursued the ball carrier seemed to slow down as they reached in front of them and then attempted a last
+            # ditch dive. it didnt look natural"*). Aiming a step ahead of a runner drawing level with him swung his aim
+            # round as the man went by: a 50-110 degree turn in the last two yards, bled off his grip, so he dove at
+            # 4-7 yd/s from 9+. Inside his dive range, with the man going across him, he commits: he runs on through
+            # where he is going and the contest takes him or his lunge at the closest point (`contestCarrier`).
+            sp = math.hypot(a.vxs, a.vys)
+            lx, ly = cx + car.vxs * 0.3, cy + car.vys * 0.3
+            if PURSUIT_COMMITS and sp >= COMMIT_MIN_SPEED and d <= reach + FS.DIVE_EXTRA_REACH + COMMIT_EXTRA_YARDS:
+                wx, wy = lx - a.x, ly - a.y
+                wn = math.hypot(wx, wy)
+                if wn > 1e-6 and (wx * a.vxs + wy * a.vys) / (wn * sp) < COMMIT_TURN_COS:
+                    return (a.x + a.vxs / sp * 3.0, a.y + a.vys / sp * 3.0)
+            return (lx, ly)
         top = max(1.0, float(getattr(a, 'topSpeed', 8.0)))
         t = d / top
         for _ in range(2):
