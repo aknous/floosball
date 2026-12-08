@@ -1211,6 +1211,9 @@ class PlayerAttributes:
     def calculateSkills(self):
         self.routeRunning = round(((self.speed*1.2) + (self.agility*1) + (self.xFactor*.8) + (self.playMakingAbility))/4)
         self.vision = round((self.discipline + self.instinct + self.focus)/3)
+        # touch: how well a passer matches the ball's pace to the throw (owner, 2026-12-08: from instinct and focus;
+        # `field_state.touchOf` reads the same thing off his body on the field)
+        self.touch = round((self.instinct + self.focus)/2)
         self.blocking = round(((self.power*1.2) + (self.xFactor*.8))/2)
         self.blockingModifier = math.floor((self.blocking - 60)/6)
     

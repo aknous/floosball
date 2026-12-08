@@ -174,6 +174,7 @@ LEAD_BY_INSTINCT = _os.environ.get('FLOOS_LEAD_INSTINCT', '1') not in ('0', 'Fal
 PLACE_BY_TOUCH = _os.environ.get('FLOOS_PLACE_TOUCH', '1') not in ('0', 'False')
 CARRY_JUDGMENT = _os.environ.get('FLOOS_CARRY', '1') not in ('0', 'False')
 MISS_BY_CAUSE = _os.environ.get('FLOOS_MISS_CAUSE', '1') not in ('0', 'False')
+MISS_SHORT_EXP = float(_os.environ.get('FLOOS_MISS_SHORT_EXP', '2.0'))   # a miss's odds of coming up short: (d / range) ** this
 CARRY_ERR_POOR = 0.030           # sd of his carry error, a share of the distance, at accuracy 60
 CARRY_ERR_FINE = 0.005           # ...and at accuracy 100
 # ⚠️ THE CARRY ERROR WAS A THIRD OF ITS SIZE (2026-10-12, the throwing machine; `bdb2026_distance_error.py`). With the
@@ -197,8 +198,14 @@ def _norm(v) -> float:
 
 
 def touchOf(qb):
-    """(will, skill): how far he will go from the plain throw (`creativity`) and how well it comes off (`accuracy`)."""
-    return _norm(qb.get('creativity', 80.0)), _norm(qb.get('accuracy', 80.0))
+    """(will, skill): how far he will go from the plain throw (`creativity`) and how well it comes off -- his touch.
+    ⚠️ TOUCH IS ITS OWN RATING NOW (owner, 2026-12-08: *"make touch a new attribute ... use other mental attributes to
+    approximate it, like instinct and focus"*): `Player.touch`, (instinct + focus) / 2, the same `field_state.touchOf` reads
+    for the pace of a throw. It was `accuracy` here, which left accuracy two jobs (`docs/ATTRIBUTE_MODEL_NOTES.md`)."""
+    t = qb.get('touch')
+    if t is None:
+        t = 0.5 * (float(qb.get('instinct', 80.0)) + float(qb.get('focus', 80.0)))
+    return _norm(qb.get('creativity', 80.0)), _norm(t)
 
 
 def placeShareOf(qb) -> float:
@@ -2286,6 +2293,27 @@ def _heldToArm(passer, frm, land, secs, z1):
     d = _math.hypot(dx, dy)
     if d < 1e-6:
         return land, secs, False
+    if _fs.THROW_ZIP and secs > 1e-6:
+        # ⚠️ SHORT OF SPEED, THE ZIP COMES UP SHORT; IT IS NOT LOFTED TO THE SPOT (owner, 2026-12-08: *"they still try for
+        # the zip throw but they dont get enough speed on it to actually get it there"*). The throw he meant is the flight
+        # he chose (`secs` over `d`); if his arm and legs (`throwPower`) do not have the speed for it, it leaves at the angle
+        # he meant with what he has, and comes down where that takes it. It used to stretch the flight until the ball still
+        # landed on the spot: the floater.
+        g = _fs.GRAVITY_YPSS
+        vx, vz = d / secs, (dz + 0.5 * g * secs * secs) / secs
+        need = _math.hypot(vx, vz)
+        if need <= v + 1e-6:
+            return land, secs, False
+        th = _math.atan2(vz, vx)
+        vz2 = v * _math.sin(th)
+        disc = vz2 * vz2 - 2.0 * g * dz
+        if disc < 0.0:
+            disc = vz2 * vz2 + 2.0 * g * _fs.THROW_Z_RELEASE          # never back up to the catch height: to the ground
+        t = (vz2 + _math.sqrt(max(0.0, disc))) / g
+        reach = max(0.5, v * _math.cos(th) * t)
+        if reach >= d - 0.25:
+            return land, secs, False
+        return ((frm[0] + dx / d * reach, frm[1] + dy / d * reach), t, True)
     th = _fs.flattestAngle(d, v, dz)
     if th is not None:
         return land, max(secs, _fs.flightAt(d, th, dz)), False
@@ -4972,7 +5000,9 @@ def _resolveThrow(state, receiver, openness, rng):
         _poise = _norm(qb.get('poise', 80.0))
         _armN = _norm(arm)
         _acc = _norm(qb.get('accuracy', 80.0))
-        if _roll() < max(0.0, min(1.0, _td / _range)):
+        # ⚠️ SQUARED (2026-12-08): at the share of his range alone, deep misses came up short 47% of the time against the
+        # NFL's 34% (BDB 2021, incompletions thrown 20+, `bdb_ball_flight.py`) -- the balls the owner saw drop onto defenders
+        if _roll() < max(0.0, min(1.0, _td / _range)) ** MISS_SHORT_EXP:
             cause = 'short'
         elif state.pressuredNow and _roll() < 1.0 - _poise:
             cause = 'short' if _roll() < 0.5 else 'high'

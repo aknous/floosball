@@ -26,13 +26,15 @@ class ArmLimits(unittest.TestCase):
         self.assertAlmostEqual(FS.armReach(20.0)[1], math.pi / 4.0, places=6)
 
     def testNeverFasterThanHisArm(self):
-        # a throw solved for a nearer aim, then moved farther (placement, carry, the miss): the old flight time would need
-        # more arm than he has, so the flight is lengthened to his fastest ball
+        # a throw solved for a nearer aim, then moved farther (placement, carry, the miss): the flight time would need more
+        # arm than he has. ⚠️ Since 2026-12-08 (owner: a short-armed zip comes up short, it is not lofted to the spot,
+        # `FS.THROW_ZIP`) it leaves at the angle he meant with what he has and comes down short on the line of the throw
         for arm in (60, 75, 90, 100):
             v = FS.releaseSpeed(arm)
             land, secs, short = I._heldToArm(P(arm), (0.0, 0.0), (25.0, 0.0), 0.6, FS.THROW_Z_CHEST)
-            self.assertFalse(short)
-            self.assertEqual(land, (25.0, 0.0))
+            self.assertTrue(short)
+            self.assertLess(land[0], 25.0)
+            self.assertAlmostEqual(land[1], 0.0, places=6)                      # on the line of the throw
             self.assertLessEqual(speedOf((0.0, 0.0), land, secs, FS.THROW_Z_CHEST), v + 1e-6)
 
     def testASlowerBallIsLeftAlone(self):
@@ -44,7 +46,7 @@ class ArmLimits(unittest.TestCase):
         reach60 = FS.armReach(FS.releaseSpeed(60), z1 - FS.THROW_Z_RELEASE)[0]
         land, secs, short = I._heldToArm(P(60), (0.0, 0.0), (50.0, 30.0), 3.0, z1)
         self.assertTrue(short)
-        self.assertAlmostEqual(math.hypot(*land), reach60, places=6)
+        self.assertLessEqual(math.hypot(*land), reach60 + 1e-6)                # never past his range
         self.assertAlmostEqual(land[1] / land[0], 30.0 / 50.0, places=6)          # on the line of the throw
         self.assertLessEqual(speedOf((0.0, 0.0), land, secs, z1), FS.releaseSpeed(60) + 1e-6)
         # the same throw is in reach for a cannon

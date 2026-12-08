@@ -8625,8 +8625,12 @@ def chooseFlight(passer, frm, aim, receiver, field=None, skip=()) -> float:
 # `d` the ball needs `v^2 sin(2t) = g d`, so the flattest throw that gets there uses his WHOLE
 # arm and every steeper one up to 45 degrees needs less of it. That band -- flattest to 45 -- is
 # the entire vocabulary of zip versus touch, and it falls out of ballistics rather than a dial.
-BALL_RELEASE_FLOOR = 20.0        # yards per second off the hand at armStrength 60
-BALL_RELEASE_CEIL = 27.0         # ...and at 100 (max range v^2/g: 37 yd to 68 yd)
+# ⚠️ EVERY ARM ZIPS A 20-30 YARD BALL (owner, 2026-12-08: arm strength *"should determine what their max distance is,
+# regardless of arc, and how fast they can throw it ... that limit shouldnt hit on 20-30 yard passes"*). At 20-27 yd/s
+# (37-68 yd of range) a weak arm had to loft a 22-yard ball; at 24-28.5 (54-76 yd) the line drive of `zipSpeed` is
+# every arm's to 30 yards and only the deep ball is the arm's question.
+BALL_RELEASE_FLOOR = float(_os.environ.get('FLOOS_RELEASE_FLOOR', '24.0'))   # yards per second off the hand at armStrength 60
+BALL_RELEASE_CEIL = float(_os.environ.get('FLOOS_RELEASE_CEIL', '28.5'))     # ...and at 100 (max range v^2/g: 54 yd to 76 yd)
 THROW_LANE_HALF_WIDTH = 1.0      # yards either side of the line that counts as "in the way"
 # ⚠️ ...FOR A MAN WHO CAN PUT A HAND OUT TO IT. A blocker, and the man he is blocking, have their hands on each other: what
 # is in the way is the body (owner, 2026-10-27, the KCS/COL film Q2 5:50: *"this screen pass was completed 5 yards past
@@ -8742,6 +8746,43 @@ def laneObstacles(field, frm, aim, skip=()) -> List[Tuple[float, float]]:
     return out
 
 
+# ⚠️ THE THROW IS A LINE DRIVE AT THE PACE THE DISTANCE WANTS, AND HIS ARM ONLY CAPS IT (owner, 2026-12-08: *"instead of
+# making weaker arms loft it more, they still try for the zip throw but they dont get enough speed on it to actually get it
+# there. ... arm strength should determine what their max distance is, regardless of arc, and how fast they can throw it.
+# touch is another attribute that determines how well they utilize speed and arc to create more catchable balls (too fast
+# on a short throw makes it harder to catch). so weaker arms shouldnt need to arc the ball more"*). Every throw left at his
+# whole arm, at the flattest angle that speed allowed, then lifted over whoever was in the lane up to 45 degrees: a strong
+# arm's flip was a fastball and a weak arm with a man underneath threw a lob (game 291 Q1 10:12, a 22-yard comeback 5.5 yd
+# high and 1.7 s up; NFL 20-25 yd: 1.0 s, BDB 2021). Now he throws the pace the distance wants (`zipSpeed`, NFL ground
+# speeds: ~15 yd/s at 5-10, ~22 from 20 out), his touch (`touchOf`) softening a short ball or leaving it too hot, capped
+# by his arm, at the lowest angle that gets there; a lift over the lane goes no steeper than `THROW_LIFT_MAX_DEG`.
+THROW_ZIP = _os.environ.get('FLOOS_THROW_ZIP', '1') not in ('0', 'False')
+ZIP_V_MIN, ZIP_V_MAX, ZIP_V_SCALE = 14.0, 23.0, 8.0     # yd/s for a flip, for 20+ yards; yards to most of the way there
+TOUCH_SPEED_SWING = 0.15         # a short ball up to this much softer (fine touch) or hotter (none) than the pace
+TOUCH_SHORT_YARDS = 15.0         # ...fading out by this distance
+THROW_LIFT_MAX_DEG = 25.0        # the steepest he lifts a ball over a man in the lane
+WINDOW_TIGHT_YARDS = 1.5         # a defender this near the catch point: everything his arm has
+WINDOW_OPEN_YARDS = 4.0          # ...and from this far, the throw's own pace
+
+
+def touchOf(passer) -> float:
+    """His touch, 0-100: instinct and focus (`Player.touch`; `initiative.touchOf` reads the same for placement and carry)."""
+    t = getattr(passer, 'touch', None)
+    if t is not None:
+        return float(t)
+    return 0.5 * (float(getattr(passer, 'instinct', 80.0)) + float(getattr(passer, 'focus', 80.0)))
+
+
+def zipSpeed(d: float, passer=None) -> float:
+    """The pace he puts on a throw of `d` yards: the line drive the distance wants, his touch on a short one."""
+    v = ZIP_V_MIN + (ZIP_V_MAX - ZIP_V_MIN) * (1.0 - _m.exp(-max(0.0, d - 3.0) / ZIP_V_SCALE))
+    if passer is not None:
+        share = max(0.0, min(1.0, (touchOf(passer) - 60.0) / 40.0))
+        short = max(0.0, 1.0 - d / TOUCH_SHORT_YARDS)
+        v *= 1.0 + TOUCH_SPEED_SWING * (1.0 - 2.0 * share) * short
+    return v
+
+
 def solveThrow(passer, frm, aim, field=None, skip=(), z0=None, z1=THROW_Z_CHEST):
     """How to throw it: the flattest ball that gets there AND clears the traffic.
 
@@ -8751,13 +8792,28 @@ def solveThrow(passer, frm, aim, field=None, skip=(), z0=None, z1=THROW_Z_CHEST)
     z0 = THROW_Z_RELEASE if z0 is None else z0
     d = max(0.5, _field.distance(frm, aim))
     dz = float(z1) - float(z0)
-    v = releaseSpeed(getattr(passer, 'armStrength', 80.0)) * float(getattr(passer, 'throwPower', 1.0) or 1.0)
-    th = flattestAngle(d, v, dz)
+    arm = releaseSpeed(getattr(passer, 'armStrength', 80.0)) * float(getattr(passer, 'throwPower', 1.0) or 1.0)
+    th = None
+    if THROW_ZIP:
+        pace = zipSpeed(d, passer)
+        if field is not None:
+            # ⚠️ HOW QUICKLY IT HAS TO GET THERE (owner, 2026-12-08: the QB weighs *"how quickly do I need to get this there
+            # (open window), what loft (to get it over defenders), how far does it need to go, where does it need to land
+            # ... and when do I need to throw it"*). Where (the lead) and when (the timing ball) are `_timedCatch`'s, the
+            # loft the lane's: the window is this. A man closing on the catch point closes it, and he drives it in with
+            # what his arm has, the tighter the harder (`WINDOW_TIGHT_YARDS` to `WINDOW_OPEN_YARDS`).
+            near = min((_m.hypot(o.x - aim[0], o.y - aim[1]) for o in field.actors.values()
+                        if o.side == DEFENSE and o.slot not in skip), default=99.0)
+            tight = max(0.0, min(1.0, (WINDOW_OPEN_YARDS - near) / (WINDOW_OPEN_YARDS - WINDOW_TIGHT_YARDS)))
+            pace = pace + (max(pace, arm) - pace) * tight
+        th = flattestAngle(d, min(arm, pace), dz)                    # the pace the throw wants, if his arm has it
+    if th is None:
+        th = flattestAngle(d, arm, dz)                               # past the pace's reach: the deep ball, his whole arm
     if th is None:
         return (maxHangSeconds(d), _m.pi / 4.0)      # out of range; he heaves it
     bodies = laneObstacles(field, frm, aim, skip) if field is not None else []
     if bodies:
-        top = _m.pi / 4.0
+        top = max(th, _m.radians(THROW_LIFT_MAX_DEG)) if THROW_ZIP else _m.pi / 4.0
         while th <= top:
             if all(ballHeightAt(x, d, th, z0, dz) >= h for x, h in bodies):
                 break

@@ -673,6 +673,8 @@ PURSUIT_SPREAD = float(os.environ.get('FLOOS_PURSUIT_SPREAD', '2.0'))  # ...puts
 # total climbs 2.8 -> 5.8. The breakdown is about not overrunning a cut, which is the speed AT him. So it caps the
 # component of his course toward the runner (`_capClosing`), and the across part is free.
 TACKLE_HEAD_ON_COS = 0.5                     # the carrier is coming at him: his travel within 60 deg of the tackler
+TACKLE_FRESH_CATCH_UPFIELD = os.environ.get('FLOOS_FRESH_UPFIELD', '1') not in ('0', 'False')   # (`TackleDice._target`)
+TACKLE_FRESH_SPEED = 4.5                     # yd/s: slower than this a carrier is read by where he is going, not his drift
 SIDE_HEADINGS = tuple(range(-90, 91, 15))    # the runner's lines he weighs when guessing a side (value's own spread)
 PURSUIT_HORIZON = 6.0                        # how far down the carrier's course he looks for the pursuit point
 PURSUIT_STEP = 0.1
@@ -2092,6 +2094,14 @@ class TackleDice(Tackle):
         skill = max(0.0, min(1.0, (FS.experienced(a, getattr(a, 'instinct', 80.0)) - 60.0) / 40.0))
         cs = math.hypot(car.vxs, car.vys)
         toMe = ((a.x - cx) * car.vxs + (a.y - cy) * car.vys) / max(1e-6, cs * d) if cs > 0.5 and d > 1e-6 else -1.0
+        if TACKLE_FRESH_CATCH_UPFIELD and cs < TACKLE_FRESH_SPEED and d > 1e-6:
+            # ⚠️ A MAN JUST OFF A CATCH IS GOING UPFIELD, WHATEVER HE IS DRIFTING (owner, 2026-12-08, game 291 Q2 7:13: *"the
+            # safety coming to help took a bad angle which let the receiver slip past and they ran for a touchdown"*). Read
+            # off his velocity alone, a hitch caught drifting toward the sideline was going AWAY from the safety in front of
+            # him, so the safety came in flat out (8.6 yd/s), the receiver turned up past him and he dove at 1.4 yd and
+            # missed: 91 yards. Slow, the carrier is read by the way he will go -- at the goal line -- and a man in front of
+            # him breaks down (`closeCap`) and squares up, as for a runner coming at him.
+            toMe = max(toMe, (a.x - cx) / d)
         if toMe > TACKLE_HEAD_ON_COS:
             sp = math.hypot(a.vxs, a.vys)
             g = FS.gripAt(a.agility, sp) * max(0.05, min(1.0, a.push))

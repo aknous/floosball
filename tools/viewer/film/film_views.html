@@ -2522,7 +2522,28 @@ body.kitroom .wrap { max-width: 1320px; }
       g.fillStyle = '#fbbf24';
       for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; g.fillRect(x + Math.round(Math.cos(a) * r), y + Math.round(Math.sin(a) * r * 0.6), 1, 1); }
     });
+    drawCarrierMark(g, m, px, py);                                        // over every man: who has the ball
     drawSay(g, m, k => [px(m.P[k].X), py(m.P[k].Z)], SAY_HEAD);         // his reaction, in a bubble over his head
+  }
+  // ⚠️ WHO HAS THE BALL, OVER THE PILE (owner, 2026-12-07: *"we need to improve the marker for the player with possession,
+  // the current one gets lost when a player is in a large cluster of players"*). The ring at his feet is drawn under every
+  // man and the plate is one among the others near him, so in a crowd neither showed who had it. A chevron in his club's
+  // colour, outlined dark with a light top edge so it reads on any kit and on the grass, bobbing gently over his head and
+  // drawn after every man, so nothing covers it. Live and after the whistle, never with the ball in the air.
+  const CARRY_MARK_GAP = 31, CARRY_MARK_BOB = 1.5, CARRY_MARK_HZ = 1.6;   // px over his feet to the tip; px and Hz of the bob
+  function drawCarrierMark(g, m, px, py) {
+    if (m.carrier < 0 || m.ball || state.phase === 'pre' || !m.P[m.carrier]) return;
+    const q = m.P[m.carrier], x = px(q.X);
+    if (x < -10 || x > PW + 10) return;
+    const bob = Math.round(Math.sin(performance.now() / 1000 * 2 * Math.PI * CARRY_MARK_HZ) * CARRY_MARK_BOB);
+    const H = 5, tip = py(q.Z) - CARRY_MARK_GAP + bob, top = tip - H;
+    const tri = (grow, col) => {                                         // the chevron, `grow` pixels larger all round
+      g.fillStyle = col;
+      for (let r = 0; r <= H + 2 * grow; r++) { const h = H + grow - r; if (h >= 0) g.fillRect(x - h - grow, top - grow + r, 2 * (h + grow) + 1, 1); }
+    };
+    tri(2, '#0b1220');                                                   // dark outside: it reads on the grass and the stands
+    tri(1, '#ffffff');                                                   // white inside it: it reads on any kit
+    tri(0, teams[q.team] ? teams[q.team].color : '#facc15');             // his club's colour
   }
   // ── the ball's trail: the arc through the air, and its shadow running along the grass under it ─────────────────────
   // ⚠️ THE OWNER'S PICK OF EIGHT (2026-10-22, the effects film: *"I like the shadow arc trail"*). The shadow is what reads the
