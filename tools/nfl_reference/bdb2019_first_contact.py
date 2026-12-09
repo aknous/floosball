@@ -6,8 +6,8 @@ centre). At it: seconds since the handoff, the carrier's depth past the line, th
 back), and whether he came FREE -- no offensive player other than the carrier within `BLOCKED` yards of him at any
 moment in the half second before. Then the run's yards, and yards after contact. Reported as shares, stuff rates (yards
 <= 0) and gains, by where contact came and by free or blocked.
-Usage: python tools/nfl_reference/bdb2019_first_contact.py nfl [games] | sim [carries] [seed]   (run from the repo root)"""
-import collections, csv, glob, math, os, random, statistics as st, sys
+Usage: python tools/nfl_reference/bdb2019_first_contact.py nfl [games] | sim [carries] [seed] | league GAMES SEED SRC [OUT.json]   (run from the repo root)"""
+import collections, csv, glob, json, math, os, random, statistics as st, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 CONTACT = 1.0
@@ -153,13 +153,8 @@ def nfl(nGames=999):
     report('NFL', rows)
 
 
-def sim(n=2000, seed=7):
-    sys.path.insert(0, os.getcwd())
-    import logging; logging.disable(logging.CRITICAL)
-    import realrun_check as RR
-    import initiative as I
-    import field_state as FS
-    rec = {}
+def _install(FS, rec):
+    """Watch every field step for the run's first contact; returns the original step to put back."""
     orig = FS.FieldState.step
 
     def step(self, *a, **k):
@@ -191,6 +186,23 @@ def sim(n=2000, seed=7):
         return r
 
     FS.FieldState.step = step
+    return orig
+
+
+def _row(h, yards):
+    return {'ddepth': h.get('ddepth') if h else None, 'kin': h.get('kin') if h else None,
+            't': h['t'] if h else None, 'depth': h['depth'] if h else None, 'grp': h['grp'] if h else None,
+            'free': h['free'] if h else None, 'after': (yards - h['depth']) if h else None, 'yds': yards}
+
+
+def sim(n=2000, seed=7):
+    sys.path.insert(0, os.getcwd())
+    import logging; logging.disable(logging.CRITICAL)
+    import realrun_check as RR
+    import initiative as I
+    import field_state as FS
+    rec = {}
+    orig = _install(FS, rec)
     rng = random.Random(seed)
     rows = []
     for i in range(n):
@@ -198,18 +210,41 @@ def sim(n=2000, seed=7):
         off, dfn = RR.carry(rng)
         gap, concept = (off['call'][0], off['call'][1]) if off.get('call') else (FS.GAP_ORDER[i % 6], 'inside')
         r = I.resolveRun(off, dfn, gap=gap, concept=concept, rng=rng, formation=rng.choice(FS.RUN_FORMATIONS))
-        h = rec.get('hit')
-        rows.append({'ddepth': h.get('ddepth') if h else None, 'kin': h.get('kin') if h else None,
-                     't': h['t'] if h else None, 'depth': h['depth'] if h else None, 'grp': h['grp'] if h else None,
-                     'free': h['free'] if h else None, 'after': (r['yards'] - h['depth']) if h else None,
-                     'yds': r['yards']})
+        rows.append(_row(rec.get('hit'), r['yards']))
     FS.FieldState.step = orig
     report('sim', rows)
 
 
+def league(games, seed, src, out=None):
+    """The real league (`parity_check.py physical`): every handoff, measured as above."""
+    sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
+    import logging; logging.disable(logging.CRITICAL)
+    import initiative as I
+    import field_state as FS
+    rec, rows = {}, []
+    _install(FS, rec)
+    oRun = I.resolveRun
+
+    def resolveRun(*a, **k):
+        rec.clear()
+        r = oRun(*a, **k)
+        if 'hand' in rec and isinstance(r, dict) and r.get('yards') is not None:
+            rows.append(_row(rec.get('hit'), r['yards']))
+        rec.clear()
+        return r
+    I.resolveRun = resolveRun
+    import parity_check as PCK
+    PCK.play('physical', games, seed, '/dev/null', src)
+    if out:
+        json.dump(rows, open(out, 'w'))
+    report('league', rows)
+
+
 if __name__ == '__main__':
     a = sys.argv[1:]
-    if a[:1] == ['sim']:
+    if a[:1] == ['league']:
+        league(int(a[1]), int(a[2]), a[3], a[4] if len(a) > 4 else None)
+    elif a[:1] == ['sim']:
         sim(int(a[1]) if len(a) > 1 else 2000, int(a[2]) if len(a) > 2 else 7)
     else:
         nfl(int(a[1]) if len(a) > 1 else 999)

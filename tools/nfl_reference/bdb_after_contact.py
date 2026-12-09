@@ -5,7 +5,8 @@ FIRST CONTACT is measured, not read off the label: the first frame after the cat
 within CONTACT_YARDS of the carrier (centre to centre), so the sim can be measured the same way
 (`sim_after_contact.py`). From there to the tackle: yards gained along the offense's direction, seconds, and
 how many different defenders got within CONTACT_YARDS of him (a proxy for tacklers he went through).
-Usage: python tools/nfl_reference/bdb_after_contact.py [weeks]"""
+Usage: python tools/nfl_reference/bdb_after_contact.py [weeks]
+       python tools/nfl_reference/bdb_after_contact.py league GAMES SEED SRC   (the real league, `parity_check.py physical`)"""
 import csv, collections, glob, math, os, re, statistics as st, sys
 
 D = '/Users/andrew/Projects/floosball/data/datasets/nfl-big-data-bowl-2021'
@@ -96,5 +97,55 @@ def measure(weekCount):
     return rows
 
 
+def league(games, seed, src):
+    """The real league's caught passes that end in a tackle, measured as `measure` does the NFL's."""
+    sys.path.insert(0, os.getcwd()); sys.path.insert(0, os.path.join(os.getcwd(), 'tools'))
+    import logging; logging.disable(logging.CRITICAL)
+    import field_state as FS
+    import initiative as I
+    rec, rows = {}, []
+    orig = FS.FieldState.step
+
+    def step(self, *a, **k):
+        r = orig(self, *a, **k)
+        if not rec.get('pass') or rec.get('fid') not in (None, id(self)):
+            return r
+        c = self.get(self.ballCarrier) if self.ballCarrier else None
+        if c is None or c.side != FS.OFFENSE or self.ballCarrier == 'qb' or self.ball is not None:
+            return r
+        if 'x0' not in rec:
+            rec.update(fid=id(self), x0=c.x, touched=set())
+        rec['xLast'], rec['tLast'] = c.x, self.clock
+        for d in self.side(FS.DEFENSE):
+            if d.downFor <= 0.0 and math.hypot(d.x - c.x, d.y - c.y) <= CONTACT_YARDS:
+                rec['touched'].add(d.slot)
+                if 'first' not in rec:
+                    rec.update(first=c.x, t1=self.clock, s0=math.hypot(c.vxs, c.vys),
+                               frm=fromWhere(c.x, c.y, c.vxs, c.vys, d.x, d.y))
+        if 'first' in rec and 's5' not in rec and self.clock - rec['t1'] >= 0.5 - 1e-6:
+            rec['s5'] = math.hypot(c.vxs, c.vys)
+        return r
+    FS.FieldState.step = step
+    oRes = I.resolve
+
+    def resolve(*a, **k):
+        rec.clear(); rec['pass'] = True
+        o = oRes(*a, **k)
+        if ('first' in rec and isinstance(o, dict) and o.get('outcome') == 'complete' and not o.get('touchdown')
+                and not o.get('outOfBounds') and rec['xLast'] < FS.GOAL_LINE):
+            rows.append({'yards': rec['xLast'] - rec['first'], 'secs': rec['tLast'] - rec['t1'],
+                         'before': rec['first'] - rec['x0'], 'touched': len(rec['touched']), 'from': rec['frm'],
+                         's0': rec['s0'], 's5': rec.get('s5', 0.0)})
+        rec.clear()
+        return o
+    I.resolve = resolve
+    import parity_check as PCK
+    PCK.play('physical', games, seed, '/dev/null', src)
+    return rows
+
+
 if __name__ == '__main__':
-    report('NFL', measure(int(sys.argv[1]) if len(sys.argv) > 1 else 4))
+    if sys.argv[1:2] == ['league']:
+        report('league', league(int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]))
+    else:
+        report('NFL', measure(int(sys.argv[1]) if len(sys.argv) > 1 else 4))

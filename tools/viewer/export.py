@@ -554,6 +554,8 @@ class Tape:
                 self.mark('kick', carrier, how=move[5:] if move != 'shank' else 'shank')
             elif move in ('fair catch', 'fields it', 'muff', 'touchback', 'downed', 'dead', 'out of bounds'):
                 self.mark('punt ' + move, carrier)
+            elif move == 'trucked':
+                self.mark('trucked', tackler, on=carrier)     # a truck put him on the ground (`field_state.truckHit`)
             elif move in ('missed dive', 'diving tackle', 'trip tackle'):
                 # (how much of him reached: a lunge a hand short is drawn as a grab, not a layout, `film_views.html`)
                 self.mark(move, tackler, on=carrier, **({'reach': round(float(reachOf[i]), 2)} if i in reachOf else {}))

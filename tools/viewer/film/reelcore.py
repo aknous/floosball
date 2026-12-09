@@ -70,9 +70,9 @@ def slim(t, offense, quarter, home, every=2):
         frames.append([row, b if b else None, round(t['clock'][i], 3)] + ([look] if any(look) else []))
     keep = ('catch', 'tackle', 'interception', 'sack', 'recovery', 'dropped', 'broken up', 'throw away', 'out of bounds', 'fair catch',
             'missed dive', 'diving tackle', 'grip broken', 'pump fake', 'goes up', 'stretch', 'rakes at it', 'dive for ball',
-            'dive for the line', 'reaches', 'kneel',
+            'dive for the line', 'reaches', 'kneel', 'trucked',
             'whistle', 'fumble')
-    MOVES = ('juke', 'stiff arm', 'spin', 'hurdle')                    # the runner's moves the page draws (not releases, double moves)
+    MOVES = ('juke', 'stiff arm', 'spin', 'hurdle', 'truck')           # the runner's moves the page calls (not releases, double moves)
     # a great catch rides the catch (`field_state.GREAT_CATCH_CHANCE`); a ball he went and got and lost rides the drop
     greatBy = {e.get('who') for e in t['events'] if e.get('kind') == 'catch how' and e.get('great')}
     # a drop or a breakup that somebody then caught or picked off was a tip, not the end of it (`initiative._liveTip`)

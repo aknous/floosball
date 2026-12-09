@@ -4002,7 +4002,11 @@ body.kitroom .wrap { max-width: 1320px; }
     const tc = effectTime();
     if (tc < 0) return;
     for (const ev of f.events) {
-      let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE' })[ev.move] : CALL[ev.kind];
+      let word = ev.kind === 'move' ? ({ 'juke': 'JUKE', 'stiff arm': 'STIFF ARM', 'spin': 'SPIN', 'hurdle': 'HURDLE', 'truck': 'TRUCK' })[ev.move] : CALL[ev.kind];
+      // ⚠️ A TRUCK THAT PUTS HIM ON THE GROUND IS CALLED OVER THE MAN IT FLATTENED (owner, 2026-12-09: *"I want a callout when it
+      // happens"*; `field_state.truckHit`): TRUCKED!, emphatic, in place of the plain TRUCK over the runner
+      if (ev.kind === 'move' && ev.move === 'truck' && f.events.some(r => r.kind === 'trucked' && r.f === ev.f)) word = null;
+      if (ev.kind === 'trucked') word = 'TRUCKED!';
       if (ev.kind === 'catch' && ev.who >= 0 && f.team[ev.who] !== offOf(f)) word = 'PICKED OFF';
       else if (ev.kind === 'catch' && ev.great) word = 'GREAT CATCH!';
       else if (FXI && (ev.kind === 'catch' || ev.kind === 'tackle')) word = null;
@@ -4027,7 +4031,7 @@ body.kitroom .wrap { max-width: 1320px; }
       // the club's own chip, as on the scorebug: DET BALL! on Detroit's colour. FUMBLE gives way to it rather than stacking.
       // Only a change of hands is emphatic (owner, the same day): the side that had it falling on it is BUF RECOVERS, in its
       // colour, at a call's usual size. Who had it is the fumbler's side (the offense, or the returner's on a muffed punt).
-      let life = 1.8, cls = ev.great ? 'great' : '', team = null;
+      let life = 1.8, cls = ev.great || ev.kind === 'trucked' ? 'great' : '', team = null;
       if (ev.kind === 'recovery') {
         const side = f.team[ev.who], c = teams[side];
         const fum = f.events.filter(r => r.kind === 'fumble' && r.who >= 0 && r.f <= ev.f).pop();

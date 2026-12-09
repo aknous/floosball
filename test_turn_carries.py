@@ -73,9 +73,15 @@ class TheTurnCarriesHim(unittest.TestCase):
         FS.GROUND_TURN_CARRIES_HIM = True
         ux, uy = FS._steerForGround(f, rb, horizon, lo, hi, prefer=None)
         angle = math.degrees(math.atan2(uy, ux))
-        self.assertLess(angle, 35.0, f'he ran {angle:.0f} degrees off upfield -- at the sideline')
+        # ⚠️ 50, NOT 35 (2026-12-09, `GROUND_TACKLER_REACTS`): the safety here stands still, so his reaction holds him a beat
+        # and the read takes the runner 45 degrees upfield toward the room it buys. The old fault was 68.
+        self.assertLess(angle, 50.0, f'he ran {angle:.0f} degrees off upfield -- at the sideline')
         FS.GROUND_TURN_CARRIES_HIM = False       # the old read sent him at the sideline here (68 degrees)
-        ux, uy = FS._steerForGround(f, rb, horizon, lo, hi, prefer=None)
+        reacts, FS.GROUND_TACKLER_REACTS = FS.GROUND_TACKLER_REACTS, False   # (the old read had no reaction either)
+        try:
+            ux, uy = FS._steerForGround(f, rb, horizon, lo, hi, prefer=None)
+        finally:
+            FS.GROUND_TACKLER_REACTS = reacts
         self.assertGreater(math.degrees(math.atan2(uy, ux)), 60.0, 'the case no longer shows the old fault')
 
 

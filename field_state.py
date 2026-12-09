@@ -4597,11 +4597,18 @@ def playTheBall(a, field, mine=False):
             if spot is not None:
                 return _feetIn(field, spot, a)
         return _feetIn(field, at, a)
-    reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
-    if _field.distance(a.pos, at) > reach:
-        return None
-    if sight < BALL_BREAK_SIGHT:
-        return None
+    broke = BALL_BREAK_HOLDS and getattr(a, 'brokeOnBall', None) is b
+    if not broke:
+        reach = _field.yardsPerSecond(a.speed) * b.seconds * BALL_BREAK_REACH
+        if _field.distance(a.pos, at) > reach:
+            return None
+        if sight < BALL_BREAK_SIGHT:
+            return None
+        if BALL_BREAK_HOLDS:
+            try:
+                a.brokeOnBall = b                 # he has broken on this one: he stays on it until it comes down
+            except AttributeError:
+                pass                              # a picture's copy of him (`Seen`) holds no decisions
     # ⚠️ ARRIVING AFTER THE BALL IS ARRIVING WHERE THE RECEIVER WAS (owner, 2026-09-27, play 1009).
     # He broke on the landing spot whenever it was roughly within reach, so a safety five yards in
     # front of the catch came back downhill at 7 yd/s onto the spot -- and the receiver caught it
@@ -6628,6 +6635,11 @@ PURSUIT_TO_THE_GOAL = True       # a pursuer's closest approach looks no further
 OPEN_FIELD_PACE_ON = True
 OPEN_FIELD_PACE = 0.85           # his cruise: the share of his top speed he runs at with nobody in the race
 RACE_SECONDS = 2.0               # a defender who could reach his path this soon is in a race with him
+SETUP_IN_FRONT = _os.environ.get('FLOOS_SETUP_IN_FRONT', '1') not in ('0', 'False')   # (`openFieldPace`)
+SETUP_CONE = 60.0                # degrees off straight downfield (toward the goal) a man counts as in front of him
+SETUP_YARDS = 6.0                # ...and this close; out there he still cruises
+SETUP_NEAR_YARDS = 1.0           # at this range he is down to...
+SETUP_NEAR_SHARE = 0.55          # ...this share of his top (NFL 4.8 yd/s with a man 0-2 yd in front, 7.0 at 2-4)
 
 
 @dataclass
@@ -8418,6 +8430,13 @@ PURSUIT_IN_BOUNDS = True         # ...and projects the carrier inside the sideli
 PURSUIT_OVERCONFIDENCE = 0.15    # how much faster than he is a man with no discipline believes he is (`judgedSelf`)
 CONVERGE_ON_THE_PATH = True      # a man converging on a throw takes his angle on the receiver's path after the catch
 PLAY_MAN_WHEN_LATE = True        # a defender who cannot beat the ball there takes his angle on the man (`playTheBall`)
+# ⚠️ A MAN WHO HAS BROKEN ON A THROW STAYS ON IT (owner, 2026-12-09, game 528 Q1 0:47: *"the corner had a pretty pathetic
+# attempt at the tackle there"*). Whether he could get to the ball was asked afresh every step against the flight LEFT, and
+# that shrinks to nothing as the ball comes down: a safety who broke on a wheel route at the throw, 5 yd from the catch
+# with 0.4 s to go, no longer "reached" it, dropped back into his deep job -- eyes on the quarterback, backpedalling at 60%
+# of his speed -- and the receiver came down with it and ran away from him for 35 yards. The reach is his decision to
+# break, made once; after it, a man who cannot beat the ball there plays the man (`cutOffAfterCatch`), at full speed.
+BALL_BREAK_HOLDS = _os.environ.get('FLOOS_BALL_BREAK_HOLDS', '1') not in ('0', 'False')   # (`playTheBall`)
 
 
 def leadSeconds(a, field) -> float:
@@ -12699,8 +12718,14 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             move, burst = electEscape(rb, a, rng) if passer else (None, 0.0)
             if move is None:
                 move, burst = electMove(rb, a, rng, lev=tackleLeverage(a, rb), dive=dive, clear=clear)
+        truck = None
+        if move == 'truck' and TRUCK_NEEDS_FORCE:
+            truck = truckHit(rb, a)
+            if truck is None:
+                move, burst = None, 0.0           # he lowered his shoulder without the force to go through: the hit is a hit
         if move is not None:
-            rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
+            if truck is None:
+                rb.setSpeed(min(rb.topSpeed, rb.currentSpeed * burst))
             if move == 'escape':
                 # ⚠️ AN ESCAPE LEAVES THE POCKET (owner, 2026-10-16: *"the QB seems to spin and immediately throw the
                 # ball. when I think escape I think dodging the rush and escaping the pocket"*). Back in his pocket
@@ -12736,6 +12761,8 @@ def contestCarrier(field, rng, before, carrierSlot=None, attempted=None):
             # the viewer's log reads this: a move was invisible on the tape, so a runner who beat
             # a tackler looked like a man the tackler simply let go (owner, 2026-09-27)
             field.moveLog = getattr(field, 'moveLog', []) + [(rb.slot, a.slot, move)]
+            if truck == 'down':
+                field.moveLog = field.moveLog + [(rb.slot, a.slot, 'trucked')]   # he put him on the ground (the film calls it)
             if move in MOVES_THROUGH_CONTACT:
                 rb.touchedBy = slot           # a stiff arm or a spin is through the man's hands, not round them
             return (None, move, when)
@@ -13840,6 +13867,60 @@ def _loseGrip(rb, a):
     else:
         a.shedding = max(a.shedding, SHED_RECOVERY_SECONDS)
 MOVES_THROUGH_CONTACT = ('stiff arm', 'spin', 'truck')
+# ⚠️ A TRUCK IS FORCE: THE RUNNER'S, ENOUGH TO PUT THE MAN OFF HIS FEET (owner, 2026-12-09: *"if a runner powers through a
+# defender, does that limit how much the defender can grip the runner? or even knock over the defender?"* -- *"yes, and I
+# want a callout when it happens"*; then, game 528 Q3 1:22, a back trucking an end while picking his way through the line:
+# *"there needs to be a force component here, they cant just do it from a near standstill"*). The move's dice (his power
+# against the man's) said whether he TRIED it well; nothing asked whether he had anything to go through him with, and he
+# came out at 88-102% of whatever speed he had. Over 40 league games a third of landed trucks met a man whose own momentum
+# matched or beat the runner's. Now the collision decides it: the two men's momentum along the line between them is shared
+# by their masses (`collide`'s exchange); the man takes the part that only stops his own approach on his feet, braced
+# (`unbracedDv`, the tackle's own rule from the tracking), and the rest -- the runner's push -- goes on his balance as a
+# hit's does (`hitJolt`). Short of the slip line (1, `Actor.jolt`) it was not a truck: the hit is an ordinary hit. Past it
+# the man is driven back off balance and the runner goes through at the speed the exchange leaves him. Beaten, the man
+# has lost his leverage, so whether he stays up is the whole collision, his own run into it too: past the fall line
+# (`BALANCE_FALL_AT`) he is on the ground. ⚠️ The balance meter itself is off in games (`BALANCE_ENABLED`), so the
+# push is judged on its own, all at once.
+TRUCK_NEEDS_FORCE = _os.environ.get('FLOOS_TRUCK_FORCE', '1') not in ('0', 'False')
+TRUCK_SLIP_AT = 1.0              # the balance meter's slip line (`Actor.jolt`): short of it he never went through
+
+
+def truckHit(rb, a):
+    """A landed truck's collision (`TRUCK_NEEDS_FORCE`): None when the runner's push does not take the man off balance
+    (nothing is changed); else 'through' or 'down', with both men's velocities set by the exchange."""
+    dx, dy = a.x - rb.x, a.y - rb.y
+    d = _m.hypot(dx, dy)
+    if d < 1e-9:
+        return None
+    nx, ny = dx / d, dy / d                               # from the runner to the man
+    vc, vd = rb.vxs * nx + rb.vys * ny, a.vxs * nx + a.vys * ny
+    if vc - vd <= 0.0:
+        return None                                       # not driving into him
+    md, mc = max(1e-6, a.mass), max(1e-6, rb.mass)
+    common = (md * vd + mc * vc) / (md + mc)              # where the exchange leaves them both, along the line
+    dv = common - vd
+    ux, uy = unbracedDv((a.vxs, a.vys), (dv * nx, dv * ny), True)
+    j = hitJolt(a, ux, uy)
+    if a.imbalance + j < TRUCK_SLIP_AT or common <= 0.0:
+        return None
+    a.vxs += dv * nx
+    a.vys += dv * ny
+    a.currentSpeed = _m.hypot(a.vxs, a.vys)
+    rb.vxs += (common - vc) * nx                          # he keeps what the exchange leaves him, and all of his run across
+    rb.vys += (common - vc) * ny
+    rb.currentSpeed = _m.hypot(rb.vxs, rb.vys)
+    whole = hitJolt(a, dv * nx, dv * ny)                  # beaten, he takes all of it: his own run into it too
+    if a.imbalance + whole >= BALANCE_FALL_AT and a.downFor <= 0.0:
+        a.falls += 1
+        a.downFor = FALL_SECONDS + GET_UP_SECONDS
+        a.imbalance, a.slipLeft = 0.0, 0.0
+        a.setSpeed(0.0)
+        return 'down'
+    if BALANCE_ENABLED:
+        a.jolt(j)                                         # on his feet: what is left of it stays on the meter
+    return 'through'
+
+
 CENTER_OF_MASS_YARDS = 1.1       # about a metre up on a standing man
 GRAVITY_YPSS = 10.73             # 9.81 m/s^2 in yards
 FALL_SECONDS = (2.0 * CENTER_OF_MASS_YARDS / GRAVITY_YPSS) ** 0.5
@@ -16451,7 +16532,23 @@ GROUND_COUNTS_THE_TURN = _os.environ.get('FLOOS_TURN_COST', '1') == '1'
 # coming straight at him every direction met him equally soon, the read scored them all zero, and the runner held his
 # line into the hit. A defender re-aims on his own reaction (`reactionOf`, his instinct): until then he carries on the
 # way he is going, and the ground a late cut buys is exactly the yards his momentum takes him past the spot.
-GROUND_TACKLER_REACTS = _os.environ.get('FLOOS_TACKLER_REACTS', '0') == '1'
+GROUND_TACKLER_REACTS = _os.environ.get('FLOOS_TACKLER_REACTS', '1') == '1'
+TURN_WITH_REACTING = _os.environ.get('FLOOS_TURN_WITH_REACTING', '1') == '1'   # (`_groundAlong`)
+# ⚠️ A STRONG BACK CAN READ A MAN AS SOMEBODY TO GO THROUGH (owner, 2026-12-09: *"its not that they should never run at
+# defenders, there are definitely instances where lowering the shoulder and plowing through is the only option, and
+# runners with high power should still do that"*; *"have the read weigh his power too"*). The read took the whole of his
+# run driving into the man away at the hit, whoever the two men were, so a bruiser and a scat back steered alike. He now
+# keeps the part of it his strength wins beyond an even contest -- the tackle's own ratio, his legs (`carrierFight`)
+# against the man's wrap (`gripHold`): nothing at even or worse, so an average back still reads a square hit as the
+# end of his run, and a strong back against a lighter tackler reads going through him as worth it.
+GROUND_READS_POWER = _os.environ.get('FLOOS_GROUND_POWER', '1') == '1'
+# ⚠️ ...AND THE MEN AROUND HIM (owner, 2026-12-09, returns: *"there's 1-3 defenders coming straight at the runner and the
+# runner still goes right at them. is the runner aware of the group of defenders around them? 1 defender they can probably
+# run through, but a whole group will just swarm them"*). The read scored a way by its FIRST contact and what he carried
+# through it, as if nobody else were there: into a lone man and into three were worth the same, and with his power a
+# strong man read the far side of the first one as open field. What he carries through a hit now lasts only until the
+# next man gets to him on it -- the others close on him while the first has him.
+GROUND_READS_THE_SWARM = _os.environ.get('FLOOS_GROUND_SWARM', '1') == '1'
 # ⚠️ THE HIT IS PART OF THE WAY HE CHOOSES (owner, 2026-10-08, run 1069: *"make contact be as glancing as possible to not
 # lose momentum"*). The read scored a direction by the yards before the first contact and nothing after, so a line that
 # met the safety square and a line that met him at the hip were worth the same -- and once every line met him, the runner
@@ -16483,14 +16580,31 @@ def _turnDelay(carrier, vc, ux, uy) -> float:
     return max(0.0, change) / max(1e-6, gripAt(getattr(carrier, 'agility', 80.0), v0))
 
 
-def _groundModel(field, carrier, ahead=0.0):
+def _throughShare(field, carrier, slot) -> float:
+    """The share of his run into man `slot` he keeps through the hit (`GROUND_READS_POWER`): his legs over the two
+    men's, past an even contest."""
+    if not GROUND_READS_POWER:
+        return 0.0
+    real = getattr(field, 'field', field)
+    d = real.get(slot) if hasattr(real, 'get') else None
+    if d is None or not hasattr(d, 'mass') or not hasattr(carrier, 'mass'):
+        return 0.0
+    fight = carrierFight(carrier)
+    hold = gripHold(d, carrier, 1.0)
+    return max(0.0, 2.0 * fight / max(1e-9, fight + hold) - 1.0)
+
+
+def _groundModel(field, carrier, ahead=0.0, through=None):
     """(men, his speed): every defender as he reads them for the open-field read -- position, closing speed, reach.
-    `ahead`: where each of them will be that many seconds on, going the way he is going (for a read from later)."""
+    `ahead`: where each of them will be that many seconds on, going the way he is going (for a read from later).
+    `through`: a list to fill, man for man, with the share of his run he keeps through each one (`_throughShare`)."""
     top = carrier.speed if not hasattr(field, 'rating') else field.rating(carrier.slot, 'speed')
     vc = max(1.0, _field.yardsPerSecond(top if top is not None else 80.0))
     men = []
     blockedSoon = aboutToBeBlocked(field, carrier)
     for d in field.side(DEFENSE):
+        if through is not None:
+            through.append(_throughShare(field, carrier, d.slot))
         if d.engagedWith is not None:
             men.append((d.x, d.y, 0.0, tacklerReach(d)))
             continue
@@ -16519,12 +16633,12 @@ def _toSideline(y, vy, sideLo, sideHi) -> float:
     return float('inf')
 
 
-def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0, v0=None):
+def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0, v0=None, through=None):
     """Yards downfield he makes going (ux, uy) from (cx, cy) before the first contact, the sideline, or his horizon.
     `delay`: seconds he spends turning onto it first (`_turnDelay`), while everybody else keeps coming.
     `v0`: the way he is going now; while he turns he is carried by it (`GROUND_TURN_CARRIES_HIM`)."""
     made, reachAdd = 0.0, delay
-    if GROUND_TURN_CARRIES_HIM and v0 is not None and delay > 0.0 and not any(len(m) > 4 for m in men):
+    if GROUND_TURN_CARRIES_HIM and v0 is not None and delay > 0.0 and (TURN_WITH_REACTING or not any(len(m) > 4 for m in men)):
         # his velocity swings from v0 onto vc along the new way over the turn (the grip budget); where it takes him
         # in the time he has is ground made -- unless it takes him out, or into somebody, before the turn is done
         turn = min(delay, horizon)
@@ -16533,25 +16647,59 @@ def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0, v0
             s = turn * k / TURN_SAMPLES
             px, py = cx + v0[0] * s + 0.5 * ax * s * s, cy + v0[1] * s + 0.5 * ay * s * s
             if k < TURN_SAMPLES and (not (sideLo + 1.0 <= py <= sideHi - 1.0) or any(
-                    _m.hypot(px - m[0], py - m[1]) <= m[3] + m[2] * s for m in men)):
+                    _metDuringTurn(m, px, py, s) for m in men)):
                 return px - cx                    # out of bounds, or met, before he has finished turning
         made, reachAdd = px - cx, turn
         cx, cy = px, py
+        if any(len(m) > 4 for m in men):
+            # everybody as the turn leaves them: a man still on his own line has carried on along it, and the rest of
+            # his reaction is all he has left before he answers the new way (`GROUND_TACKLER_REACTS`)
+            men = [_menAfter(m, turn) for m in men]
+            t = max(0.0, horizon - turn)
+            t = min(t, _toSideline(cy, vc * uy, sideLo, sideHi))
+            return made + _groundFrom(men, vc, cx, cy, ux, uy, t, 0.0, 0.0, through)
     t = max(0.0, horizon - reachAdd)
     t = min(t, _toSideline(cy, vc * uy, sideLo, sideHi))
+    return made + _groundFrom(men, vc, cx, cy, ux, uy, t, delay, reachAdd, through)
+
+
+def _metDuringTurn(m, px, py, s) -> bool:
+    """Has man `m` (a `_groundModel` entry) got to (px, py) within `s` seconds? A man still reacting carries on along
+    his own line until he answers (`GROUND_TACKLER_REACTS`); the rest close from where they stand."""
+    if len(m) > 4:
+        held = min(s, m[6])
+        return _m.hypot(px - (m[0] + m[4] * held), py - (m[1] + m[5] * held)) <= m[3] + m[2] * max(0.0, s - m[6])
+    return _m.hypot(px - m[0], py - m[1]) <= m[3] + m[2] * s
+
+
+def _menAfter(m, s):
+    """Man `m` (a `_groundModel` entry) `s` seconds on: a reacting man carried along his line for what is left of his
+    reaction and closing for the rest of it, anybody else closing all of it (his reach grows by what he closes)."""
+    if len(m) <= 4:
+        return (m[0], m[1], m[2], m[3] + m[2] * s)
+    held = min(s, m[6])
+    return (m[0] + m[4] * held, m[1] + m[5] * held, m[2], m[3] + m[2] * max(0.0, s - m[6]), m[4], m[5],
+            max(0.0, m[6] - s))
+
+
+def _groundFrom(men, vc, cx, cy, ux, uy, t, delay, reachAdd, through=None):
+    """`_groundAlong` once any turn is done: yards downfield before the first contact within `t` seconds, plus what the
+    hit lets him keep (`GROUND_COUNTS_THE_HIT`)."""
     hit = None
-    for m in men:
+    for i, m in enumerate(men):
         tx, ty, vd, r = m[0], m[1], m[2], m[3]
         if len(m) > 4:
             tc = _contactAfterReaction(cx, cy, ux, uy, vc, delay, tx, ty, m[4], m[5], vd, r, m[6])
             if tc is not None:
+                held = min(tc, m[6])
+                tx, ty = tx + m[4] * held, ty + m[5] * held   # where he is when he starts closing on the new way
                 tc -= delay                       # running time on the new heading before he is met
         else:
             tc = _contactTime(cx - tx, cy - ty, ux, uy, vc, vd, r + vd * reachAdd)
         if tc is not None and tc < t:
             t = max(0.0, tc)
-            hit = (tx, ty, vd)
-    ground = made + ux * vc * t
+            hit = (tx, ty, vd, through[i] if through else 0.0, i)
+    ground = ux * vc * t
     if GROUND_COUNTS_THE_HIT and hit is not None and hit[2] > 0.0:
         # where they meet, and the line from him to his tackler there: the tackler comes from where he is now
         mx, my = cx + ux * vc * t, cy + uy * vc * t
@@ -16560,8 +16708,21 @@ def _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, delay=0.0, v0
         if nn > 1e-6:
             nx, ny = nx / nn, ny / nn
             into = max(0.0, ux * nx + uy * ny) * vc          # the part of his run driving into the man
-            keptX = ux * vc - into * nx
-            ground += max(0.0, keptX) * CONTACT_CARRY_SECONDS
+            keptX = ux * vc - into * nx * (1.0 - hit[3])     # ...less what his strength carries through him
+            keptY = uy * vc - into * ny * (1.0 - hit[3])
+            carry = CONTACT_CARRY_SECONDS
+            kept = _m.hypot(keptX, keptY)
+            if GROUND_READS_THE_SWARM and kept > 1e-6:
+                # ...until the next man is on him: everybody else, as the first contact leaves them, closing on him
+                # as he goes on
+                for j, m in enumerate(men):
+                    if j == hit[4]:
+                        continue
+                    o = _menAfter(m, t)
+                    tc2 = _contactTime(mx - o[0], my - o[1], keptX / kept, keptY / kept, kept, o[2], o[3])
+                    if tc2 is not None and tc2 < carry:
+                        carry = max(0.0, tc2)
+            ground += max(0.0, keptX) * carry
     return ground
 
 
@@ -16592,7 +16753,8 @@ def bestGround(field, carrier, at=None, ahead=0.0) -> float:
     sight = max(0.0, min(1.0, (float(getattr(carrier, 'vision', 80.0)) - 60.0) / 40.0))
     horizon = STEER_LOOKAHEAD * (0.55 + 0.45 * sight)
     lo, hi = sidelines(field)
-    men, vc = _groundModel(field, carrier, ahead)
+    through = []
+    men, vc = _groundModel(field, carrier, ahead, through)
     cx, cy = at if at is not None else (carrier.x, carrier.y)
     v0 = (float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0)))
     best = 0.0
@@ -16601,7 +16763,8 @@ def bestGround(field, carrier, at=None, ahead=0.0) -> float:
         ux, uy = _m.cos(th), _m.sin(th)
         if ux < STEER_MIN_FORWARD:
             continue
-        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi, _turnDelay(carrier, vc, ux, uy), v0))
+        best = max(best, _groundAlong(men, vc, cx, cy, ux, uy, horizon, lo, hi, _turnDelay(carrier, vc, ux, uy), v0,
+                                      through))
     return best
 
 
@@ -16624,11 +16787,13 @@ def _steerForGround(field, carrier, horizon, sideLo, sideHi, prefer):
     """
     import math as _m
     cx, cy = carrier.x, carrier.y
-    men, vc = _groundModel(field, carrier)
+    through = []
+    men, vc = _groundModel(field, carrier, through=through)
     v0 = (float(getattr(carrier, 'vxs', 0.0)), float(getattr(carrier, 'vys', 0.0)))
 
     def ground(ux, uy):
-        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, _turnDelay(carrier, vc, ux, uy), v0)
+        return _groundAlong(men, vc, cx, cy, ux, uy, horizon, sideLo, sideHi, _turnDelay(carrier, vc, ux, uy), v0,
+                            through)
 
     best, bestG = (1.0, 0.0), -1e9
     scored = []
@@ -17499,6 +17664,30 @@ def openFieldPace(field, a):
     ux, uy = (a.vxs / sp, a.vys / sp) if sp > 0.5 else (1.0, 0.0)
     v = (ux * cruise, uy * cruise)
     toGoal = (GOAL_LINE - a.x) / max(0.5, v[0]) if v[0] > 0.1 else 1e9
+    if SETUP_IN_FRONT:
+        # ⚠️ A MAN IN FRONT OF HIM IS SET UP, NOT RACED (owner, 2026-12-08: *"yes build A and measure it"*). The race below
+        # read a defender between him and the goal the same as one with an angle -- "he could reach my path inside two
+        # seconds" -- and sprinted at him; you cannot outrun a man already in front of you. Measured 10+ yards after the
+        # catch (`tools/nfl_reference/bdb2019_yac_front.py`, BDB 2019): with the nearest man in front 2-4 yards off the NFL
+        # runner goes 7.0 yd/s and ours 8.8, and the NFL's pursuers from the side and behind catch the man who has slowed
+        # to beat him (21% of NFL first contacts come from in front, 6% of ours). The nearest man he can see between him
+        # and the goal line (within `SETUP_CONE` of straight downfield) and inside `SETUP_YARDS` sets his pace: his cruise
+        # at that range, down to `SETUP_NEAR_SHARE` of his top at `SETUP_NEAR_YARDS`. Men level with him or behind still
+        # race him. ⚠️ "IN FRONT" IS TOWARD THE GOAL, NOT ALONG HIS HEADING: measured along his heading of the moment, a
+        # runner angling across after the catch saw almost nobody in front and it fired on 6% of his steps.
+        cosCone = _m.cos(_m.radians(SETUP_CONE))
+        front = None
+        for d in field.side(DEFENSE):
+            if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None) is not None:
+                continue
+            dx, dy = d.x - a.x, d.y - a.y
+            dist = _m.hypot(dx, dy)
+            if dist > SETUP_YARDS or dist < 1e-6 or dx < cosCone * dist or not canSee(a, d):
+                continue
+            front = dist if front is None else min(front, dist)
+        if front is not None:
+            u = max(0.0, min(1.0, (front - SETUP_NEAR_YARDS) / (SETUP_YARDS - SETUP_NEAR_YARDS)))
+            return top * (SETUP_NEAR_SHARE + u * (OPEN_FIELD_PACE - SETUP_NEAR_SHARE))
     for d in field.side(DEFENSE):
         if getattr(d, 'downFor', 0.0) > 0.0 or getattr(d, 'engagedWith', None) is not None:
             continue
