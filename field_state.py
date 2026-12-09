@@ -3257,6 +3257,14 @@ DICE_EDGE_BOX = 3.6               # a rusher this far across from the ball when 
 DICE_ARC_WIDTH = float(_os.environ.get('FLOOS_DICE_ARC_WIDTH', '4.5'))   # yards outside the passer, his apex
 DICE_ARC_TURN = 0.5               # within this of the apex's depth he turns in
 DICE_ARC_YPS = float(_os.environ.get('FLOOS_DICE_ARC_YPS', '4.0'))      # the pair going upfield, drive = hold
+# ⚠️ HIS MAN RIDES HIM FROM THE INSIDE (owner, 2026-12-09: *"sometimes when a pass rusher is pushing a blocker back, sometimes
+# they will push so far back that they go past the yard line that the QB is on ... blockers cant hold defenders in place,
+# only prevent them from getting past them"*). On the arc the blocker was placed a body ahead of the rusher along his path,
+# so the pair read as the rusher driving his man back to the passer's depth and past it (66 of 190 dropbacks on this round's
+# film had a rusher at the passer's yard line with his blocker deeper than him and not between them). A tackle on the edge
+# sets to the rusher's inside and runs him round the passer: he is placed on the rusher's line to the passer, the one
+# place a block stops him.
+DICE_ARC_INSIDE = _os.environ.get('FLOOS_DICE_ARC_INSIDE', '1') not in ('0', 'False')
 DICE_COUNTER_AFTER = 2           # stopped this many times with one move, he may counter...
 DICE_COUNTER_ODDS = 0.5          # ...this often
 DICE_SET_PER_REP = 0.85          # each rep his man sees the same move, it is worth this much less
@@ -9043,6 +9051,12 @@ LEAP_CEIL = 1.1                  # ...and at 100 (about 40)
 LEAP_TIMING_FLOOR = 0.6          # the share of his leap a man who cannot read the ball's flight gets at the top
 JUMP_KEEPS_SPEED = 0.4           # the share of his speed he lands with: the gather and the landing take the rest
 JUMP_LANDS_LATER = _os.environ.get('FLOOS_JUMP_LANDS_LATER', '1') not in ('0', 'False')   # ...on landing (`_jumpLandings`)
+# ⚠️ ...OVER HIS STEPS, NOT IN A FRAME (owner, 2026-12-09, the speed drop after the catch). The landing took his speed from
+# 5.3 to 2.6 yd/s in one frame (a fade caught at 6.2 in the test games, 0.44 s on), and it lands just as the securing ends,
+# so a man who caught it going up hit a wall. He gathers instead: for `JUMP_GATHER_SECONDS` he runs no faster than the
+# share he lands with, braking to it at his own rate, then gets going again.
+JUMP_LANDING_GATHERS = _os.environ.get('FLOOS_JUMP_GATHERS', '1') not in ('0', 'False')
+JUMP_GATHER_SECONDS = 0.35
 
 
 def leapOf(a) -> float:
@@ -9626,6 +9640,16 @@ def _landDives(field):
             else:
                 a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
             field.moveLog = getattr(field, 'moveLog', []) + [(slot, None, 'goes up')]
+    # ...and a man who worked back to an underthrow planted to do it (`BACK_SHOULDER_SLOWS`)
+    wb = getattr(field, '_workedBack', None)
+    a = field.get(wb[0]) if wb else None
+    if a is not None and b is not None and wb[0] not in dove:
+        a.workedBack = max(0.0, 1.0 - wb[1] / max(1e-6, BACK_SHOULDER_YARDS))   # the share of his pace he keeps (`secureTheCatch`)
+        dx, dy = b.at[0] - a.x, b.at[1] - a.y
+        n = _m.hypot(dx, dy)
+        if n > 1e-6:
+            a.fx, a.fy = dx / n, dy / n
+    field._workedBack = None
     field._arrivalDives = (None, None)
     field._arrivalJumps = (None, None)
 
@@ -9749,6 +9773,7 @@ def _resolveArrival(field, rng):
     """
     field._arrivalDives = (None, None)
     field._arrivalJumps = (None, None)
+    field._workedBack = None
     field.arrivalSeen = True                  # the target had his eyes on it (`catchNote`)
     b = field.ball
     if b is None:
@@ -9757,7 +9782,9 @@ def _resolveArrival(field, rng):
     if r is None:
         return ('incomplete', None, 99.0, 99.0)
     dR = _field.distance(r.pos, b.at)
-    dR -= backShoulderGain(r, b.at, float(getattr(b, 'z', 1.2)))   # he read the underthrow and worked back to it (`BACK_SHOULDER`)
+    worked = backShoulderGain(r, b.at, float(getattr(b, 'z', 1.2)))
+    dR -= worked                              # he read the underthrow and worked back to it (`BACK_SHOULDER`)
+    field._workedBack = (r.slot, worked) if (BACK_SHOULDER_SLOWS and worked > 0.0) else None
     best, dD = None, 1e9
     for d in field.side(DEFENSE):
         # his reach to the ball goes round the receiver's body, not through it (`RECEIVER_SHIELD`)
@@ -10624,6 +10651,15 @@ SHED_BY_POSITION = False         # a block sheds only once the blocker is off hi
 SHED_REENGAGE_SECONDS = 0.75     # a man who just beat his blocker cannot be picked straight back up by him
 SHED_RECOVERY_SECONDS = 0.35     # how long getting off a block keeps costing him
 SHED_STRIDE = 0.55               # share of his stride while he is still coming off it
+# ⚠️ A BLOCK HOLDS ONLY WHILE THE BLOCKER IS IN THE WAY (owner, 2026-12-09: *"a linebacker or some defender at that second
+# level was still trying to get through their blocker while the runner was already past them ... blockers cant hold
+# defenders in place, only prevent them from getting past them. if the place the defender wants to get to is no longer
+# behind the blocker, then the defender should be able to go in that direction, otherwise the blocker is holding"*). With a
+# ball carrier on the field a block held its man until he out-gripped the blocker (`_gripFails`, about a second for an even
+# pair), wherever the ball had gone. Now once the blocker is no longer between his man and the carrier (`_stillCovers`) the
+# man comes off him a reaction later (`_releaseOffPath`); the blocker's body still stands where it stands. The passer in
+# his pocket is the dice's (`LINE_DICE`) and a blocker behind his man is `_releaseFromBehind`'s.
+BLOCK_ONLY_IN_THE_WAY = _os.environ.get('FLOOS_BLOCK_IN_THE_WAY', '1') not in ('0', 'False')
 
 
 # ── drag: a body in the way costs you ground ────────────────────────────────
@@ -14879,7 +14915,11 @@ def holdCarrier(field, rng, carrierSlot, before, dt):
 # timestep then turns into distance like everything else. A move can no longer produce a
 # displacement the clock does not allow.
 CARRIER_MOVES = {
-    'stiff arm': {'attrs': ('power',),            'burst': (1.10, 1.25), 'risk': 0.6},
+    # ⚠️ A STIFF ARM KEEPS HIS SPEED; IT DOES NOT ADD TO IT (owner, 2026-12-09, game 626 Q2 10:42: *"what do you mean he got a
+    # burst from the move?"*). It was a burst of 1.10-1.25 on his speed, as the spin's was. Pushing a man away does not drive
+    # the runner forward; what the arm buys is the tackler kept off his body, so contact does not slow him. Like the
+    # spin and the truck, about even.
+    'stiff arm': {'attrs': ('power',),            'burst': (0.95, 1.02), 'risk': 0.6},
     # ⚠️ A SPIN KEEPS HIS FEET; IT DOES NOT SPEED HIM UP (owner, 2026-11-28: *"whenever I see it happen the runner seems to
     # speed up as they make that move and gain 3 yards just with the move itself"*). It was a burst of 1.10-1.35 on his
     # speed: measured over 54 live spins he ran faster through the spin than into it on 36, a median 2.2 yards (up to 4.7)
@@ -15016,6 +15056,14 @@ def doubleMoveFor(a, route: str, field) -> str:
 # trailing him. Owned by hands over speed: the receiver who catches the ball rather than outruns it.
 BACK_SHOULDER = _os.environ.get('FLOOS_BACK_SHOULDER', '1') not in ('0', 'False')
 BACK_SHOULDER_YARDS = float(_os.environ.get('FLOOS_BACK_SHOULDER_YARDS', '0.75'))
+# ⚠️ WORKING BACK COSTS HIM HIS SPEED (owner, 2026-12-09, game 627's last play: *"the receiver caught the pass ... on the
+# catch they abruptly snapped forward a bit downfield, looks very unnatural"*). The yards he earned working back to an
+# underthrow (`backShoulderGain`) were credited at the catch and he kept running: on that slant he had sped up from
+# 2.5 to 6.4 yd/s before his eyes came round, ran two yards past a ball led for the speed he had at the throw, and caught
+# it at full speed with the film reaching his body two yards back to it (3 of 166 catches on that round's film). A man
+# who comes back for a ball plants to do it: he turns to the ball (`_landDives`) and, while he secures it, runs no faster than
+# the share of his pace the credit did not take (none at `BACK_SHOULDER_YARDS`), braking to it at his own rate (`secureTheCatch`).
+BACK_SHOULDER_SLOWS = _os.environ.get('FLOOS_BACK_SHOULDER_SLOWS', '1') not in ('0', 'False')
 
 
 def backShoulderGain(r, at, z=None) -> float:
@@ -20328,6 +20376,11 @@ def secureTheCatch(field, a):
     a.secureAt = (a.x, a.y)
     a.caughtAt = s                       # his speed at the catch (`CATCH_SECURE_RUNS_HIS_LANE`)
     a.secureSpeed = max(CATCH_SECURE_GATHER, s * CATCH_SECURE_PACE)     # and no faster than he caught it, or a gather
+    keep = getattr(a, 'workedBack', None)
+    if keep is not None:
+        # he came back for it (`BACK_SHOULDER_SLOWS`): he plants, braking at his own rate, and gets going once it is his
+        a.secureSpeed = min(a.secureSpeed, s * CATCH_SECURE_PACE * keep)
+        a.workedBack = None
 
 
 def securesOnHisLine(a) -> bool:
@@ -20340,12 +20393,25 @@ def securesOnHisLine(a) -> bool:
     return not (CATCH_SECURE_RUNS_HIS_LANE and getattr(a, 'caughtAt', 99.0) < CATCH_SECURE_GATHER)
 
 
+# ⚠️ SECURING ON HIS LINE HE RUNS THROUGH, HE DOES NOT STOP ON IT (owner, 2026-12-09: *"yea look into the speed drop after
+# the catch"*). His aim while he secured it was a spot 3 yd on along his line, set when he caught it and held to his next
+# decision, and he steered at it as a destination -- braking to stand on it. Caught at 6-8 yd/s he covers 2.5-3.3 yd of the
+# 0.4 s, so he reached it and pulled up: 6.6 -> 0.2 yd/s in a frame at the end of the securing, then started again from a
+# standstill (a crosser in the test games; 6.2 -> 2.8 on a fade). The spot is now further on than he can get in the window
+# and he runs on through it; caught still (no line, `secureDir` None) he still gathers on the spot.
+SECURE_RUNS_THROUGH = _os.environ.get('FLOOS_SECURE_RUNS_THROUGH', '1') not in ('0', 'False')
+SECURE_SPOT_YARDS = 3.0          # how far on along his line he aims while he secures it, past what the window covers
+
+
 def _secureSpot(a, field):
     """Where a receiver securing the catch steers: on along his line, or the spot he caught it on."""
     d = getattr(a, 'secureDir', None)
     if d is None:
         return getattr(a, 'secureAt', a.pos)
-    return (a.x + d[0] * 3.0, a.y + d[1] * 3.0)
+    ahead = SECURE_SPOT_YARDS
+    if SECURE_RUNS_THROUGH:
+        ahead += float(getattr(a, 'secureSpeed', 0.0) or 0.0) * CATCH_SECURE_RUN
+    return (a.x + d[0] * ahead, a.y + d[1] * ahead)
 
 
 def secureFacing(field, a):
@@ -21941,9 +22007,12 @@ class FieldState:
                 ex, ey = (dx / n, dy / n) if n > 1e-6 else (-st['ux'], -st['uy'])
                 self._dicePlace(r, rx, ry, ex, ey, dt)
                 settle = (DICE_SETTLE_YPS + r.currentSpeed) if DICE_SETTLE else None
+                bx, by = ex, ey                              # where his man stands off him: ahead on his path...
+                if DICE_ARC_INSIDE and qd > 1e-6:
+                    bx, by = -st['ux'], -st['uy']            # ...or between him and the passer (`DICE_ARC_INSIDE`)
                 for k, b in enumerate(blockers):
                     lat = 0.0 if k == 0 else DICE_DOUBLE_OFFSET * (1 if k % 2 else -1) * ((k + 1) // 2)
-                    self._dicePlace(b, rx + ex * DICE_GAP - ey * lat, ry + ey * DICE_GAP + ex * lat, -ex, -ey, dt,
+                    self._dicePlace(b, rx + bx * DICE_GAP - by * lat, ry + by * DICE_GAP + bx * lat, -bx, -by, dt,
                                     settle)
                 continue
             st['depth'] = max((KICK_DICE_MIN_DEPTH if st.get('kick') else DICE_MIN_DEPTH) + DICE_GAP,
@@ -22091,9 +22160,13 @@ class FieldState:
             t = getattr(a, 'jumpLandsAt', None)
             if t is not None and self.clock + 1e-9 >= t:
                 a.jumpLandsAt = None
-                a.setSpeed(a.currentSpeed * JUMP_KEEPS_SPEED)
+                keep = a.currentSpeed * JUMP_KEEPS_SPEED
+                if JUMP_LANDING_GATHERS:
+                    a.landCap, a.landCapUntil = keep, self.clock + JUMP_GATHER_SECONDS   # (the drive loop's `paceCap`)
+                else:
+                    a.setSpeed(keep)
                 if getattr(a, 'caughtAt', None) is not None:
-                    a.caughtAt = min(a.caughtAt, a.currentSpeed)    # landed slow, he runs his lane from here (`securesOnHisLine`)
+                    a.caughtAt = min(a.caughtAt, keep)    # landed slow, he runs his lane from here (`securesOnHisLine`)
 
     def _slipMove(self, dt: float):
         """Carry each rusher who won his rep to his spot past his man (`DICE_SLIP`), and free him there."""
@@ -22241,6 +22314,15 @@ class FieldState:
                 # locked to his blocker, nobody behind the play pursued -- 20+ yard runs 4.8%, NFL 2.3)
                 self._diceRunRelease(ds, beaten=True, toward=car)
                 continue
+            if BLOCK_ONLY_IN_THE_WAY:
+                # ⚠️ NOR ONCE NONE OF HIS BLOCKERS IS BETWEEN HIM AND THE BALL (`BLOCK_ONLY_IN_THE_WAY`, owner 2026-12-09): the
+                # block ended only with the carrier `RUN_DICE_PASSED` past the pair or on a rep's roll, so a linebacker was
+                # still working at his blocker with the back going by. Out of his way, a reaction later he is off toward it.
+                if any(self._between(b, d, (car.x, car.y)) for b in blockers):
+                    st.pop('offAt', None)
+                elif self.clock - st.setdefault('offAt', self.clock) + 1e-9 >= float(getattr(d, 'reaction', REACTION_SECONDS)):
+                    self._diceRunRelease(ds, beaten=True, toward=car)
+                    continue
             drive = escapeDrive(d) / max(1e-6, sum(blockHold(b) for b in blockers))
             if self.clock + 1e-9 >= st['next']:
                 ramp = min(1.0, (self.clock - st['from']) / RUN_DICE_RAMP) if RUN_DICE_RAMP > 0.0 else 1.0
@@ -23161,6 +23243,9 @@ class FieldState:
                         wantPace = a.objective.pace(a, self)
                     except Exception:
                         wantPace = None
+            if (SECURE_RUNS_THROUGH and self._securing(a) and securesOnHisLine(a)
+                    and getattr(a, 'secureDir', None) is not None):
+                wantArrive, wantPace = False, None   # securing on his line he runs on through it (`SECURE_RUNS_THROUGH`)
             pb = getattr(a, 'playingBall', None)
             if (BALL_ARRIVE_TIMED and self.ball is not None and a.side == DEFENSE
                     and ((pb is not None and _m.hypot(t[0] - pb[0], t[1] - pb[1]) < 0.75)
@@ -23207,6 +23292,8 @@ class FieldState:
             if getattr(a, 'secureUntil', None) is not None and self.clock < a.secureUntil and self.ballCarrier == a.slot:
                 # securing the catch he puts nothing new into his legs: no faster than he caught it (`CATCH_SECURE_RUN`)
                 a.paceCap = a.secureSpeed if a.paceCap is None else min(a.paceCap, a.secureSpeed)
+            if getattr(a, 'landCapUntil', None) is not None and self.clock < a.landCapUntil:
+                a.paceCap = a.landCap if a.paceCap is None else min(a.paceCap, a.landCap)   # gathering from his leap
             a.moveToward(t, share * slice_ * a.jamShare, arrive=wantArrive, pace=wantPace,
                          defer=True)
         # ⚠️ ACCUMULATE -> RESOLVE -> INTEGRATE, and the middle step is the whole of stage 4.
@@ -24076,6 +24163,17 @@ class FieldState:
                 taken.add(d.slot)
         return spare
 
+    @staticmethod
+    def _between(blocker, defender, goal) -> bool:
+        """Is the blocker's body on the defender's straight line to `goal` (x, y), ahead of him: in his way."""
+        gx, gy = goal[0] - defender.x, goal[1] - defender.y
+        gn = _m.hypot(gx, gy)
+        if gn < 1e-6:
+            return False
+        ux, uy = gx / gn, gy / gn
+        bx, by = blocker.x - defender.x, blocker.y - defender.y
+        return bx * ux + by * uy > 0.0 and abs(-bx * uy + by * ux) < 2.0 * BODY_RADIUS
+
     def _stillCovers(self, blocker, defender) -> bool:
         """Is the blocker still between his man and where his man is going.
 
@@ -24097,16 +24195,8 @@ class FieldState:
         goal = c.pos if c is not None else defender.heldTarget
         if goal is None:
             return False
-        gx, gy = goal[0] - defender.x, goal[1] - defender.y
-        gn = _m.hypot(gx, gy)
-        if gn < 1e-6:
-            return False
-        ux, uy = gx / gn, gy / gn
-        bx, by = blocker.x - defender.x, blocker.y - defender.y
-        along = bx * ux + by * uy
-        across = abs(-bx * uy + by * ux)
         # in the way = his straight path to the ball would run into the blocker's body
-        return along > 0.0 and across < 2.0 * BODY_RADIUS
+        return self._between(blocker, defender, goal)
 
     def _behindHim(self, blocker, defender) -> bool:
         """Is the blocker at his man's back -- where a block is a clip.
@@ -24254,6 +24344,33 @@ class FieldState:
                 b.engagedWith = None
                 b.handsOffUntil = max(float(getattr(b, 'handsOffUntil', -1.0)), self.clock)
 
+    def _releaseOffPath(self):
+        """A block on a man the ball has gone past is over (`BLOCK_ONLY_IN_THE_WAY`): with a ball carrier on the field,
+        once the blocker is no longer between his man and the carrier, the man is off him a reaction later."""
+        if not BLOCK_ONLY_IN_THE_WAY or not _isRunPlay(self):
+            return
+        c = self.actors.get(self.ballCarrier)
+        if c is None:
+            return
+        since = self.__dict__.setdefault('_offPathAt', {})
+        for b in self.actors.values():
+            if b.side != c.side or not b.engagedWith or b.diceBody:
+                continue
+            d = self.actors.get(b.engagedWith)
+            if d is None or d.side == c.side or d.engagedWith != b.slot or d.diceBody:
+                continue
+            if self._stillCovers(b, d):
+                since.pop(d.slot, None)
+                continue
+            t0 = since.setdefault(d.slot, self.clock)
+            if self.clock - t0 + 1e-9 < float(getattr(d, 'reaction', REACTION_SECONDS)):
+                continue                      # he has to see it go by first
+            since.pop(d.slot, None)
+            d.engagedWith = None
+            b.engagedWith = None
+            b.engagedSeconds = d.engagedSeconds = 0.0
+            self._reengage[(b.slot, d.slot)] = self._reengage[(d.slot, b.slot)] = self.clock + SHED_REENGAGE_SECONDS
+
     def _holdBlocks(self):
         """Hands on him: an engaged pair cannot come apart while the grip holds.
 
@@ -24267,6 +24384,7 @@ class FieldState:
         draw the pair back either. Without it the rusher's won beat was undone after every slice.
         """
         self._releaseFromBehind()
+        self._releaseOffPath()
         for b in self.actors.values():
             if b.side != OFFENSE or not b.engagedWith or b.diceBody:
                 continue

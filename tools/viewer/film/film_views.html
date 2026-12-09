@@ -67,6 +67,8 @@ header p { margin: 0; color: var(--muted); max-width: 78ch; }
 .call.td .tdrow { display: flex; align-items: center; gap: .35em; }
 .call.td .tdrow img { width: 1.15em; height: 1.15em; display: block; filter: drop-shadow(0 0 1px #0b1220) drop-shadow(0 0 1px #0b1220); }
 .call.td .tdname { font-size: .48em; letter-spacing: .1em; }
+/* ...and how and from how far, under the name (owner, 2026-12-09: `tdHow`, `fgYards`) */
+.call.td .tdsub { font-size: .36em; letter-spacing: .12em; opacity: .85; margin-top: -.05em; }
 /* ...and the score under it (`scoreLine`): both clubs, the scorer's number counting up and popping when it lands */
 .call.td .tdscore { display: flex; align-items: center; gap: 1.1em; font-size: .42em; letter-spacing: .08em; margin-top: .1em; }
 .call.td .tdscore > span { display: flex; align-items: center; gap: .4em; opacity: .8; }
@@ -307,6 +309,9 @@ body.broadcast .banner { left: calc(194 * var(--u)); top: calc(14 * var(--u)); z
      the scorebug's own 2-unit edge above, below and at the end, and nothing hanging under it */
   filter: drop-shadow(calc(2 * var(--u)) 0 0 #0b1220) drop-shadow(0 calc(2 * var(--u)) 0 #0b1220) drop-shadow(0 calc(-2 * var(--u)) 0 #0b1220); }
 body.broadcast .banner[data-side="1"] { top: calc(58 * var(--u)); }
+/* the scorebug fades while the ball is under it (`bugClear`) */
+body.broadcast .bug, body.broadcast .banner, body.broadcast .wpx { transition: opacity .2s ease; }
+body.broadcast .stage.bugclear > .bug, body.broadcast .stage.bugclear .banner, body.broadcast .stage.bugclear .wpx { opacity: .15; }
 body.broadcast .banner .bi { height: calc(42 * var(--u)); box-sizing: border-box; padding: 0 2.2em 0 1.1em;
   transform: translateX(-105%); transition: transform .24s steps(6); }
 body.broadcast .banner.on .bi { transform: none; }
@@ -456,6 +461,11 @@ body.broadcast #histPanel h2 { font-family: inherit; font-size: 14px; font-weigh
 .rptag i { font-style: normal; opacity: .75; font-size: .75em; }
 body.replaying .rptag { display: flex; }
 body.replaying :is(#labels, #banner, #toasts, #brk, #next, #wpx) { visibility: hidden; }
+/* ⚠️ ...BUT THE RUNNER'S MOVES ARE CALLED IN IT (owner, 2026-12-09, game 626 Q2 10:42: *"the replay didnt show the call out
+   for it"*). The replay slows down exactly the move or missed tackle that sprang him (`film_live.replayFor`), and with every
+   label hidden a stiff arm read as the tackler giving up. STIFF ARM, JUKE, SPIN, HURDLE, TRUCK and TRUCKED! (`.mv`) stay up;
+   names, the ticker and the down and score calls stay off. */
+body.replaying #labels .call.mv { visibility: visible; }
 body.replaying #pix { filter: saturate(.72) contrast(1.06) brightness(.96); }
 .statsBtn[aria-pressed="true"] { background: var(--amber); color: #111827; border-color: var(--amber); }
 /* a break in play, called out over the field (owner, 2026-11-27: *"there needs to be callouts when teams call a timeout,
@@ -961,6 +971,7 @@ body.kitroom .wrap { max-width: 1320px; }
   const SECURE_BOBBLE_YDS = 0.18, SECURE_BOBBLE_SECONDS = 0.16;           // ...and juggled: how high, how often
   const REACH_ROOM = 0.7;               // yards: two bodies (`field_state.BODY_RADIUS` 0.35); a reach draws him no nearer anybody
   const CATCH_HANDS_DRAWN = 0.35, CATCH_LUNGE_IN = 0.25, CATCH_LUNGE_OUT = 0.35;   // yards his drawn hands reach; seconds (`findDives`)
+  const LUNGE_RUNNING = 3.0, LUNGE_YPS = 3.0;   // yd/s: running away from it he does not lunge back along his run; no lunge outruns a step
   const DIVE_HANDS_DRAWN = 0.8;          // yards the laid-out dive frames' arms reach from his body
   function catchOff(k, fi) {
     for (const e of film().events) if (e.kind === 'catch' && e.who === k && e.off && Math.abs(e.f - fi) <= 1) return e.off;
@@ -982,11 +993,14 @@ body.kitroom .wrap { max-width: 1320px; }
       // out the rest of the way, and stays there while he is down, easing back to where the engine has him once he is up.
       const reachDrawn = lg && lg.dive ? DIVE_HANDS_DRAWN : CATCH_HANDS_DRAWN;
       const held = lg && lg.dive && t >= lg.t && (s.flags & 4);
-      const outEnd = lg && lg.dive ? (lg.upAt != null ? lg.upAt : lg.t) + CATCH_LUNGE_OUT : lg ? lg.t + CATCH_LUNGE_OUT : 0;
+      // (a step's pace at most, in and out: `LUNGE_YPS`; smoothstep's steepest is 1.5x its average)
+      const lSecs = lg && !lg.dive ? 1.5 * Math.max(0, lg.d - reachDrawn) / LUNGE_YPS : 0;
+      const lIn = Math.max(CATCH_LUNGE_IN, lSecs), lOut = Math.max(CATCH_LUNGE_OUT, lSecs);
+      const outEnd = lg && lg.dive ? (lg.upAt != null ? lg.upAt : lg.t) + CATCH_LUNGE_OUT : lg ? lg.t + lOut : 0;
       if (lg && lg.dive && t >= lg.t && !(s.flags & 4) && lg.upAt == null) lg.upAt = t;
-      if (lg && lg.d > reachDrawn && t > lg.t - CATCH_LUNGE_IN && (held || t < outEnd)) {
-        const u = t <= lg.t ? (t - (lg.t - CATCH_LUNGE_IN)) / CATCH_LUNGE_IN
-          : held ? 1 : 1 - (t - (outEnd - CATCH_LUNGE_OUT)) / CATCH_LUNGE_OUT;
+      if (lg && lg.d > reachDrawn && t > lg.t - lIn && (held || t < outEnd)) {
+        const u = t <= lg.t ? (t - (lg.t - lIn)) / lIn
+          : held ? 1 : 1 - (t - (outEnd - lOut)) / lOut;
         const uu = Math.max(0, Math.min(1, u));
         const w = uu * uu * (3 - 2 * uu) * (lg.d - reachDrawn) / lg.d;
         X += dir * lg.ox * w; Z += -dir * lg.oy * w;
@@ -1285,6 +1299,33 @@ body.kitroom .wrap { max-width: 1320px; }
   // (`DZ_X`, `DZ_Y`: that share of the view either side), and the camera moves only to keep what it follows inside it.
   // A still frame (`dt` null) still goes straight to its aim.
   const DZ_X = 0.2, DZ_Y = 0.18;
+  // ⚠️ A BALL IN THE AIR LEADS THE CAMERA TO WHERE IT IS GOING (owner, 2026-12-09: *"often on long downfield passes or punts,
+  // the camera begins to pan too late and too slowly ... I'd like to see it start panning sooner so I can see where the
+  // ball is going"*). The camera followed the ball itself inside the hold box, so a deep ball had to fly a fifth of the
+  // screen past the middle before the camera moved at all, and then trailed it. The film knows where a throw or a kick
+  // comes down (`tX`): in the air the aim runs `LEAD_KEEP` of the screen ahead of the ball toward that spot (the spot
+  // itself once it is nearer), only ever forward -- a punt does not swing the camera back to the punter -- and the ball
+  // kept `FLIGHT_EDGE` of the screen inside the frame. Off when it lands or is caught: the hold box takes over again.
+  const LEAD_KEEP = 0.35, FLIGHT_EDGE = 0.1;
+  // (downfield only: a snap back to the punter, a pitch or a lateral keeps the hold box)
+  const inFlight = m => state.phase === 'live' && !!m.ball && m.ball.tX != null && m.ball.Y > 0.3
+    && (m.ball.tX - m.ball.X) * film().dir > 1;
+  // ⚠️ AND IT EASES INTO IT (owner, 2026-12-09: *"the camera now accelerates a bit too quickly, its a bit jarring, needs a
+  // smoother ramp"*). The lead went from nothing to its full 18 yards on the frame the ball left, and the camera chased
+  // that jump at once: on replays of four deep balls it hit full speed in one frame (about 1,500 yd/s2). Now the lead
+  // grows over `LEAD_RAMP` seconds of flight, the camera's speed changes over `CAM_EASE` seconds (`camStep`), and
+  // a pan is held to `CAM_MAX_YPS` while following. Same replays: about 55 yd/s2 at most (the old camera's routine moves), the landing
+  // spot still on screen 1.3-2.6 s before the ball comes down (0.3-0.5 s before this all started).
+  const LEAD_RAMP = 0.8, CAM_EASE = 0.35, CAM_MAX_YPS = 25;
+  let flightAt = null;                                               // play time the current flight was first followed
+  function flightWant(cur, m) {
+    const b = m.ball, W = PW / S, s = Math.sign(b.tX - b.X);
+    if (flightAt == null || state.t < flightAt) flightAt = state.t;
+    const u = Math.min(1, Math.max(0, (state.t - flightAt) / LEAD_RAMP)), k = u * u * (3 - 2 * u);
+    const lead = b.X + s * Math.min(Math.abs(b.tX - b.X), W * LEAD_KEEP * k);
+    const want = s > 0 ? Math.max(cur, lead) : Math.min(cur, lead), keep = W * (0.5 - FLIGHT_EDGE);
+    return Math.max(b.X - keep, Math.min(b.X + keep, want));
+  }
   // ⚠️ BETWEEN PLAYS THE CAMERA GOES ALL THE WAY TO THE NEXT SNAP (owner, 2026-12-04: *"the camera is sometimes centered too
   // far from the LOS, either too far back or forward. when a play ends, the camera should move to a good spot to show as
   // much action on the next play. I dont want it to have to pan around too much unless its a long play downfield"*). The
@@ -1297,6 +1338,20 @@ body.kitroom .wrap { max-width: 1320px; }
   const SNAP_AHEAD = 2, SNAP_AHEAD_KICK = 14, SETTLE_RATE = 1.5, SETTLE_MAX_YPS = 14;
   const ENDS_HOLD = 2.5;                // seconds the END OF Q1/Q3 card is up before both teams and the camera go to the other end
   const holdAim = (cur, aim, box) => aim > cur + box ? aim - box : aim < cur - box ? aim + box : cur;
+  // one step of the camera toward `want`: following a play it closes at 3x the gap a second (at most `CAM_MAX_YPS`), its
+  // speed eased over `CAM_EASE`; between plays the settle as before (`SETTLE_RATE`, `SETTLE_MAX_YPS`), its speed kept so
+  // the next snap's follow starts from it
+  function camStep(want, dt, follow) {
+    if (dt == null) { camX.vel = 0; return want; }
+    const step = Math.max(dt, 1e-6), vel = camX.vel || 0;
+    if (!follow) {
+      const d = Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (want - camX.v) * Math.min(1, dt * SETTLE_RATE)));
+      camX.vel = d / step; return camX.v + d;
+    }
+    const goal = Math.max(-CAM_MAX_YPS, Math.min(CAM_MAX_YPS, (want - camX.v) * Math.min(1 / step, 3)));
+    camX.vel = vel + (goal - vel) * Math.min(1, dt / CAM_EASE);
+    return camX.v + camX.vel * dt;
+  }
   function prepareView(m, dt, targetX) {
     const kc = kickCamOn();
     if (BROADCAST) {
@@ -1313,9 +1368,10 @@ body.kitroom .wrap { max-width: 1320px; }
       DS = Math.ceil(fitS - 1e-6); PW = pix.width / fitS; VH = Math.min(PHW, pix.height / fitS);
       const halfB = PW / 2 / S;
       const follow = state.phase === 'live';                              // during a play it holds; between plays it settles
-      const wantB = dt == null ? targetX : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
-      camX.v = dt == null ? wantB : camX.v + (follow ? (wantB - camX.v) * Math.min(1, dt * 3)
-        : Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (wantB - camX.v) * Math.min(1, dt * SETTLE_RATE))));
+      const flyB = dt != null && follow && inFlight(m) && !kc;
+      if (!flyB) flightAt = null;
+      const wantB = dt == null ? targetX : flyB ? flightWant(camX.v, m) : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
+      camX.v = camStep(wantB, dt, follow);
       camX.v = Math.max(halfB - 6, Math.min(120 - halfB + 6, camX.v));
       if (FK && !kc) {                                                   // the taller field: follow the play up and down (`cameraY`)
         const zt = state.phase === 'post' && END ? END.gather.Z : aimZ(m);
@@ -1337,9 +1393,10 @@ body.kitroom .wrap { max-width: 1320px; }
     else { fitS = 0; setScale(kc); }
     const half = PW / 2 / S;
     const follow = state.phase === 'live';
-    const want = dt == null ? targetX : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
-    camX.v = dt == null ? want : camX.v + (follow ? (want - camX.v) * Math.min(1, dt * 3)
-      : Math.max(-SETTLE_MAX_YPS * dt, Math.min(SETTLE_MAX_YPS * dt, (want - camX.v) * Math.min(1, dt * SETTLE_RATE))));
+    const fly = dt != null && follow && inFlight(m) && !kc && !fitOn;
+    if (!fly) flightAt = null;
+    const want = dt == null ? targetX : fly ? flightWant(camX.v, m) : holdAim(camX.v, targetX, follow ? PW / S * DZ_X : 0);
+    camX.v = camStep(want, dt, follow);
     camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v));
     cameraY(m, dt, tz);
     return fitOn;
@@ -2525,6 +2582,7 @@ body.kitroom .wrap { max-width: 1320px; }
     }
     const order = m.P.map((q, k) => k).sort((a, b) => m.P[a].Z - m.P[b].Z);
     const effT = effectTime();
+    drawCatchFx(m, px, py, effT);                                         // under the men: the catch stays in sight
     for (const k of order) {
       const q = m.P[k], name = headRow(frameName(m, k, state.phase === 'live' ? state.t : state.t + state.wait), q, k, state.t), spr = spriteFor(powerKit(k, effT) || q.team, skinOf(k), name, !isAcross(name) && q.dx < 0);
       const mvNow = q.pose ? null : activeMove(k, state.t), hop = mvNow ? mvNow.hop : 0;
@@ -3047,6 +3105,24 @@ body.kitroom .wrap { max-width: 1320px; }
   // a preview hook, like `__filmTools`: holds the slide-out at `age` seconds into a swing of the home side from wp[0] to wp[1]
   let WP_DEMO = null;
   window.__wpDemo = (wp, age) => { WP_DEMO = wp ? { wp, age } : null; };
+  // ⚠️ A FIELD GOAL TRY IS CALLED BEFORE THE KICK (owner, 2026-12-09: *"we need to add a callout when a team is attempting a
+  // FG to show how long the FG attempt is. I'm thinking we use the same slideout from the scorebug"*): out of the kicking
+  // club's row, from the last `FG_CALL_LEAD` seconds of the gap before it (when that play is in) through the walk-up and the
+  // kick, until GOOD / NO GOOD is called at the posts. One key for the try, so it does not slide out again at the snap.
+  const FG_CALL_LEAD = 3;
+  function fgAttempt() {
+    const here = R.plays[state.idx], next = R.plays[state.idx + 1];
+    let p = null, i = -1;
+    if (here && here.playType === 'FieldGoal' && (state.phase === 'pre' || (state.phase === 'live' && !(kickCall && state.t >= kickCall.t))))
+      { p = here; i = state.idx; }
+    else if (state.phase === 'post' && !state.rp && next && next.playType === 'FieldGoal' && state.wait >= gapLen(state.idx) - FG_CALL_LEAD)
+      { p = next; i = state.idx + 1; }
+    const yd = fgYards(p);
+    if (!p || yd == null || !p.offense) return null;
+    const side = sideOf(p.offense), c = teams[side];
+    return { key: 'fg:' + i, cls: 't1', team: c.color, side,
+             html: `<span class="x">${yd} YDS</span><span>FIELD GOAL ATTEMPT</span>` };
+  }
   function overlays() {
     drawBreak(); drawReplayButton();
     if (!STREAKS) STREAKS = findStreaks();
@@ -3064,6 +3140,7 @@ body.kitroom .wrap { max-width: 1320px; }
       want = { key: 's:' + state.idx + ':' + slot, cls: 't' + s.tier, team: c.color, side: sideOf(s.ab),
                html: `<span class="x">${s.badge}</span><span>${s.text}${s.tier === 3 && s.kind !== 'mile' && s.kind !== 'mom' ? ' - ON FIRE' : ''}</span>` };
     }
+    if (!want) want = fgAttempt();
     // the fans' rally (`RALLY`), called while their stands are up; a streak between plays keeps the banner first, and a
     // replay hides it (this is not called during one), so the call waits for its turn, up to 12 s, and then runs in full
     const nowR = performance.now() / 1000;
@@ -3194,6 +3271,34 @@ body.kitroom .wrap { max-width: 1320px; }
     const d = DEMO[String(state.idx)] || {};
     GL = d.glitch || []; POW = d.power || null;
   }
+  // ⚠️ THE CATCH IS SEEN, THEN CELEBRATED (owner, 2026-12-09: *"on catches, especially great catches, the sparkle animation
+  // that plays on the catch sort of hides the catch itself"*). The burst was drawn over the men at his chest -- at twice the
+  // size on a great catch -- and the sparkle ring started inside him, so the hands and the ball were under it at the very
+  // moment of the catch. Now it is drawn before the men (`drawOverhead`): the burst is a halo behind him, and a great
+  // catch adds a gold ring on the grass and sparkles that start clear of his body and fly out, so he and the ball stay on top.
+  function drawCatchFx(m, px, py, T) {
+    if (!FXI || T < 0) return;
+    for (const e of FXL) {
+      if (e.kind !== 'catch' && e.kind !== 'great') continue;
+      const age = fxAge(e.t, T), q = e.who >= 0 ? m.P[e.who] : null;
+      if (age < 0 || !q) continue;
+      const cx = px(q.X), cy = py(q.Z) - 16;
+      if (e.kind === 'catch' && age < 0.21) fx('catch', fxStep('catch', age), cx + (q.dx < 0 ? -6 : 6), cy - 4);
+      else if (e.kind === 'great' && age < 1.0) {
+        if (age < 0.28) fx('catch', fxStep('catch', age * 0.75), cx, cy - 2, 2);
+        const g = pg, k = Math.floor(age / 0.07), rr = Math.round(8 + age * 46);
+        if (age < 0.6) {                                                  // the ring on the grass round his feet, stepped out
+          g.fillStyle = k % 2 ? '#fde047' : '#ffffff';
+          for (let j = 0; j < 20; j++) { const a = j * Math.PI / 10; g.fillRect(sn(cx + Math.cos(a) * rr) - 1, sn(py(q.Z) + Math.sin(a) * rr * 0.45), 2, 2); }
+        }
+        const r = 18 + age * 120;
+        for (let j = 0; j < 12; j++) {
+          const a = j * Math.PI / 6 + age * 1.5;
+          fx('sparkle', 3 + (j + k) % 3, cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.6);
+        }
+      }
+    }
+  }
   const VIO = ['#f3e8ff', '#d8b4fe', '#c084fc', '#7c3aed'], CYAN = '#22d3ee', REDC = '#ef4444';
   function drawEffects(m, px, py, fy0, fy1, T) {
     if (!FXI || T < 0) return;
@@ -3202,18 +3307,8 @@ body.kitroom .wrap { max-width: 1320px; }
       const age = fxAge(e.t, T);
       if (age < 0) continue;
       const q = e.who >= 0 ? m.P[e.who] : null;
-      if (e.kind === 'catch' && age < 0.21 && q) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20);
-      else if (e.kind === 'great' && age < 0.9 && q) {
-        // ⚠️ A GREAT CATCH GETS ITS MOMENT (owner, 2026-10-28: *"a visual flourish for exceptional plays"*): the catch
-        // burst at twice the size, then a ring of sparkles thrown out from him, under the GREAT CATCH call
-        if (age < 0.21) fx('catch', fxStep('catch', age), px(q.X) + (q.dx < 0 ? -6 : 6), py(q.Z) - 20, 2);
-        const k = Math.floor(age / 0.07), r = 10 + age * 130;
-        for (let j = 0; j < 12; j++) {
-          const a = j * Math.PI / 6 + age * 1.5;
-          fx('sparkle', 3 + (j + k) % 3, px(q.X) + Math.cos(a) * r, py(q.Z) - 18 + Math.sin(a) * r * 0.6);
-        }
-      }
-      else if (e.kind === 'hit' && age < 0.49 && q) {
+      if (e.kind === 'catch' || e.kind === 'great') continue;          // under the men (`drawCatchFx`)
+      if (e.kind === 'hit' && age < 0.49 && q) {
         const o = e.by >= 0 ? m.P[e.by] : q;
         fx('hit', fxStep('hit', age), (px(q.X) + px(o.X)) / 2, (py(q.Z) + py(o.Z)) / 2 - 14);
       } else if (e.kind === 'bighit' && age < 0.56 && q) {
@@ -3951,10 +4046,36 @@ body.kitroom .wrap { max-width: 1320px; }
       return `<span class="${t === side ? 'up' : ''}">${CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : ''}${esc(ab)}<b${pop ? ' class="pop"' : ''}>${n}</b></span>`;
     }).join('') + '</span>';
   }
-  function scoreCard(word, side, name, p, age) {
+  function scoreCard(word, side, name, p, age, sub) {
     const ab = teams[side].abbr;
     return `<span class="tdrow">${CRESTS[ab] ? `<img src="${CRESTS[ab]}" alt="">` : ''}<span>${word}</span></span>` +
-           (name ? `<span class="tdname">${esc(String(name).toUpperCase())}</span>` : '') + scoreLine(p, side, age);
+           (name ? `<span class="tdname">${esc(String(name).toUpperCase())}</span>` : '') +
+           (sub ? `<span class="tdsub">${esc(sub)}</span>` : '') + scoreLine(p, side, age);
+  }
+  // ⚠️ THE CARD SAYS HOW AND FROM HOW FAR (owner, 2026-12-09: *"when a FG is made, we need to add the FG distance to the score
+  // update callout"*, *"when a team scores a TD, we need to show who scored the TD and how long the play was, whether it was
+  // a pass or run"*). A kick is the line of scrimmage to the goal line plus the 17 to the posts (the engine's own `35yd`); an
+  // offense's touchdown is the play from scrimmage (its yards to the end zone); a return is from where the scorer got the ball
+  // (his first frame carrying it, flag 16) to the goal line he crossed.
+  const fgYards = p => p && p.yardsToEndzone != null ? Math.round(p.yardsToEndzone) + 17
+    : (/(\d+)\s*yd Field Goal/i.exec((p && p.text) || '') || [])[1] ?? null;
+  function tdHow(f, p, who) {
+    if (who < 0 || !f.team) return null;
+    const off = offOf(f), mine = f.team[who] === off;
+    const fellOn = f.events.some(e => e.kind === 'recovery' && e.who === who);
+    if (mine && (p.playType === 'Pass' || p.playType === 'Run') && (f.kind === 'pass' || f.kind === 'run')) {
+      if (fellOn) return 'FUMBLE RECOVERY';
+      const yd = Math.round(p.yardsToEndzone ?? p.yardsGained ?? 0);
+      const caught = f.events.some(e => e.kind === 'catch' && e.who === who && e.loose == null);
+      return `${yd} YD ${caught ? 'PASS' : 'RUN'}`;
+    }
+    const kind = f.kind === 'kickoff' ? 'KICKOFF RETURN' : f.kind === 'punt' ? 'PUNT RETURN'
+      : f.events.some(e => (e.kind === 'interception' || e.kind === 'catch') && e.who === who && !mine) ? 'INTERCEPTION RETURN'
+      : fellOn ? 'FUMBLE RETURN' : 'RETURN';
+    const got = f.frames.find(r => r[0] && (r[0][5 * who + 3] & 16));
+    if (!got) return kind;
+    const x0 = got[0][5 * who] / 10, yd = Math.round(Math.abs((mine ? 100 : 0) - x0));
+    return yd > 0 ? `${yd} YD ${kind}` : kind;
   }
   const SCORE_LIFE = 3.2;
   function labels(m) {
@@ -3989,7 +4110,8 @@ body.kitroom .wrap { max-width: 1320px; }
         const age = state.wait - KC_LINGER, kk = f.pos.indexOf('K');
         if (age >= 0 && age <= SCORE_LIFE)
           callOut(lab, 'FIELD GOAL', 'team td', { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 }, age, SCORE_LIFE, false, teams[side].color,
-                  scoreCard('FIELD GOAL', side, kk >= 0 && f.names ? f.names[String(kk)] : null, pp, age));
+                  scoreCard('FIELD GOAL', side, kk >= 0 && f.names ? f.names[String(kk)] : null, pp, age,
+                            fgYards(pp) != null ? fgYards(pp) + ' YARDS' : null));
       } }
     // NO HUDDLE, over the quarterback as the offense gets to the line in a hurry-up gap (`postGap`), in the offense's colour
     if (state.phase === 'post' && END && END.hurry && !kickCamOn()) {
@@ -4032,6 +4154,7 @@ body.kitroom .wrap { max-width: 1320px; }
       // Only a change of hands is emphatic (owner, the same day): the side that had it falling on it is BUF RECOVERS, in its
       // colour, at a call's usual size. Who had it is the fumbler's side (the offense, or the returner's on a muffed punt).
       let life = 1.8, cls = ev.great || ev.kind === 'trucked' ? 'great' : '', team = null;
+      if (ev.kind === 'move' || ev.kind === 'trucked') cls = (cls ? cls + ' ' : '') + 'mv';   // (called in the replay too)
       if (ev.kind === 'recovery') {
         const side = f.team[ev.who], c = teams[side];
         const fum = f.events.filter(r => r.kind === 'fumble' && r.who >= 0 && r.f <= ev.f).pop();
@@ -4049,7 +4172,7 @@ body.kitroom .wrap { max-width: 1320px; }
       if (word === 'TOUCHDOWN' && ev.kind === 'whistle') {
         const side = f.team[ev.who], c = teams[side];
         cls = 'team td'; team = c.color; life = SCORE_LIFE; centre = true; word = 'TOUCHDOWN!';
-        card = { side, name: f.names && f.names[String(ev.who)] };
+        card = { side, name: f.names && f.names[String(ev.who)], sub: tdHow(f, R.plays[state.idx], ev.who) };
       }
       const pp = R.plays[state.idx];
       if (word === 'CONVERSION') {
@@ -4070,7 +4193,7 @@ body.kitroom .wrap { max-width: 1320px; }
       // it animates on its own age but stays up as long in the play as before: FUMBLE still hands over to BALL! at the recovery
       const age = fxAge(when, tc), span = life + (age - (tc - when));
       if (age < 0 || age > span) continue;
-      if (card) html = scoreCard(word, card.side, card.name, pp, age);
+      if (card) html = scoreCard(word, card.side, card.name, pp, age, card.sub);
       // a call on the ball itself (a touchback, a shank, a kick out of bounds) stands over where the ball is, not a man (`at`)
       const over = ev.at ? project(toX(ev.at[0] / 10, f.dir), toZ(ev.at[1] / 10, f.dir), 46) : project(m.P[ev.who].X, m.P[ev.who].Z, 46);
       callOut(lab, word, cls, centre ? { x: lab.clientWidth / 2, y: lab.clientHeight * 0.6 } : over, age, span, false, team, html);
@@ -5149,10 +5272,22 @@ body.kitroom .wrap { max-width: 1320px; }
     // ended in the air beside him. Through the reach (`CATCH_LUNGE_IN` before it, `CATCH_LUNGE_OUT` after) he is drawn
     // moved toward where it met him by as much of that as his drawn hands do not cover (`CATCH_HANDS_DRAWN`). A dive
     // already lays him out to it.
+    // ⚠️ ...BUT NOT BACK AGAINST HIS RUN (owner, 2026-12-09, game 627's last play: *"on the catch they abruptly snapped forward
+    // a bit downfield, looks very unnatural"*). A ball two yards behind a man running on at 6 yd/s drew his body sliding back
+    // to it and then 1.7 yards forward in a third of a second, past his own run. A man running away from the ball reaches
+    // back with his arms; his body is not drawn back along his run (`LUNGE_RUNNING`), only across it, and the ball comes on
+    // into his hands. Every lunge moves his drawn body no faster than a step (`LUNGE_YPS`), in and out.
     for (const e of f.events) {
       if ((e.kind !== 'catch' && e.kind !== 'dropped' && e.kind !== 'broken up' && e.kind !== 'reaches') || e.who < 0 || !e.off) continue;
-      const d = Math.hypot(e.off[0], e.off[1]) / 10;
-      if (d > CATCH_HANDS_DRAWN) LUNGES[e.who] = { t: f.frames[Math.min(e.f, f.frames.length - 1)][2], ox: e.off[0] / 10, oy: e.off[1] / 10, d };
+      const rox = e.off[0] / 10, roy = e.off[1] / 10;
+      let ox = rox, oy = roy;
+      const j = Math.min(e.f, f.frames.length - 1), i0 = Math.max(0, j - 2), span = Math.max(1e-3, f.frames[j][2] - f.frames[i0][2]);
+      const vx = (f.frames[j][0][5 * e.who] - f.frames[i0][0][5 * e.who]) / 10 / span;
+      const vy = (f.frames[j][0][5 * e.who + 1] - f.frames[i0][0][5 * e.who + 1]) / 10 / span, sp = Math.hypot(vx, vy);
+      const along = sp > 1e-6 ? (ox * vx + oy * vy) / sp : 0;
+      if (sp > LUNGE_RUNNING && along < 0) { ox -= along * vx / sp; oy -= along * vy / sp; }
+      const d = Math.hypot(ox, oy);
+      if (d > CATCH_HANDS_DRAWN) LUNGES[e.who] = { t: f.frames[j][2], ox, oy, d, raw: [rox, roy] };
     }
     // ⚠️ AND HE REACHES FOR IT WHERE IT IS (owner, 2026-10-28, the SEO/BOS film Q1 5:43: *"the receiver is shown like they
     // are leaning the opposite direction to make the catch"*): a ball that meets him behind his run is reached back for,
@@ -5186,7 +5321,11 @@ body.kitroom .wrap { max-width: 1320px; }
     for (const e of f.events) {
       if (e.kind !== 'dive for ball' || e.who < 0) continue;
       const m = f.events.find(o => o.who === e.who && o.off && Math.abs(o.f - e.f) <= 1 && (o.kind === 'catch' || o.kind === 'dropped'));
-      if (m && LUNGES[e.who]) LUNGES[e.who].dive = true;                  // laid out to it: the dive reaches further, and holds
+      if (m && LUNGES[e.who]) {                                          // laid out to it: the dive reaches further, and holds
+        const lg = LUNGES[e.who];
+        lg.dive = true;
+        if (lg.raw) { [lg.ox, lg.oy] = lg.raw; lg.d = Math.hypot(lg.ox, lg.oy); }   // (all the way to it, his run or not)
+      }
       else if (m && Math.hypot(m.off[0], m.off[1]) / 10 > DIVE_HANDS_DRAWN)
         LUNGES[e.who] = { t: f.frames[Math.min(m.f, f.frames.length - 1)][2], ox: m.off[0] / 10, oy: m.off[1] / 10,
                           d: Math.hypot(m.off[0], m.off[1]) / 10, dive: true };
@@ -5343,7 +5482,7 @@ body.kitroom .wrap { max-width: 1320px; }
     // (after a cut the camera stays put when the gap has already brought it within its hold of the new line, `cutCamX`)
     if (!camX.ready || !FROM) {
       const want = snapCamX(f), keep = cut && camX.ready && Math.abs(camX.v - want) <= PW / S * DZ_X + 0.5;
-      if (!keep) { camX.v = want; frame.cut = true; }
+      if (!keep) { camX.v = want; camX.vel = 0; frame.cut = true; }
       camX.ready = true;
     }
     CARRY = null;
@@ -5543,12 +5682,14 @@ body.kitroom .wrap { max-width: 1320px; }
     if (kc !== frame.kick) { if (frame.kick !== undefined) fade(); frame.kick = kc; if (kc) KCAM.y = -KC_HOLD_Y; }
     if (kc) KCAM.y += (kcTarget(m) - KCAM.y) * Math.min(1, dt * 2.4);   // up the field after the ball, as the overhead pans
     if (kc) drawKickView(m, fitOn); else drawOver(m, fitOn);
-    if (!saved) { labels(m); overlays(); }
+    labels(m);                                                           // (in a replay only its move calls show: `.call.mv`)
+    if (!saved) overlays();
     if (saved) { state.phase = saved.phase; state.t = saved.t; state.rpPast = null; }
     drawWipe(RV);
     const jo = joltOffset(now), jt = jo ? `translate(${Math.round(jo[0] * DS) / DPR}px, ${Math.round(jo[1] * DS) / DPR}px)` : '';
     if (pix.style.transform !== jt) { pix.style.transform = jt; $('labels').style.transform = jt; }
     scoreBug();
+    bugClear(m, now);
     drawMini(m);
     $('scrub').value = state.phase === 'live' ? Math.round(1000 * state.t / Math.max(0.01, duration())) : (state.phase === 'post' ? 1000 : 0);
     requestAnimationFrame(frame);
@@ -5595,6 +5736,30 @@ body.kitroom .wrap { max-width: 1320px; }
     if (!pv || !pv.clockRuns || pv.clockEnd == null || pv.quarter !== p.quarter) return p.clockSnap;
     const k = Math.min(1, (Math.max(0, gap - PRE_LEN) + state.wait) / gap);
     return pv.clockEnd - (pv.clockEnd - p.clockSnap) * k;
+  }
+  // ⚠️ THE SCOREBUG STEPS ASIDE FOR THE BALL (owner, 2026-12-09: *"there are times when theres a long pass going towards the
+  // top of the screen and left, and the catch attempt sometimes gets blocked by the scorebug"*). The bug sits on the field
+  // in the top left, where the far sideline is. While a play is live, if the ball, where it is coming down, or the man
+  // carrying it is under the bug (or within `BUG_PAD` px of it), the bug and anything sliding out of it fade to
+  // `.clear`, and come back `BUG_HOLD` s after the last overlap, so it does not flicker as the play moves along its edge.
+  const BUG_PAD = 18, BUG_HOLD = 0.8;
+  let bugSeen = -1e9, bugOff = false;
+  function bugClear(m, now) {
+    const bug = BROADCAST ? document.querySelector('.stage > .bug') : null;
+    if (!bug) return;
+    if (state.phase === 'live' && !kickCamOn()) {
+      const lr = $('labels').getBoundingClientRect(), br = bug.getBoundingClientRect(), pts = [];
+      if (m.ball) {
+        pts.push(project(m.ball.X, m.ball.Z, Math.round(Math.max(0, m.ball.Y) * HB)));
+        if (m.ball.tX != null) pts.push(project(m.ball.tX, m.ball.tZ, 20));
+      }
+      if (m.carrier >= 0 && m.P[m.carrier]) pts.push(project(m.P[m.carrier].X, m.P[m.carrier].Z, 20));
+      const under = pts.some(p => p && !p.behind && lr.left + p.x > br.left - BUG_PAD && lr.left + p.x < br.right + BUG_PAD
+        && lr.top + p.y > br.top - BUG_PAD && lr.top + p.y < br.bottom + BUG_PAD);
+      if (under) bugSeen = now / 1000;
+    }
+    const off = now / 1000 - bugSeen < BUG_HOLD;
+    if (off !== bugOff) { bugOff = off; document.querySelector('.stage').classList.toggle('bugclear', off); }
   }
   function scoreBug(reset) {
     const p = R.plays[state.idx], f = film(), b = p.before || [p.home, p.away];
@@ -5903,7 +6068,7 @@ body.kitroom .wrap { max-width: 1320px; }
       if (H.has('post')) { state.phase = 'post'; state.t = duration(); state.wait = +H.get('post'); $('third').innerHTML = '<span>' + bolded(R.plays[state.idx]) + '</span>'; $('third').classList.add('on'); }
       else if (H.has('pre')) { state.phase = 'pre'; state.wait = +H.get('pre'); }   // before the snap, seconds into the walk-up
       else { state.phase = 'live'; state.t = +(H.get('t') || 0); }
-      const m = currentModel(), half = PW / 2 / S; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
+      const m = currentModel(), half = PW / 2 / S; camX.vel = 0; camX.v = state.phase === 'post' ? END.gather.X : aimX(m);
       camX.v = Math.max(half - 6, Math.min(120 - half + 6, camX.v)); $('fade').style.display = 'none';
       still = () => { const fitOn = prepareView(m, null, camX.v); if (kickCamOn()) { KCAM.y = kcTarget(m); drawKickView(m, fitOn); } else drawOver(m, fitOn); labels(m); scoreBug(); updateBox(); updateHistory(); };
       if (!H.has('go')) { still(); document.title = 'ready'; return; }
