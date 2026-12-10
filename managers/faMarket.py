@@ -208,7 +208,7 @@ class Want:
     release: object = None                           # incumbent id released if signed
     releaseSalary: int = 0
     releaseFee: int = 0                              # the cut fee that release costs
-    term: int = None                                 # forced term (a prospect's window)
+    terms: dict = field(default_factory=dict)        # {playerId: forced term}: a prospect's window
 
 
 def resolve(asks: dict, motives: dict, wants: list, rank: dict, pull, room: dict,
@@ -435,11 +435,23 @@ def lastCallComparable(salary: int, reference: float) -> int:
     return max(int(salary or 0), int(round(float(FA_LAST_CALL_FLOOR) * float(reference or 0))))
 
 
-def walkAwayPrice(ask: int, value: float, nextValue: float) -> int:
+def walkAwayPrice(ask: int, value: float, nextValue: float, moneyWeight: float = 1.0) -> int:
     """The most a team pays: the asking salary, scaled up by how much better this player
-    is than its next option (`FA_MAX_BID_EDGE`), never past `FA_MAX_BID_CAP` times it."""
+    is than its next option (`FA_MAX_BID_EDGE`), never past `FA_MAX_BID_CAP` times it.
+
+    ⚠️ MONEY COMPETES (owner, 2026-11-18). `moneyWeight` is what a Floobit is worth to
+    this team, 1.0 while a deal takes a real share of its budget, down to
+    FA_RICH_BAR_FLOOR for a team that could pay it many times over (`upgradeBar`, the
+    same rule its upgrade bar uses). The premium over the ask is divided by it, so a rich
+    team will pay up to four times the premium a poor one would, never past
+    FA_RICH_MAX_BID_CAP times the ask. Before, every bid stopped at 1.4x whatever the
+    Treasury, so above some balance every team bid the same ceiling and money bought
+    nothing: payroll bound half the league and was free for the other half."""
+    from constants import FA_RICH_MAX_BID_CAP
     edge = max(0.0, (value - nextValue) / max(1.0, abs(nextValue)))
-    return int(round(ask * min(float(FA_MAX_BID_CAP), 1.0 + FA_MAX_BID_EDGE * edge)))
+    w = max(1e-3, min(1.0, float(moneyWeight)))
+    cap = min(float(FA_RICH_MAX_BID_CAP), 1.0 + (float(FA_MAX_BID_CAP) - 1.0) / w)
+    return int(round(ask * min(cap, 1.0 + FA_MAX_BID_EDGE * edge / w)))
 
 
 # ─── The adapter: one signing period in a real league ────────────────────────────────────
@@ -716,13 +728,17 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                     if inc is None:
                         # An open slot: anyone, best first. Signed over the team's own
                         # prospect, the deal covers the seasons left on his window.
+                        # ⚠️ The window caps a free agent's deal only while the team
+                        # expects the prospect to catch him by then
+                        # (`brain.prospectWindowTerm`): a star signs his own deal.
                         cands = fas[:FA_LIST_LENGTH]
-                        term = None
+                        term = {}
                         if pros:
-                            from constants import PROSPECT_DEVELOPMENT_WINDOW
                             best = max(pros, key=lambda p: brain.seasonRating(p, coach, team))
-                            term = max(1, int(PROSPECT_DEVELOPMENT_WINDOW)
-                                       - int(getattr(best, 'prospect_seasons', 0) or 0))
+                            for f in cands:
+                                t = brain.prospectWindowTerm(best, f, coach, team)
+                                if t:
+                                    term[f.id] = int(t)
                         baseline, release, relSal, relFee = None, None, 0, 0
                     else:
                         # An upgrade: never anyone signed or re-signed this offseason,
@@ -733,7 +749,7 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                             continue
                         baseline = value(inc) + float(brain.starterStanding(inc, team, coach))
                         bar = (getattr(pm, '_faCutBars', None) or {}).get(team.id, 6.0)
-                        term, release, relSal = None, inc.id, payroll.salaryOf(inc)
+                        term, release, relSal = {}, inc.id, payroll.salaryOf(inc)
                         relFee = int(cutFeeFor(inc))
                         cands = [f for f in fas if value(f) - baseline >= upgradeBar(
                             bar, room[team.id], asks[f.id] - relSal + relFee,
@@ -779,7 +795,8 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                     ranked = []
                     for i, f in enumerate(byValue):
                         nxt = value(byValue[i + 1]) if i + 1 < len(byValue) else d['base']
-                        walk = walkAwayPrice(asks[f.id], value(f), nxt)
+                        walk = walkAwayPrice(asks[f.id], value(f), nxt, moneyWeight=upgradeBar(
+                            1.0, room[team.id], costOf(d, f, asks[f.id]), minimum))
                         cap = asks[f.id] + (avail - costOf(d, f, asks[f.id]))
                         floorAsk = asks[f.id] * (FA_OPPORTUNITY_ASK if motives[f.id] == 'opportunity' else 1.0)
                         maxBid = int(min(walk, cap)) if cap != float('inf') else walk
@@ -794,7 +811,7 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
                     wants.append(Want(wid=wid, teamId=team.id, slot=d['slot'], posVal=d['posVal'],
                                       candidates=[(pid, mb) for pid, mb, _r in ranked],
                                       release=d['release'], releaseSalary=d['relSal'],
-                                      releaseFee=d['relFee'], term=d['term']))
+                                      releaseFee=d['relFee'], terms=d['term']))
                     wid += 1
 
         floors = {pid: v[3] for pid, v in standing.items()}
@@ -821,7 +838,7 @@ def runSigningPeriod(pm, teams: list, brain, season: int, freeAgencyOrder: list,
         for pid, (wantId, salary) in sorted(signings.items(), key=lambda kv: rank.get(byWid[kv[1][0]].teamId, 0)):
             w = byWid[wantId]
             team, f = byId[w.teamId], poolById[pid]
-            sign(team, f, w.slot, salary, w.term or payroll.contractTerm(pm, f, season), w.release,
+            sign(team, f, w.slot, salary, w.terms.get(pid) or payroll.contractTerm(pm, f, season), w.release,
                  passNo, motives[pid], pull(pid, team.id), asks[pid])
         signedIds = set(signings)
         # Signed elsewhere: his old team's slot and money are free for the next pass.

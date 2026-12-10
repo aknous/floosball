@@ -6602,9 +6602,17 @@ class PlayerManager:
                     cands.append((slot, best, 'prospect'))
                 else:
                     cands.append((slot, bestFa, 'fa'))
-                    left = int(PROSPECT_DEVELOPMENT_WINDOW) - int(
-                        getattr(best, 'prospect_seasons', 0) or 0)
-                    windowTerms[(slot, getattr(bestFa, 'id', None))] = (max(1, left), best)
+                    # The window caps his deal only while the prospect is expected to
+                    # catch him by then (`prospectWindowTerm`); a star signs his own deal.
+                    left = max(1, int(PROSPECT_DEVELOPMENT_WINDOW) - int(
+                        getattr(best, 'prospect_seasons', 0) or 0))
+                    if faBrain is not None:
+                        try:
+                            left = faBrain.prospectWindowTerm(best, bestFa, coach, team)
+                        except Exception:
+                            pass
+                    if left:
+                        windowTerms[(slot, getattr(bestFa, 'id', None))] = (left, best)
             return cands
 
         # ⚠️ A PROMOTION DOES NOT COST THE PICK (owner, 2026-10-24: "it does feel a bit

@@ -97,7 +97,7 @@ def combinedOrder(levels: dict, ballots: list) -> list:
 
 def resolvePaymentRun(facilities: list, projects: list, treasury: int, shareUnit: float,
                       order: list = None, waivedKeys=None, blockedKeys=None,
-                      payroll: int = 0) -> dict:
+                      payroll: int = 0, income: float = None, payrollAhead: float = None) -> dict:
     """Resolve one team's offseason payment run. PURE — no DB, no mutation of
     inputs; returns the new state + a log.
 
@@ -110,6 +110,10 @@ def resolvePaymentRun(facilities: list, projects: list, treasury: int, shareUnit
     blockedKeys: facilities that may not be upgraded by this run (built mid-season this
                 year: one upgrade per facility per year).
     payroll:    the coming season's salaries (`payroll.seasonPayroll`), paid FIRST.
+    income, payrollAhead: the team's yearly income and next season's payroll at market
+                price (`payroll.payrollAheadEstimate`). Given both, the run builds a level
+                only if the team can keep it up (`_sustainable`); without them it builds
+                whatever the money reaches, as before salaries.
 
     Steps: (0) payroll; (1) upkeep, choosing the affordable set that preserves the most value;
     (2) decay of anything unpaid; (3) projects in ranked order, at most one level per
@@ -224,6 +228,24 @@ def resolvePaymentRun(facilities: list, projects: list, treasury: int, shareUnit
     # 3. PROJECTS IN RANKED ORDER, ONE LEVEL PER FACILITY.
     # Every project is visited even once the pot is empty, because one fans already
     # funded in full needs nothing from it and still builds.
+    # ⚠️ ONLY WHAT THE TEAM CAN KEEP UP (owner, 2026-11-18). A level's upkeep is a cost
+    # every season after, and the run used to spend everything left on projects: with a
+    # one-time grant (`payroll.resetTreasuriesIfDue`) the baseline teams built ~2 levels,
+    # upkeep rose ~690F -> ~1,080F a season on ~1,650F of income, and they kept far fewer
+    # of their players the next two offseasons. A level is built only if the team's
+    # income plus its savings spread over FACILITY_SUSTAIN_SEASONS covers next season's
+    # payroll at market price and the upkeep with the new level. Savings count, so a
+    # Treasury built up over years still buys and keeps facilities.
+    from constants import FACILITY_SUSTAIN_SEASONS
+
+    def _sustainable(key, target, potAfter):
+        if income is None or payrollAhead is None:
+            return True
+        upkeepAfter = sum(upkeepCostFloobits(target if k == key else l, shareUnit)
+                          for k, l in newLevels.items())
+        means = float(income) + max(0, potAfter) / max(1, int(FACILITY_SUSTAIN_SEASONS))
+        return means >= float(payrollAhead) + upkeepAfter
+
     projByKey = {p['facility_key']: p for p in projects}
     projState = []
     for key in (order or fallbackOrder(newLevels)):
@@ -245,7 +267,8 @@ def resolvePaymentRun(facilities: list, projects: list, treasury: int, shareUnit
             pot += funded - targetF       # a retarget made it cheaper: the excess goes back
             funded = targetF
         built = False
-        if key not in blockedKeys:
+        if key not in blockedKeys and (funded >= targetF or _sustainable(
+                key, target, pot - max(0, targetF - funded))):
             pay = min(max(0, targetF - funded), pot)
             funded += pay
             pot -= pay
@@ -642,7 +665,8 @@ def applyPaymentRun(session, teamObjs: list, season: int, shareUnit: float) -> l
         res = resolvePaymentRun(facilities, projects, treasury, shareUnit,
                                 order=teamOrder(session, team.id, levels),
                                 waivedKeys=fanBuilt, blockedKeys=fanBuilt,
-                                payroll=payroll.seasonPayroll(team))
+                                payroll=payroll.seasonPayroll(team),
+                                **payroll.sustainInputs(team))
         levelByKey = {f['key']: f['level'] for f in res['facilities']}
         paidByKey = {f['key']: f.get('upkeepPaid', 0) for f in res['facilities']}
         for f in facRows:

@@ -811,6 +811,10 @@ class TreasuryIncome(Base):
     per (team, season, week, kind), which is what makes a re-run of a week a no-op.
     kind 'match': one row per matched donation; `user_id` is the donor and `basis` the
     part of their donation that was matched, summed per fan per season against the cap.
+    kind 'shared': one row per team per regular-season week, its equal split of the league
+    revenue-sharing pool (`gateRevenue.accrueWeeklyGate`). With sharing on, a 'gate' or
+    'match' row's `amount` is what the team KEPT; `detail_json` holds the gross and the
+    part pooled.
     """
     __tablename__ = "treasury_income"
 
@@ -818,7 +822,7 @@ class TreasuryIncome(Base):
     team_id: Mapped[int] = mapped_column(Integer, ForeignKey("teams.id"), nullable=False)
     season: Mapped[int] = mapped_column(Integer, nullable=False)
     week: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    kind: Mapped[str] = mapped_column(String(8), nullable=False)       # 'gate' | 'match'
+    kind: Mapped[str] = mapped_column(String(8), nullable=False)       # 'gate' | 'match' | 'shared'
     user_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     basis: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     amount: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

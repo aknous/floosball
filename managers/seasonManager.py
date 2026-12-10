@@ -586,6 +586,13 @@ class SeasonManager:
             payroll.markSalariesStartIfDue(self.currentSeason.seasonNumber)
         except Exception as e:
             logger.error(f"Could not mark the salary start: {e}")
+        # Once, as salaries start: a one-time Treasury reset so the teams that never had
+        # fans' money have some to play with (`payroll.resetTreasuriesIfDue`).
+        try:
+            from managers import payroll
+            payroll.resetTreasuriesIfDue(self.currentSeason.seasonNumber)
+        except Exception as e:
+            logger.error(f"Could not run the Treasury reset: {e}")
 
         # Facilities: NOTHING is spent at season end any more. The money waits for the
         # offseason payment run after the FA draft (`_runFacilityPayment`), so players get
@@ -8374,9 +8381,7 @@ class SeasonManager:
                                                           numTeams=max(1, len(teams)))
                 ahead = {}
                 for t in teams:
-                    gateSoFar = gateRevenue.gateThisSeason(session, t.id, season)
-                    gateWeeks = session.query(TreasuryIncome).filter_by(
-                        team_id=t.id, season=season, kind='gate').count()
+                    gateSoFar, gateWeeks = gateRevenue.weeklyIncomeThisSeason(session, t.id, season)
                     weeksLeft = max(0, int(REGULAR_SEASON_WEEKS) - gateWeeks)
                     rate = (float(gateSoFar) / gateWeeks) if gateWeeks else 0.0
                     ahead[t.id] = int(round(rate * weeksLeft)) + payroll.seasonEndDeposit(
@@ -13293,7 +13298,7 @@ class SeasonManager:
         donations (`TeamFunding.fan_contributions`), scaled by PAYROLL_INCOME_CAUTION.
         Upkeep is the current facility levels at the coming payment run's prices."""
         try:
-            from constants import PAYROLL_INCOME_CAUTION
+            from constants import PAYROLL_INCOME_CAUTION, PAYROLL_PLAYERS_FIRST
             from managers import payroll as _payroll
             if not _payroll.salariesActive() or not (DB_IMPORTS_AVAILABLE and USE_DATABASE):
                 return
@@ -13325,6 +13330,14 @@ class SeasonManager:
                           + donations.get(tid, 0)) * float(PAYROLL_INCOME_CAUTION)
                 upkeep = sum(facilitiesManager.upkeepCostFloobits(lv, unit)
                              for lv in levels.get(tid, []))
+                # ⚠️ PLAYERS FIRST (owner, 2026-11-18). The signing budget reserves no
+                # facility upkeep: the payment run pays payroll first and keeps the
+                # facilities the rest covers, so a level the team cannot keep up decays.
+                # Reserving it left middle teams with level 4-5 facilities built before
+                # salaries (4,000-9,000F of upkeep on ~4,000F of income) unable to re-sign
+                # anyone, while those facilities decayed anyway.
+                if PAYROLL_PLAYERS_FIRST:
+                    upkeep = 0
                 finances[tid] = (income, upkeep)
             payroll.setFinances(finances)
             # The comparable contracts every asking salary is scaled by (`marketRate`),

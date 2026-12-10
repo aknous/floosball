@@ -1317,6 +1317,23 @@ FUNDING_BASELINE_PER_TEAM = 200             # League baseline revenue every team
 # and retention among 76+ slid to 36-57%; at 0.25 it settles at 55-60% with no forced cuts,
 # and the money gap between the most- and least-fanned teams narrows slightly.
 FUNDING_BASELINE_SHARES = float(_os.environ.get('FLOOS_BASELINE_SHARES', '0.25'))
+# A ONE-TIME TREASURY RESET when salaries start (owner, 2026-11-18: "the richest teams
+# should still stay the richest but the unfunded teams should have funds to play with").
+# Every team above RESERVE share units pays RATE of what it holds above it; the pot is split
+# equally among the teams below. Order is kept (`payroll.planTreasuryReset`). Runs once.
+TREASURY_RESET_ENABLED = True
+TREASURY_RESET_RESERVE_SHARES = float(_os.environ.get('FLOOS_RESET_RESERVE', '3.0'))
+TREASURY_RESET_RATE = float(_os.environ.get('FLOOS_RESET_RATE', '0.35'))
+# The payment run builds a facility level only if income plus savings spread over this many
+# seasons covers next season's payroll at market price and the upkeep with that level
+# (`facilitiesManager.resolvePaymentRun`, owner 2026-11-18).
+FACILITY_SUSTAIN_SEASONS = int(_os.environ.get('FLOOS_SUSTAIN_SEASONS', '5'))
+# REVENUE SHARING (owner, 2026-11-18: "try the income sharing"). This share of every team's
+# gate revenue and donation match goes into a league pool, split equally among all teams
+# each regular-season week (`gateRevenue.accrueWeeklyGate`). Fans' own Floobits (direct
+# contributions and season-end deposits) are not shared, only the league's money.
+REVENUE_SHARE_RATE = float(_os.environ.get('FLOOS_REVENUE_SHARE', '0.25'))
+REVENUE_SHARE_PENDING_SETTING = 'revenue_share_pending'
 # Tiers are assigned by a team's share of total league funding. A team's
 # ratio = effective_funding / (total_league_funding / num_teams). That is,
 # "how many fair-shares of the league's floobits does this team hold?"
@@ -2439,6 +2456,10 @@ SALARY_PROSPECT_FRACTION = 0.25
 # baseline, gate revenue, the donation match and fan donations), so a signing is made
 # against income it can count on rather than its best season.
 PAYROLL_INCOME_CAUTION = 0.75
+# Players first in the signing budget (owner, 2026-11-18): re-signs, free agency and trades
+# reserve no facility upkeep; the payment run pays payroll first and keeps the facilities the
+# rest covers. False reserves a full season of upkeep per facility, as before.
+PAYROLL_PLAYERS_FIRST = True
 # Value per Floobit in the FA draft: a free agent's board value is cut by this share of
 # the fraction of the team's room his salary takes, so a tight budget prefers a cheap 84
 # to an expensive 88 and a rich team simply takes the best. Provisional.
@@ -2460,6 +2481,12 @@ FA_MAX_BID_EDGE = 0.5           # walk-away price = ask x (1 + this x edge over 
 # ...never above this multiple of the ask (owner, 2026-11-01: "ideally prices in bidding wars
 # dont go to 2x"; at an edge weight of 1.0 and no cap, top salaries ran to ~2x the ask).
 FA_MAX_BID_CAP = 1.4
+# ...except for a team that money barely constrains (owner, 2026-11-18: "try letting money
+# compete"). The premium over the ask is divided by what a Floobit is worth to the team
+# (`upgradeBar`'s weight, down to FA_RICH_BAR_FLOOR), so a rich team's ceiling rises toward
+# 1 + (cap - 1) / floor = 2.6x, held under this. It overrides the "not 2x" note above for
+# rich teams only: a team whose deal takes a real share of its budget still stops at 1.4x.
+FA_RICH_MAX_BID_CAP = float(_os.environ.get('FLOOS_RICH_BID_CAP', '2.5'))
 FA_LIST_LENGTH = 8              # free agents a team will try for one slot
 FA_PLAN_TOP = 5                 # candidates per slot the roster plan weighs (owner, 2026-11-01)
 # Motives: the pull, as a share of the player's asking salary, toward the teams he likes.

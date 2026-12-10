@@ -1380,6 +1380,9 @@ def _runPendingMigrations():
             # One gate row per team per week: a re-run of the week is a no-op.
             conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_treasury_income_gate "
                               "ON treasury_income(team_id, season, week) WHERE kind = 'gate'"))
+            # One revenue-sharing row per team per week, for the same reason.
+            conn.execute(text("CREATE UNIQUE INDEX IF NOT EXISTS uq_treasury_income_shared "
+                              "ON treasury_income(team_id, season, week) WHERE kind = 'shared'"))
             conn.commit()
             logger.info("  Migration: ensured treasury_income")
         except Exception:
@@ -3353,10 +3356,12 @@ def clear_db():
         from managers.fantasyTracker import COMPLETE_SNAPSHOT_SETTING
         # The salary start markers name seasons of the league being dropped: kept, a fresh
         # league would charge salaries from season 1 instead of after its first season.
-        from managers.payroll import FIRST_FUNDED_KEY, SALARIES_FROM_KEY
+        from managers.payroll import FIRST_FUNDED_KEY, SALARIES_FROM_KEY, TREASURY_RESET_KEY
         from constants import PROSPECT_COMMITMENTS_SETTING
+        from constants import REVENUE_SHARE_PENDING_SETTING
         seasonScoped = (COMPLETE_SNAPSHOT_SETTING, FIRST_FUNDED_KEY, SALARIES_FROM_KEY,
-                        PROSPECT_COMMITMENTS_SETTING)
+                        TREASURY_RESET_KEY, PROSPECT_COMMITMENTS_SETTING,
+                        REVENUE_SHARE_PENDING_SETTING)
         with engine.connect() as conn:
             for key in seasonScoped:
                 conn.execute(_text("DELETE FROM app_settings WHERE key = :k"), {"k": key})

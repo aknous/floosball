@@ -1319,6 +1319,28 @@ class FrontOfficeBrain:
         return (self.seasonRating(prospect, coach, team)
                 >= self.seasonRating(freeAgent, coach, team))
 
+    def prospectWindowTerm(self, prospect, freeAgent, coach=None, team=None):
+        """How long a free agent signed into an open slot over this prospect should run:
+        the seasons left on the prospect's window if the team expects the prospect to be
+        at least as good as him by the time that window ends (the deal ends when the
+        prospect gets his last look and the team chooses then), or None, his normal deal.
+
+        ⚠️ A STAR IS NOT A STOPGAP (owner, 2026-11-18). The window cap applied to every
+        free agent signed over a prospect, so with 1.5 prospects drafted per team nearly
+        every star in the market signed for 1-3 seasons: a 95 WR rolled 5 and signed for
+        3, while the prospect behind him would never have passed him. Compared on this
+        team's projection of both players at the window's end (`projectedRating`)."""
+        from constants import PROSPECT_DEVELOPMENT_WINDOW
+        left = max(1, int(PROSPECT_DEVELOPMENT_WINDOW) - int(getattr(prospect, 'prospect_seasons', 0) or 0))
+        if freeAgent is None:
+            return left
+        try:
+            mine = float(self.projectedRating(prospect, left, coach, team))
+            theirs = float(self.projectedRating(freeAgent, left, coach, team))
+        except Exception:
+            return left
+        return left if mine >= theirs else None
+
     def gateRatingOf(self, starter, coach=None) -> float:
         """The starter's rating for the today-gates a prospect must pass: today's rating,
         or next season's projection if he is past his peak and declining (owner,

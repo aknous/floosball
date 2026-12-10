@@ -20,6 +20,9 @@ from database.models import (User, TeamFacility, TeamTreasury, TreasuryIncome, P
 from constants import (GATE_PARTICIPATION_BOOST, GATE_FAN_EXPONENT, DONATION_MATCH_RATE,
                        DONATION_MATCH_CAP_SHARES)
 
+# Sections 1-3 test gate revenue and the match before revenue sharing; section 4 turns it on.
+G.REVENUE_SHARE_RATE = 0.0
+
 failures = []
 def expect(label, cond):
     print(f"  [{'OK' if cond else 'FAIL'}] {label}")
@@ -88,6 +91,29 @@ expect("the next is matched only up to the season cap", m2 == int(round((cap - 3
 expect("past the cap, nothing", m3 == 0 and G.matchRemaining(s, a, 5, SU) == 0)
 expect("a new season starts a fresh cap", G.matchRemaining(s, a, 6, SU) == cap)
 expect("the match is in the Treasury on top of the gate", FM.getTreasury(s, 1) == paid[1] + m1 + m2)
+
+print("4. revenue sharing")
+G.REVENUE_SHARE_RATE = 0.25
+before = {t: FM.getTreasury(s, t) for t in (1, 2, 3)}
+m4 = G.matchDonation(s, b, 2, 5, 200, SU, 'treasury'); s.commit()
+grossMatch = int(round(200 * DONATION_MATCH_RATE))
+expect("a match keeps three quarters and pools the rest", m4 == grossMatch - G.sharedPart(grossMatch))
+paid4 = G.accrueWeeklyGate(s, 5, 4, SU, [1, 2, 3]); s.commit()
+gross1 = G.gateAmount([G.fanWeight(0), G.fanWeight(0)], 0, SU)
+expect("a gate payment keeps three quarters", paid4.get(1) == gross1 - G.sharedPart(gross1))
+shared = {r.team_id: r.amount for r in s.query(TreasuryIncome).filter_by(season=5, week=4, kind='shared')}
+pool = sum(G.sharedPart(G.gateAmount([G.fanWeight(0)] * n, 0, SU)) for n in (2, 1)) + G.sharedPart(grossMatch)
+expect("the pool, pending match money included, is split equally among all three teams",
+       set(shared) == {1, 2, 3} and sum(shared.values()) == pool and max(shared.values()) - min(shared.values()) <= 1)
+expect("a team with no active fans still gets its share", FM.getTreasury(s, 3) == before[3] + shared[3])
+expect("no Floobit is made or lost", sum(FM.getTreasury(s, t) - before[t] for t in (1, 2, 3))
+       == sum(G.gateAmount([G.fanWeight(0)] * n, 0, SU) for n in (2, 1)) + grossMatch)
+G.accrueWeeklyGate(s, 5, 4, SU, [1, 2, 3]); s.commit()
+expect("a re-run of the week shares nothing twice",
+       s.query(TreasuryIncome).filter_by(season=5, week=4, kind='shared').count() == 3)
+amt, weeks = G.weeklyIncomeThisSeason(s, 3, 5)
+expect("the season's weekly income counts the share", amt == shared[3] and weeks == 1)
+expect("an even split keeps whole Floobits", G.splitEvenly(10, [3, 1, 2]) == {1: 4, 2: 3, 3: 3})
 s.close()
 
 shutil.rmtree(_tmp, ignore_errors=True)

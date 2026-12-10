@@ -20,8 +20,14 @@ THE DONATION MATCH: the league adds DONATION_MATCH_RATE x each fan's donation (d
 facility contributions and the season-end deposit) on the first DONATION_MATCH_CAP_SHARES
 of a share unit that fan gives each season. Small donors get the biggest boost.
 
-Every payment is a `TreasuryIncome` row. A gate row is unique per team per week, so a
-re-run of a week (a restart) pays nothing twice.
+REVENUE SHARING: REVENUE_SHARE_RATE of every gate payment and every match goes into a
+league pool, and each regular-season week the pool is split equally among all teams as a
+'shared' row (owner, 2026-11-18). A match is paid at donation time, so its pooled part
+waits in the REVENUE_SHARE_PENDING_SETTING app_setting until the next week's split (a
+season-end deposit's match is shared in week 1 of the next season).
+
+Every payment is a `TreasuryIncome` row. A gate row and a shared row are unique per team
+per week, so a re-run of a week (a restart) pays nothing twice.
 """
 import json
 from datetime import datetime, timedelta
@@ -30,7 +36,8 @@ from logging import getLogger
 from constants import (GATE_REVENUE_ENABLED, GATE_SHARES_PER_WEEK, GATE_FAN_EXPONENT,
                        GATE_PARTICIPATION_BOOST, GATE_STADIUM_MULT, DONATION_MATCH_ENABLED,
                        DONATION_MATCH_RATE, DONATION_MATCH_CAP_SHARES,
-                       SUPPORTER_ACTIVITY_WINDOW_DAYS)
+                       SUPPORTER_ACTIVITY_WINDOW_DAYS, REVENUE_SHARE_RATE,
+                       REVENUE_SHARE_PENDING_SETTING)
 
 logger = getLogger("floosball.gate")
 
@@ -125,21 +132,96 @@ def accrueWeeklyGate(session, season: int, week: int, shareUnit: float, teamIds:
     stadium = {r[0]: r[1] for r in session.query(TeamFacility.team_id, TeamFacility.level)
                .filter_by(facility_key='stadium').all()}
     out = {}
+    pooled = 0
     for tid in teamIds:
         if tid in paid:
             continue
         us = fans.get(tid, [])
         weights = [fanWeight(activity.get(u, 0)) for u in us]
-        amount = gateAmount(weights, stadium.get(tid, 0), shareUnit)
-        if amount <= 0:
+        gross = gateAmount(weights, stadium.get(tid, 0), shareUnit)
+        if gross <= 0:
             continue
+        toPool = sharedPart(gross)
+        amount = gross - toPool
+        pooled += toPool
         addTreasury(session, tid, amount)
         session.add(TreasuryIncome(
             team_id=tid, season=season, week=week, kind='gate', amount=amount,
             detail_json=json.dumps({'fans': len(us), 'weight': round(sum(weights), 2),
-                                    'stadium': stadium.get(tid, 0)})))
+                                    'stadium': stadium.get(tid, 0), 'gross': gross,
+                                    'shared': toPool})))
         out[tid] = amount
+    shareWeeklyPool(session, season, week, teamIds, pooled)
     return out
+
+
+# ─── Revenue sharing (owner, 2026-11-18) ─────────────────────────────────────
+
+def sharedPart(gross: int) -> int:
+    """The part of a gate payment or match that goes into the league pool."""
+    if REVENUE_SHARE_RATE <= 0 or gross <= 0:
+        return 0
+    return int(round(float(gross) * min(1.0, float(REVENUE_SHARE_RATE))))
+
+
+def splitEvenly(pool: int, teamIds: list) -> dict:
+    """PURE. Whole Floobits, equal shares, the remainder one each to the lowest ids."""
+    ids = sorted(teamIds)
+    if pool <= 0 or not ids:
+        return {}
+    each, rem = divmod(int(pool), len(ids))
+    return {t: each + (1 if i < rem else 0) for i, t in enumerate(ids) if each + (1 if i < rem else 0) > 0}
+
+
+def _pending(session):
+    from database.models import AppSetting
+    return session.query(AppSetting).filter_by(key=REVENUE_SHARE_PENDING_SETTING).first()
+
+
+def addPending(session, amount: int) -> None:
+    """Hold a match's pooled part for the next weekly split, on the caller's session (a
+    second session here would wait on the caller's write lock)."""
+    if amount <= 0:
+        return
+    from database.models import AppSetting
+    row = _pending(session)
+    if row is None:
+        session.add(AppSetting(key=REVENUE_SHARE_PENDING_SETTING, value=str(int(amount))))
+    else:
+        row.value = str(int(row.value or 0) + int(amount))
+
+
+def shareWeeklyPool(session, season: int, week: int, teamIds: list, pooled: int) -> dict:
+    """Split this week's pooled gate plus any pending match money equally among all teams.
+    Skipped if this week was already split (a restart), the pending match money then
+    waiting for the next week. Caller commits."""
+    from database.models import TreasuryIncome
+    from managers.facilitiesManager import addTreasury
+    if session.query(TreasuryIncome.id).filter_by(season=season, week=week, kind='shared').first():
+        return {}
+    row = _pending(session)
+    pending = int(row.value or 0) if row is not None else 0
+    shares = splitEvenly(int(pooled) + pending, teamIds)
+    for tid, amt in shares.items():
+        addTreasury(session, tid, amt)
+        session.add(TreasuryIncome(team_id=tid, season=season, week=week, kind='shared', amount=amt,
+                                   detail_json=json.dumps({'pool': int(pooled) + pending,
+                                                           'teams': len(teamIds)})))
+    if row is not None and shares:
+        row.value = '0'
+    return shares
+
+
+def weeklyIncomeThisSeason(session, teamId: int, season: int) -> tuple:
+    """(Floobits, weeks) of this season's weekly league income: gate revenue and the
+    team's share of the pool. Read by the forecasts that project the rest of a season."""
+    from database.models import TreasuryIncome
+    from sqlalchemy import func
+    q = session.query(func.coalesce(func.sum(TreasuryIncome.amount), 0),
+                      func.count(func.distinct(TreasuryIncome.week))).filter(
+        TreasuryIncome.team_id == teamId, TreasuryIncome.season == season,
+        TreasuryIncome.kind.in_(('gate', 'shared'))).one()
+    return int(q[0] or 0), int(q[1] or 0)
 
 
 def gateThisSeason(session, teamId: int, season: int) -> int:
@@ -169,12 +251,16 @@ def matchDonation(session, userId: int, teamId: int, season: int, amount: int,
     basis, match = matchFor(amount, matchedBasisThisSeason(session, userId, season), shareUnit)
     if match <= 0:
         return 0
-    addTreasury(session, teamId, match)
+    toPool = sharedPart(match)
+    kept = match - toPool
+    addTreasury(session, teamId, kept)
+    addPending(session, toPool)
     session.add(TreasuryIncome(team_id=teamId, season=season, week=0, kind='match',
-                               user_id=userId, basis=basis, amount=match,
-                               detail_json=json.dumps({'source': source, 'donation': int(amount)})))
+                               user_id=userId, basis=basis, amount=kept,
+                               detail_json=json.dumps({'source': source, 'donation': int(amount),
+                                                       'gross': match, 'shared': toPool})))
     session.flush()
-    return match
+    return kept
 
 
 def matchRemaining(session, userId: int, season: int, shareUnit: float) -> int:

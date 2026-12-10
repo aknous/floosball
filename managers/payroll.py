@@ -308,6 +308,124 @@ def markSalariesStartIfDue(completedSeason: int) -> bool:
     return True
 
 
+# ─── The one-time Treasury reset (owner, 2026-11-18) ─────────────────────────────────────
+#
+# "a one time re-distribution to sort of reset treasuries. the richest teams should still
+# stay the richest but the unfunded teams should have funds to play with now." Treasuries
+# built up before payroll existed (measured on the season-15 snapshot: nine teams held
+# 23,000-109,000F, sixteen held the ~1,500F baseline), and once salaries start, the
+# baseline teams spend 55-60% of everything they have on payroll while the rich teams
+# spend 1-2%. Once, at the season end where salaries start, before that offseason's
+# re-signs: every team above a reserve pays a share of what it holds above it, and the
+# pot is split equally among the teams below the reserve.
+
+TREASURY_RESET_KEY = 'treasury_reset_season'
+
+
+def payrollAheadEstimate(team) -> int:
+    """At the payment run: what next season's payroll is likely to be. A contract that
+    runs past this season counts at its salary; a slot whose contract ends after this
+    season (or is empty) counts at the asking salary of the player in it, the price of
+    keeping or replacing him."""
+    roster = getattr(team, 'rosterDict', None) or {}
+    total = 0
+    for slot in ROSTER_SLOTS:
+        p = roster.get(slot)
+        if p is None:
+            total += minimumSalary()
+        elif int(getattr(p, 'termRemaining', 0) or 0) >= 2:
+            total += salaryOf(p)
+        else:
+            total += int(askingSalary(p))
+    return total + retainedOwed(getattr(team, 'id', None))
+
+
+def sustainInputs(team) -> dict:
+    """`income` and `payrollAhead` for the payment run's build rule
+    (`facilitiesManager.resolvePaymentRun`), or nothing before salaries or without
+    finances (the run then builds whatever the money reaches, as it always did)."""
+    tid = getattr(team, 'id', None)
+    if not salariesActive() or not hasFinances(tid):
+        return {}
+    try:
+        income, _upkeep = financesOf(tid)
+        return {'income': float(income), 'payrollAhead': float(payrollAheadEstimate(team))}
+    except Exception:
+        return {}
+
+
+def planTreasuryReset(balances: dict, reserve: float, rate: float) -> dict:
+    """PURE. {teamId: balance} -> {teamId: change}. Donors (above `reserve`) pay `rate`
+    of what they hold above it; recipients (below it) share the pot equally. The order of
+    balances never changes: the levy is proportional above one line and the grant is
+    equal, and the grant is capped so no recipient passes the reserve or the poorest
+    donor after the levy (the levy is scaled down to what the capped grant uses, so the
+    changes always sum to zero)."""
+    reserve, rate = float(reserve), max(0.0, min(1.0, float(rate)))
+    donors = {t: b for t, b in balances.items() if b > reserve}
+    recips = {t: b for t, b in balances.items() if b < reserve}
+    if not donors or not recips or rate <= 0:
+        return {t: 0 for t in balances}
+    levy = {t: rate * (b - reserve) for t, b in donors.items()}
+    pot = sum(levy.values())
+    grant = pot / len(recips)
+    lowestDonorAfter = min(b - levy[t] for t, b in donors.items())
+    highest = max(recips.values())
+    grant = max(0.0, min(grant, reserve - highest, lowestDonorAfter - highest - 1))
+    used = grant * len(recips)
+    scale = used / pot if pot else 0.0
+    out = {t: 0 for t in balances}
+    paid = 0
+    for t in donors:
+        out[t] = -int(round(levy[t] * scale))
+        paid -= out[t]
+    # Integer Floobits: the grant takes exactly what was paid, the remainder to the
+    # poorest teams first, so no Floobit is made or lost.
+    each, rem = divmod(paid, len(recips))
+    for i, t in enumerate(sorted(recips, key=lambda t: (recips[t], t))):
+        out[t] = each + (1 if i < rem else 0)
+    return out
+
+
+def resetTreasuriesIfDue(completedSeason: int) -> dict:
+    """Season end: run the reset once, in the season whose end starts salaries. Returns
+    {teamId: change} when it ran, else None. The marker is written in the same commit
+    as the balances, so a restart can neither skip a half-done reset nor run it twice."""
+    from constants import TREASURY_RESET_ENABLED, TREASURY_RESET_RESERVE_SHARES, TREASURY_RESET_RATE
+    if not TREASURY_RESET_ENABLED or _readSetting(TREASURY_RESET_KEY) is not None:
+        return None
+    if _readSetting(SALARIES_FROM_KEY) != str(int(completedSeason)):
+        return None
+    import json
+    from database.connection import get_session
+    from database.models import AppSetting, TeamTreasury
+    from managers import facilitiesManager
+    session = get_session()
+    try:
+        unit = float(facilitiesManager.computeShareUnit(session, int(completedSeason)))
+        reserve = float(TREASURY_RESET_RESERVE_SHARES) * unit
+        rows = session.query(TeamTreasury).all()
+        balances = {r.team_id: int(r.balance or 0) for r in rows}
+        changes = planTreasuryReset(balances, reserve, TREASURY_RESET_RATE)
+        for r in rows:
+            r.balance = max(0, balances[r.team_id] + changes.get(r.team_id, 0))
+        session.add(AppSetting(key=TREASURY_RESET_KEY, value=json.dumps({
+            'season': int(completedSeason), 'reserve': int(reserve), 'rate': float(TREASURY_RESET_RATE),
+            'changes': {str(t): c for t, c in changes.items() if c}})))
+        session.commit()
+        moved = sum(c for c in changes.values() if c > 0)
+        logger.info(f"Payroll: Treasury reset after season {completedSeason}: {moved}F moved from "
+                    f"{sum(1 for c in changes.values() if c < 0)} teams above {int(reserve)}F to "
+                    f"{sum(1 for c in changes.values() if c > 0)} below it")
+        return changes
+    except Exception as e:
+        session.rollback()
+        logger.error(f"Treasury reset failed: {e}")
+        return None
+    finally:
+        session.close()
+
+
 def stampSalary(player, unit: float = None, prospect: bool = False) -> int:
     """Lock a salary onto a contract being signed now. Stamps 0 until salaries start."""
     player.salary = askingSalary(player, unit, prospect) if salariesActive() else 0
@@ -930,9 +1048,7 @@ def payrollOutlook(session, team, season: int, regularSeasonWeeks: int,
     from database.models import TreasuryIncome
     from managers import facilitiesManager, gateRevenue
     balance = int(facilitiesManager.getTreasury(session, team.id))
-    gateSoFar = gateRevenue.gateThisSeason(session, team.id, season)
-    gateWeeks = session.query(TreasuryIncome).filter_by(
-        team_id=team.id, season=season, kind='gate').count()
+    gateSoFar, gateWeeks = gateRevenue.weeklyIncomeThisSeason(session, team.id, season)
     weeksLeft = max(0, int(regularSeasonWeeks) - gateWeeks)
     deposit = seasonEndDeposit(session, team.id, season, shareUnit)
     projected = projectSeasonEndBalance(balance, gateSoFar, gateWeeks, weeksLeft, deposit)
