@@ -1,0 +1,213 @@
+{
+  "cell": [
+    32,
+    32
+  ],
+  "anchor": [
+    16,
+    30
+  ],
+  "scale": 1,
+  "facing": "right",
+  "animations": [
+    {
+      "name": "stand",
+      "row": 0,
+      "frames": 2
+    },
+    {
+      "name": "run",
+      "row": 1,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "walk",
+      "row": 2,
+      "frames": 8,
+      "fps": 8.4
+    },
+    {
+      "name": "block",
+      "row": 3,
+      "frames": 2
+    },
+    {
+      "name": "throw",
+      "row": 4,
+      "frames": 2
+    },
+    {
+      "name": "reach",
+      "row": 5,
+      "frames": 1
+    },
+    {
+      "name": "celebrate",
+      "row": 6,
+      "frames": 2
+    },
+    {
+      "name": "kneel",
+      "row": 7,
+      "frames": 1
+    },
+    {
+      "name": "dive",
+      "row": 8,
+      "frames": 1
+    },
+    {
+      "name": "down",
+      "row": 9,
+      "frames": 1
+    },
+    {
+      "name": "stiffarm",
+      "row": 10,
+      "frames": 2
+    },
+    {
+      "name": "juke",
+      "row": 11,
+      "frames": 2
+    },
+    {
+      "name": "spin",
+      "row": 12,
+      "frames": 4
+    },
+    {
+      "name": "hurdle",
+      "row": 13,
+      "frames": 3
+    },
+    {
+      "name": "leap",
+      "row": 14,
+      "frames": 2
+    },
+    {
+      "name": "stretch",
+      "row": 15,
+      "frames": 1
+    },
+    {
+      "name": "pumpfake",
+      "row": 16,
+      "frames": 1
+    },
+    {
+      "name": "swipe",
+      "row": 17,
+      "frames": 1
+    },
+    {
+      "name": "jog",
+      "row": 18,
+      "frames": 8,
+      "fps": 12
+    },
+    {
+      "name": "runCarry",
+      "row": 19,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "jogCarry",
+      "row": 20,
+      "frames": 8,
+      "fps": 12
+    },
+    {
+      "name": "stance",
+      "row": 21,
+      "frames": 1
+    },
+    {
+      "name": "kick",
+      "row": 22,
+      "frames": 3
+    },
+    {
+      "name": "punt",
+      "row": 23,
+      "frames": 3
+    },
+    {
+      "name": "hold",
+      "row": 24,
+      "frames": 2
+    },
+    {
+      "name": "set",
+      "row": 25,
+      "frames": 1
+    },
+    {
+      "name": "ready",
+      "row": 26,
+      "frames": 1
+    },
+    {
+      "name": "runToward",
+      "row": 27,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runAway",
+      "row": 28,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runTowardCarry",
+      "row": 29,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "runAwayCarry",
+      "row": 30,
+      "frames": 8,
+      "fps": 18
+    },
+    {
+      "name": "slide",
+      "row": 31,
+      "frames": 2
+    },
+    {
+      "name": "takeKnee",
+      "row": 32,
+      "frames": 2
+    }
+  ],
+  "keys": {
+    "helmet": "#ff0000",
+    "helmetLit": "#ff8080",
+    "stripe": "#ffff00",
+    "jersey": "#00ff00",
+    "jerseyDark": "#008000",
+    "trim": "#ff8000",
+    "pants": "#0000ff",
+    "pantsDark": "#000080",
+    "socks": "#00ffff",
+    "socksDark": "#008080",
+    "skin": "#ff00ff",
+    "skinDark": "#800080",
+    "mask": "#94a3b8",
+    "maskShadow": "#5b6577",
+    "piping": "#ff0080"
+  },
+  "fixed": {
+    "outline": "#0b1220",
+    "cleats": "#111827",
+    "ball": "#7a3d14",
+    "laces": "#f8fafc",
+    "carryBall": "#9a5427",
+    "carryBallShade": "#4a240e"
+  }
+}
